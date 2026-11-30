@@ -22,6 +22,11 @@ public interface IPersistenceService
     Task SaveStateObject(StateObject stateObject);
     Task ForceSave(StateObject stateObject);
     Task DeleteStateObject(string playerId);
+    /// <summary>
+    /// From now on background saves skip states with <see cref="StateObject.UnfinishedUpdates"/>,
+    /// because shutdown interrupts those updates and they are consumed again after the restart.
+    /// </summary>
+    void StopSavingUnfinishedStates() { }
 }
 
 public class PersistenceService : IPersistenceService
@@ -65,6 +70,7 @@ public class PersistenceService : IPersistenceService
     private static readonly TimeSpan redisTtl = TimeSpan.FromSeconds(60);
     private Table<Inventory> _table;
     SemaphoreSlim tableLock = new(1);
+    private volatile bool skipUnfinishedStates;
 
     public PersistenceService(ICassandraService cassandraService, ILogger<PersistenceService> logger, IConnectionMultiplexer redis)
     {
@@ -156,8 +162,10 @@ public class PersistenceService : IPersistenceService
         redisNextSync[stateObject.PlayerId] = now + redisSyncThrottle;
         try
         {
-            var serialized = (await Snapshot(stateObject)).Serialized;
-            await redis.GetDatabase().StringSetAsync(RedisKeyFor(stateObject.PlayerId), serialized, redisTtl);
+            var snapshot = await Snapshot(stateObject);
+            if (snapshot == null)
+                return;
+            await redis.GetDatabase().StringSetAsync(RedisKeyFor(stateObject.PlayerId), snapshot.Serialized, redisTtl);
             redisSyncCount.Inc();
         }
         catch (Exception e)
@@ -169,12 +177,15 @@ public class PersistenceService : IPersistenceService
     /// <summary>
     /// Copies and serializes the state while holding the player's lock so no update mutates the
     /// collections mid-copy. Must not be called by code that already holds the lock.
+    /// Null when the state must not be saved, see <see cref="StopSavingUnfinishedStates"/>.
     /// </summary>
-    private static async Task<Inventory> Snapshot(StateObject stateObject)
+    private async Task<Inventory?> Snapshot(StateObject stateObject)
     {
         await stateObject.Lock.WaitAsync().ConfigureAwait(false);
         try
         {
+            if (skipUnfinishedStates && stateObject.UnfinishedUpdates.Count > 0)
+                return null;
             return new Inventory(stateObject);
         }
         finally
@@ -182,6 +193,8 @@ public class PersistenceService : IPersistenceService
             stateObject.Lock.Release();
         }
     }
+
+    public void StopSavingUnfinishedStates() => skipUnfinishedStates = true;
 
     public async Task SaveStateObject(StateObject stateObject)
     {
@@ -217,6 +230,8 @@ public class PersistenceService : IPersistenceService
         }
         var table = await GetPlayerTable();
         var inventory = await Snapshot(stateObject);
+        if (inventory == null)
+            return;
         byte[] hash;
         hash = GetHash(inventory);
         if (DidNothingChange(stateObject, hash))
@@ -261,8 +276,9 @@ public class PersistenceService : IPersistenceService
         }
         if (IsBlockedByDelete(stateObject.PlayerId))
             return;
-        var table = await GetPlayerTable();
+        // copy before the first await, so a save that is still running later can't pick up newer changes
         var inventory = new Inventory(stateObject);
+        var table = await GetPlayerTable();
         var hash = GetHash(inventory);
         if (DidNothingChange(stateObject, hash))
         {

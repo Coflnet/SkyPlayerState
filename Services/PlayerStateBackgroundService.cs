@@ -63,6 +63,29 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
     private long nextStateCleanupTicks;
     private readonly ConcurrentDictionary<int, DateTime> revokedAt = new();
 
+    /// <summary>The host's limit for stopping all services together, see Startup.</summary>
+    internal static readonly TimeSpan HostShutdownTimeout = TimeSpan.FromSeconds(25);
+    /// <summary>Stop waiting for saves here, the rest of the 30s termination grace period is for cleanup.</summary>
+    private static readonly TimeSpan FlushEnd = TimeSpan.FromSeconds(28);
+    private static readonly TimeSpan MaxFlushReserve = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan LastAttempt = TimeSpan.FromSeconds(2);
+    private readonly TimeProvider time;
+    private long? stopStartedAt;
+    private volatile UpdateGate updateGate;
+
+    private enum UpdateGate
+    {
+        Open,
+        /// <summary>No update may start, running ones may finish.</summary>
+        Closed,
+        /// <summary>Running updates fail before their next handler, so their batch isn't committed.</summary>
+        Sealed
+    }
+
+    private enum FlushResult { Saved, LockHeld, Interrupted, NotStarted, Failed }
+
+    private sealed class UpdatesStoppedException() : Exception("Updates are stopped for shutdown, the batch is consumed again after the restart");
+
     private readonly ItemIdCache itemIdCache;
     /// <summary>
     /// Wait before each retry of a failed update, so a sub-second database blip doesn't burn every attempt.
@@ -74,8 +97,11 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
     private ConcurrentDictionary<UpdateMessage.UpdateKind, List<UpdateListener>> Handlers = new();
 
     public PlayerStateBackgroundService(
-        IServiceScopeFactory scopeFactory, IConfiguration config, ILogger<PlayerStateBackgroundService> logger, IPersistenceService persistenceService, ActivitySource activitySource, ILoggerFactory loggerFactory, ItemIdCache? itemIdCache = null)
+        IServiceScopeFactory scopeFactory, IConfiguration config, ILogger<PlayerStateBackgroundService> logger, IPersistenceService persistenceService, ActivitySource activitySource, ILoggerFactory loggerFactory, ItemIdCache? itemIdCache = null,
+        TimeProvider? time = null, IHostApplicationLifetime? lifetime = null)
     {
+        this.time = time ?? TimeProvider.System;
+        lifetime?.ApplicationStopping.Register(MarkStopStarted);
         this.itemIdCache = itemIdCache ?? new ItemIdCache();
         this.scopeFactory = scopeFactory;
         this.config = config;
@@ -234,7 +260,7 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
             slowChainSeconds = 5;
         logger.LogInformation("Consuming up to {batchSize} updates per partition batch", batchSizePerPartition);
         var backoff = new ConsumeBackoff();
-        await ConsumeRetryLoop.RunAsync("player-state-updates", () => Kafka.KafkaConsumer.ConsumePartitionedParallelBatch<UpdateMessage>(consumerConfig, new string[] { config["TOPICS:STATE_UPDATE"] }, async (partition, batch) =>
+        await ConsumeRetryLoop.RunAsync("player-state-updates", () => ConsumeBatches(consumerConfig, async (partition, batch) =>
         {
             var updates = batch.ToList();
             var now = DateTime.UtcNow;
@@ -268,10 +294,12 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
                 return;
             partitionLastCompleted.WithLabels(partition.Partition.Value.ToString())
                 .Set(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
-            KeepStateCountInCheck();
+            // a state evicted while stopping would miss the flush
+            if (!stoppingToken.IsCancellationRequested)
+                KeepStateCountInCheck();
             backoff.Reset();
         }, stoppingToken, batchSizePerPartition,
-            partitionsRevoked: partitions =>
+            partitions =>
             {
                 foreach (var partition in partitions)
                 {
@@ -281,9 +309,15 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
                     slowestChainSeconds.RemoveLabelled(partition.Partition.Value.ToString());
                 }
             },
-            partitionStallTimeout: TimeSpan.FromMinutes(stallMinutes)), backoff, logger, stoppingToken, isFatal: IsPartitionStall);
+            TimeSpan.FromMinutes(stallMinutes)), backoff, logger, stoppingToken, isFatal: IsPartitionStall);
         var retrieved = new UpdateMessage();
     }
+
+    /// <summary>Overridden in tests to run the same consume loop with a fake consumer.</summary>
+    protected virtual Task ConsumeBatches(ConsumerConfig consumerConfig, Func<TopicPartition, IEnumerable<UpdateMessage>, Task> action,
+        CancellationToken stoppingToken, int batchSize, Action<IEnumerable<TopicPartition>> partitionsRevoked, TimeSpan stallTimeout)
+        => Kafka.KafkaConsumer.ConsumePartitionedParallelBatch(consumerConfig, new string[] { config["TOPICS:STATE_UPDATE"] }, action,
+            stoppingToken, batchSize, partitionsRevoked: partitionsRevoked, partitionStallTimeout: stallTimeout);
 
     /// <summary>
     /// The consumer host throws this on a partition stall so the pod restarts (StopHost). Rebuilding in-process
@@ -293,48 +327,126 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
         => e is TimeoutException && e.Message.Contains("while lagging");
 
     /// <summary>
-    /// Called by the host on shutdown (planned restarts are the common case). The consumer is
-    /// stopped first via base.StopAsync so <see cref="States"/> stops mutating, then every
-    /// in-memory state is force-saved to cassandra - otherwise state that hasn't reached its 8s
-    /// save window (and the in-memory delayed-save queue) would be lost on restart.
+    /// Called by the host on shutdown (planned restarts are the common case). Stops the consumer, or
+    /// blocks its updates if it doesn't stop in time, then saves every in-memory state. Otherwise
+    /// changes that haven't reached their 8s save window would be lost on restart.
+    /// All limits count from when the host began to stop, as services stopped earlier use the same time.
     /// </summary>
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
-        // stop consuming first so no new updates land while we flush
-        await base.StopAsync(cancellationToken);
-        var total = States.Count;
-        logger.LogInformation("Shutdown: flushing {count} in-memory player states to cassandra", total);
-        var sw = Stopwatch.StartNew();
-        var flushed = 0;
-        // bound concurrency so the flush burst doesn't overwhelm cassandra
-        using var throttler = new SemaphoreSlim(20);
-        await Task.WhenAll(States.Values.Select(async state =>
+        MarkStopStarted();
+        var remaining = TimeUntil(HostShutdownTimeout);
+        var flushReserve = Min(MaxFlushReserve, remaining / 2);
+        await StopConsumer(remaining - flushReserve, cancellationToken);
+        updateGate = UpdateGate.Closed;
+        // lets updates that already started finish, so their states can be saved
+        await StopConsumer(flushReserve / 10, cancellationToken);
+        // also when the consumer ended: after a stall its batches can still be running
+        updateGate = UpdateGate.Sealed;
+        persistenceService.StopSavingUnfinishedStates();
+        await FlushStates(cancellationToken);
+    }
+
+    private void MarkStopStarted() => stopStartedAt ??= time.GetTimestamp();
+
+    private TimeSpan TimeUntil(TimeSpan afterStopStarted)
+    {
+        var left = afterStopStarted - time.GetElapsedTime(stopStartedAt!.Value);
+        return left > TimeSpan.Zero ? left : TimeSpan.Zero;
+    }
+
+    private static TimeSpan Min(TimeSpan a, TimeSpan b) => a < b ? a : b;
+
+    private async Task StopConsumer(TimeSpan limit, CancellationToken hostToken)
+    {
+        using var timeout = new CancellationTokenSource(limit, time);
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, hostToken);
+        await base.StopAsync(either.Token);
+    }
+
+    private async Task FlushStates(CancellationToken hostToken)
+    {
+        // anonymous states and states that never loaded (no id yet) are never saved
+        var states = States.Values.Where(state => !StateObject.IsAnonymous(state.PlayerId)).ToList();
+        logger.LogInformation("Shutdown: flushing {count} in-memory player states to cassandra", states.Count);
+        var started = time.GetTimestamp();
+        var window = TimeUntil(HostShutdownTimeout);
+        if (window < LastAttempt || hostToken.IsCancellationRequested)
         {
-            await throttler.WaitAsync();
-            try
+            // the host's time is (nearly) used up: one short attempt within the grace period
+            window = Min(LastAttempt, TimeUntil(FlushEnd));
+            hostToken = CancellationToken.None;
+        }
+        using var timeout = new CancellationTokenSource(window, time);
+        using var noNewSaves = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, hostToken);
+        // bound concurrency so the flush burst doesn't overwhelm cassandra; not disposed, a late save still releases it
+        var slots = new SemaphoreSlim(20);
+        var saves = states.Select(state => FlushState(state, slots, noNewSaves.Token)).ToList();
+        // saves that already started may use the time up to FlushEnd, like the host let them before
+        await Task.WhenAny(Task.WhenAll(saves), Task.Delay(TimeUntil(FlushEnd), time));
+        var results = saves.Where(save => save.IsCompletedSuccessfully).Select(save => save.Result).ToList();
+        int Count(FlushResult result) => results.Count(r => r == result);
+        logger.LogInformation("Shutdown: {saved}/{total} states saved or unchanged, {locked} skipped (lock held), {interrupted} skipped (update interrupted), "
+            + "{notStarted} not started in time, {failed} failed, {running} still running after {ms}ms",
+            Count(FlushResult.Saved), states.Count, Count(FlushResult.LockHeld), Count(FlushResult.Interrupted),
+            Count(FlushResult.NotStarted), Count(FlushResult.Failed), saves.Count - results.Count,
+            (long)time.GetElapsedTime(started).TotalMilliseconds);
+    }
+
+    private async Task<FlushResult> FlushState(StateObject state, SemaphoreSlim slots, CancellationToken noNewSaves)
+    {
+        var resultOnError = FlushResult.NotStarted;
+        try
+        {
+            while (true)
             {
-                // honour the per-player lock so we don't serialize a state mid-update
-                await state.Lock.WaitAsync(cancellationToken);
+                resultOnError = FlushResult.NotStarted;
+                await slots.WaitAsync(noNewSaves);
                 try
                 {
-                    await persistenceService.ForceSave(state);
-                    Interlocked.Increment(ref flushed);
+                    // a freed slot can still go to a wait that was just cancelled
+                    noNewSaves.ThrowIfCancellationRequested();
+                    // honour the per-player lock so we don't serialize a state mid-update
+                    resultOnError = FlushResult.Failed;
+                    if (state.Lock.Wait(0))
+                        return await SaveAndUnlock(state);
                 }
                 finally
                 {
-                    state.Lock.Release();
+                    slots.Release();
                 }
+                // wait for a held lock without a slot, so held locks can't keep other states from being saved
+                resultOnError = FlushResult.LockHeld;
+                await state.Lock.WaitAsync(noNewSaves);
+                state.Lock.Release();
             }
-            catch (Exception e)
-            {
-                logger.LogError(e, "failed to flush state for {playerId} on shutdown", state.PlayerId);
-            }
-            finally
-            {
-                throttler.Release();
-            }
-        }));
-        logger.LogInformation("Shutdown: flushed {flushed}/{total} states in {ms}ms", flushed, total, sw.ElapsedMilliseconds);
+        }
+        catch (Exception e)
+        {
+            logger.LogError(e, "failed to flush state for {playerId} on shutdown", state.PlayerId);
+            return resultOnError;
+        }
+    }
+
+    private async Task<FlushResult> SaveAndUnlock(StateObject state)
+    {
+        try
+        {
+            if (state.UnfinishedUpdates.Count > 0)
+                return FlushResult.Interrupted;
+            await persistenceService.ForceSave(state);
+            return FlushResult.Saved;
+        }
+        finally
+        {
+            state.Lock.Release();
+        }
+    }
+
+    private void ThrowIfGateAtLeast(UpdateGate gate)
+    {
+        if (updateGate >= gate)
+            throw new UpdatesStoppedException();
     }
 
     private void KeepStateCountInCheck()
@@ -367,7 +479,7 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
         logger.LogWarning("States count is {0} removed {1}, last used {used}", States.Count, removed?.PlayerId, removed?.LastAccess);
     }
 
-    private async Task TestCassandraConnection()
+    protected virtual async Task TestCassandraConnection()
     {
         await ExecuteInScope(async sp =>
         {
@@ -485,6 +597,7 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
 
     private async Task<bool> Update(UpdateMessage msg, int attempt = 0)
     {
+        ThrowIfGateAtLeast(UpdateGate.Closed);
         // null OR empty/whitespace: no identifiable player on the message. Funnel both into the
         // anonymous sentinel so an empty string can never reach Cassandra as an empty partition key.
         if (string.IsNullOrWhiteSpace(msg.PlayerId))
@@ -505,17 +618,21 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
         try
         {
             await state.Lock.WaitAsync();
+            ThrowIfGateAtLeast(UpdateGate.Closed);
             // A freshly created StateObject has an empty PlayerId (the field defaults to string.Empty),
             // so check for null OR empty here - otherwise the id is never stamped and prior state is
             // never loaded, which surfaces downstream as a "Key may not be empty" save error.
             if (string.IsNullOrEmpty(state.PlayerId))
                 state = await InitializeState(state, args);
             args.currentState = state;
+            ThrowIfGateAtLeast(UpdateGate.Closed);
+            state.UnfinishedUpdates.Add(msg);
             using var span = activitySource.StartActivity("Update", ActivityKind.Consumer);
             span?.SetTag("playerId", msg.PlayerId);
             span?.SetTag("kind", msg.Kind.ToString());
             foreach (var item in Handlers[msg.Kind])
             {
+                ThrowIfGateAtLeast(UpdateGate.Sealed);
                 using var procSpan = activitySource.StartActivity("Process", ActivityKind.Consumer);
                 procSpan?.SetTag("handler", item.GetType().Name);
                 try
@@ -532,6 +649,9 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
                     logger.LogWarning(e, "optional handler {handler} failed for {player} on {kind}, continuing", item.GetType().Name, msg.PlayerId, msg.Kind);
                 }
             }
+            // checked under the lock: an update that passes is complete before the flush can get the lock
+            ThrowIfGateAtLeast(UpdateGate.Sealed);
+            state.UnfinishedUpdates.Remove(msg);
             _ = Task.Run(async () =>
             {
                 try
@@ -545,10 +665,20 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
             });
             state.LastAccess = DateTime.UtcNow;
         }
+        catch (UpdatesStoppedException)
+        {
+            // neither retried nor dropped: it has to fail the batch so its offset isn't committed
+            throw;
+        }
         catch (Exception e)
         {
             logger.LogError(e, "failed update state for {player} on {kind} in attempt {attempt}", msg.PlayerId, msg.Kind, attempt + 1);
             error = true;
+            if (attempt >= retryDelays.Length)
+            {
+                ThrowIfGateAtLeast(UpdateGate.Sealed);
+                state.UnfinishedUpdates.Remove(msg);
+            }
         }
         finally
         {

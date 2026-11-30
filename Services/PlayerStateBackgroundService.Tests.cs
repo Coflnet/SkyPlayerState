@@ -7,11 +7,16 @@ using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
+using Confluent.Kafka;
 using Coflnet.Sky.PlayerState.Models;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Hosting.Internal;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Moq.Protected;
 using NUnit.Framework;
 
 namespace Coflnet.Sky.PlayerState.Services;
@@ -129,6 +134,150 @@ public class PlayerStateBackgroundServiceTests
         delays.Should().Equal(TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5));
     }
 
+    [Test]
+    public async Task StopAsync_ConsumerUsesItsWholeLimit_StillSavesTheStates()
+    {
+        // ExecuteAsync hangs in the handler load, so this also runs without a replaceable consumer
+        var handler = new StuckLoadHandler();
+        using var test = new ShutdownTest(handler);
+        test.AddStates(3);
+        await test.Service.StartAsync(default);
+        await handler.Loading.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        test.StopHost();
+        var stop = test.StopService();
+        foreach (var seconds in new[] { 15, 1, 9 })
+            await test.AdvanceUntilNextWait(TimeSpan.FromSeconds(seconds), stop, TimeSpan.FromSeconds(2));
+        await stop.WaitAsync(TimeSpan.FromSeconds(10));
+
+        test.Saved.Keys.Should().BeEquivalentTo("player0", "player1", "player2");
+    }
+
+    [Test]
+    public async Task StopAsync_SlowDrain_EveryCommittedUpdateIsSaved_AndInterruptedOnesAreNeither()
+    {
+        var first = new GatedHandler("first");
+        var second = new GatedHandler("second");
+        using var test = new ShutdownTest(first, second);
+        // batches of one: partition 0 has more fetched records when the host stops
+        var consumer = test.Consume(("drained", 0), ("interrupted", 0), ("neverStarted", 0), ("finishing", 1), ("retrying", 2));
+        first.FailFor = "retrying";
+        await test.Service.StartAsync(default);
+        await Task.WhenAll(first.Started("drained"), first.Started("finishing"), first.Started("retrying"));
+        first.Release("retrying");
+
+        test.StopHost();
+        var stop = test.StopService();
+        first.Release("drained");
+        await first.Started("interrupted"); // the real loop starts this batch after cancellation
+        await test.AdvanceUntilNextWait(TimeSpan.FromSeconds(15), stop);
+        first.Release("finishing"); // updates are blocked, but this one already started
+        await Until(() => consumer.Committed.ContainsKey(1));
+        await test.AdvanceUntilNextWait(TimeSpan.FromSeconds(1), stop);
+        await Until(() => test.Saved.Count == 2);
+        first.Release("interrupted"); // only after the flush has started
+        await stop.WaitAsync(TimeSpan.FromSeconds(10));
+        await Until(() => test.Service.States["interrupted"].Lock.CurrentCount == 1);
+
+        test.Saved.Should().BeEquivalentTo(new Dictionary<string, string>
+        {
+            ["drained"] = "first second",
+            ["finishing"] = "first second"
+        });
+        consumer.Committed.Should().BeEquivalentTo(new Dictionary<int, long> { [0] = 1, [1] = 1 });
+        second.Players.Should().BeEquivalentTo("drained", "finishing");
+        test.Service.States.Should().NotContainKey("neverStarted");
+        test.Service.States["retrying"].McInfo.Name.Should().BeEmpty();
+        test.LogLines.Should().ContainSingle(line => line.Contains("2/4 states saved") && line.Contains("2 skipped (update interrupted)"));
+    }
+
+    // 20 saves at a time take 2s each and may start until 25s after the host began to stop, as on main
+    [TestCase(0, 260)]
+    [TestCase(10, 160)]
+    public async Task StopAsync_SlowDatabase_UsesExactlyTheTimeThatIsLeft(int usedByOtherServices, int expected)
+    {
+        using var test = new ShutdownTest(new FailingHandler(0)) { SaveTime = TimeSpan.FromSeconds(2) };
+        test.AddStates(1000);
+        test.StopHost();
+        test.Clock.Advance(TimeSpan.FromSeconds(usedByOtherServices));
+
+        var stop = test.StopService();
+        for (var started = 20; started <= expected; started += 20)
+        {
+            await Until(() => test.Started == started);
+            test.Clock.Advance(TimeSpan.FromSeconds(2));
+        }
+        await stop.WaitAsync(TimeSpan.FromSeconds(10));
+
+        test.Saved.Should().HaveCount(expected);
+        test.Clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(28));
+    }
+
+    [Test]
+    public async Task StopAsync_WaitsForLocks_ButNeverSavesHeldAnonymousOrUnloadedStates()
+    {
+        using var test = new ShutdownTest(new FailingHandler(0));
+        test.AddStates(32);
+        test.Service.States["anonymous"] = new StateObject { PlayerId = StateObject.AnonymousId };
+        test.Service.States["unloaded"] = new StateObject();
+        // more held locks than parallel saves; player30 is released later, player31 is free
+        var locks = Enumerable.Range(0, 31).Select(i => test.Service.States["player" + i].Lock).ToList();
+        locks.ForEach(l => l.Wait());
+
+        test.StopHost();
+        var stop = test.StopService();
+        await Until(() => test.Saved.ContainsKey("player31"));
+        test.Clock.Advance(TimeSpan.FromMilliseconds(500));
+        locks[30].Release();
+        await Until(() => test.Saved.ContainsKey("player30"));
+        stop.IsCompleted.Should().BeFalse("the other locks may still be released");
+        test.Clock.Advance(TimeSpan.FromSeconds(25));
+        await stop.WaitAsync(TimeSpan.FromSeconds(10));
+        locks.Take(30).ToList().ForEach(l => l.Release());
+
+        test.Saved.Keys.Should().BeEquivalentTo("player30", "player31");
+        test.LogLines.Should().ContainSingle(line => line.Contains("2/32 states saved") && line.Contains("30 skipped (lock held)"));
+    }
+
+    [TestCase(24.5)]
+    [TestCase(26)]
+    public async Task StopAsync_TimeAlreadyUsed_MakesOneAttemptThatEndsWithinTheGracePeriod(double usedByOtherServices)
+    {
+        var handler = new StuckLoadHandler();
+        using var test = new ShutdownTest(handler) { HangingPlayer = "player0" };
+        test.AddStates(2);
+        await test.Service.StartAsync(default);
+        await handler.Loading.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        test.StopHost();
+        test.Clock.Advance(TimeSpan.FromSeconds(usedByOtherServices));
+
+        var stop = test.StopService();
+        for (var i = 0; i < 2 && test.Saved.IsEmpty; i++)
+            await test.AdvanceUntilNextWait(TimeSpan.FromMilliseconds(300), stop, TimeSpan.FromSeconds(2));
+        await Until(() => test.Saved.ContainsKey("player1"));
+        test.Clock.Advance(TimeSpan.FromSeconds(28) - test.Clock.Elapsed);
+        await stop.WaitAsync(TimeSpan.FromSeconds(10));
+
+        test.Saved.Keys.Should().BeEquivalentTo("player1");
+        test.LogLines.Should().ContainSingle(line => line.Contains("1 still running"));
+    }
+
+    [TestCase(28)]
+    [TestCase(29)]
+    public async Task StopAsync_NoTimeLeft_StartsNoSave(int usedByOtherServices)
+    {
+        using var test = new ShutdownTest(new FailingHandler(0));
+        test.AddStates(2);
+        test.StopHost();
+        test.Clock.Advance(TimeSpan.FromSeconds(usedByOtherServices));
+
+        await test.StopService().WaitAsync(TimeSpan.FromSeconds(10));
+
+        // the clock no longer moves, so no timer can fire: the limit has to apply before the first save
+        test.Started.Should().Be(0);
+        test.LogLines.Should().ContainSingle(line => line.Contains("0/2 states saved") && line.Contains("2 not started in time"));
+    }
+
     private static Task<bool> Update(PlayerStateBackgroundService service, UpdateMessage msg)
         => (Task<bool>)typeof(PlayerStateBackgroundService)
             .GetMethod("Update", BindingFlags.NonPublic | BindingFlags.Instance)!
@@ -185,6 +334,293 @@ public class PlayerStateBackgroundServiceTests
         public Task SaveStateObject(StateObject stateObject) => Task.CompletedTask;
         public Task ForceSave(StateObject stateObject) => Task.CompletedTask;
         public Task DeleteStateObject(string playerId) => Task.CompletedTask;
+    }
+
+    private static async Task Until(Func<bool> condition, TimeSpan? limit = null)
+    {
+        var watch = Stopwatch.StartNew();
+        while (!condition())
+        {
+            if (watch.Elapsed > (limit ?? TimeSpan.FromSeconds(10)))
+                throw new TimeoutException("condition was not met");
+            await Task.Delay(5);
+        }
+    }
+
+    private class StuckLoadHandler : UpdateListener
+    {
+        public TaskCompletionSource Loading { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override Task Load(CancellationToken stoppingToken)
+        {
+            Loading.TrySetResult();
+            return new TaskCompletionSource().Task;
+        }
+
+        public override Task Process(UpdateArgs args) => Task.CompletedTask;
+    }
+
+    /// <summary>The first handler waits until the test releases the player, then each appends its name to the state.</summary>
+    private class GatedHandler(string name) : UpdateListener
+    {
+        private readonly ConcurrentDictionary<string, TaskCompletionSource> started = new();
+        private readonly ConcurrentDictionary<string, TaskCompletionSource> released = new();
+        public ConcurrentQueue<string> Players { get; } = new();
+        public string? FailFor { get; set; }
+
+        public Task Started(string player) => Get(started, player).Task.WaitAsync(TimeSpan.FromSeconds(10));
+        public void Release(string player) => Get(released, player).TrySetResult();
+
+        public override async Task Process(UpdateArgs args)
+        {
+            var player = args.msg.PlayerId;
+            Players.Enqueue(player);
+            Get(started, player).TrySetResult();
+            if (name == "first")
+                await Get(released, player).Task;
+            if (player == FailFor)
+                throw new InvalidOperationException("synthetic");
+            args.currentState.McInfo.Name = (args.currentState.McInfo.Name + " " + name).Trim();
+        }
+
+        private static TaskCompletionSource Get(ConcurrentDictionary<string, TaskCompletionSource> all, string player)
+            => all.GetOrAdd(player, _ => new(TaskCreationOptions.RunContinuationsAsynchronously));
+    }
+
+    /// <summary>
+    /// The real service on a fake clock. Members the base version lacks are only used by name, so the file compiles there too.
+    /// </summary>
+    private sealed class ShutdownTest : IPersistenceService, ILogger<PlayerStateBackgroundService>, IDisposable
+    {
+        private readonly Mock<PlayerStateBackgroundService> mock;
+        private readonly ApplicationLifetime lifetime = new(NullLogger<ApplicationLifetime>.Instance);
+        private CancellationTokenSource? hostTimeout;
+        private int started;
+
+        public FakeClock Clock { get; } = new();
+        public PlayerStateBackgroundService Service => mock.Object;
+        public ConcurrentDictionary<string, string> Saved { get; } = new();
+        public ConcurrentQueue<string> LogLines { get; } = new();
+        public int Started => Volatile.Read(ref started);
+        public TimeSpan SaveTime { get; init; }
+        public string? HangingPlayer { get; init; }
+
+        public ShutdownTest(params UpdateListener[] chatHandlers)
+        {
+            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["UPDATE_RETRY_DELAYS_MS"] = "10000",
+                ["STATE_UPDATE_BATCH_SIZE_PER_PARTITION"] = "1",
+                ["KAFKA_GROUP_ID"] = "test",
+                ["KAFKA:BROKERS"] = "127.0.0.1:1"
+            }).Build();
+            var available = new object[] { new MockingServices(), config, this, new ActivitySource("test"), NullLoggerFactory.Instance, Clock, lifetime };
+            var args = typeof(PlayerStateBackgroundService).GetConstructors().Single().GetParameters()
+                .Select(p => available.FirstOrDefault(p.ParameterType.IsInstanceOfType)).ToArray();
+            mock = new Mock<PlayerStateBackgroundService>(args!) { CallBase = true };
+            var handlers = (ConcurrentDictionary<UpdateMessage.UpdateKind, List<UpdateListener>>)typeof(PlayerStateBackgroundService)
+                .GetField("Handlers", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(Service)!;
+            handlers.Clear();
+            handlers[UpdateMessage.UpdateKind.CHAT] = chatHandlers.ToList();
+        }
+
+        public void AddStates(int count)
+        {
+            for (var i = 0; i < count; i++)
+                Service.States["player" + i] = new StateObject { PlayerId = "player" + i };
+        }
+
+        /// <summary>Like the host: signals the stop and starts the timeout all services share.</summary>
+        public void StopHost()
+        {
+            hostTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(25), Clock);
+            lifetime.StopApplication();
+        }
+
+        public Task StopService() => Service.StopAsync(hostTimeout!.Token);
+
+        /// <summary>Advances the clock and waits until the service waits for its next limit or has stopped.</summary>
+        public async Task AdvanceUntilNextWait(TimeSpan time, Task stop, TimeSpan? giveUpAfter = null)
+        {
+            var timers = Clock.TimersCreated;
+            Clock.Advance(time);
+            try
+            {
+                await Until(() => stop.IsCompleted || Clock.TimersCreated > timers, giveUpAfter);
+            }
+            catch (TimeoutException) when (giveUpAfter != null)
+            {
+                // the base version has no further limits
+            }
+        }
+
+        /// <summary>Runs the library's real partitioned consume loop on a fake consumer holding these records.</summary>
+        public FakeConsumer Consume(params (string Player, int Partition)[] records)
+        {
+            var consumer = FakeConsumer.Create(records);
+            mock.Protected().Setup<Task>("TestCassandraConnection").Returns(Task.CompletedTask);
+            mock.Protected().Setup<Task>("ConsumeBatches", ItExpr.IsAny<ConsumerConfig>(),
+                    ItExpr.IsAny<Func<TopicPartition, IEnumerable<UpdateMessage>, Task>>(), ItExpr.IsAny<CancellationToken>(),
+                    ItExpr.IsAny<int>(), ItExpr.IsAny<Action<IEnumerable<TopicPartition>>>(), ItExpr.IsAny<TimeSpan>())
+                .Returns((ConsumerConfig config, Func<TopicPartition, IEnumerable<UpdateMessage>, Task> action, CancellationToken token,
+                    int batchSize, Action<IEnumerable<TopicPartition>> revoked, TimeSpan _) => Task.Factory.StartNew(
+                        () => consumer.RunRealLoop(config, action, batchSize, revoked, token), TaskCreationOptions.LongRunning));
+            return consumer;
+        }
+
+        public Task<StateObject> GetStateObject(string playerId) => Task.FromResult(new StateObject());
+        public Task SaveStateObject(StateObject stateObject) => Task.CompletedTask;
+        public Task DeleteStateObject(string playerId) => Task.CompletedTask;
+
+        public async Task ForceSave(StateObject state)
+        {
+            // the timer has to exist before the test sees the save and advances the clock
+            var wait = SaveTime > TimeSpan.Zero ? Task.Delay(SaveTime, Clock) : Task.CompletedTask;
+            Interlocked.Increment(ref started);
+            if (state.PlayerId == HangingPlayer)
+                await new TaskCompletionSource().Task;
+            await wait;
+            Saved[state.PlayerId] = state.McInfo.Name;
+        }
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? e, Func<TState, Exception?, string> format)
+            => LogLines.Enqueue(format(state, e));
+
+        public void Dispose() => hostTimeout?.Dispose();
+    }
+
+    /// <summary>In-memory consumer, so the library's loop needs no broker.</summary>
+    public class FakeConsumer : DispatchProxy
+    {
+        private const string Topic = "updates";
+        private readonly ConcurrentQueue<ConsumeResult<Ignore, UpdateMessage>> records = new();
+        private List<TopicPartition> assignment = new();
+        /// <summary>Committed offset (the next one to consume) by partition.</summary>
+        public ConcurrentDictionary<int, long> Committed { get; } = new();
+
+        public static FakeConsumer Create((string Player, int Partition)[] records)
+        {
+            var fake = (FakeConsumer)(object)Create<IConsumer<Ignore, UpdateMessage>, FakeConsumer>();
+            foreach (var partition in records.GroupBy(r => r.Partition))
+            {
+                fake.assignment.Add(new TopicPartition(Topic, partition.Key));
+                var offset = 0;
+                foreach (var (player, _) in partition)
+                    fake.records.Enqueue(new()
+                    {
+                        Topic = Topic, Partition = partition.Key, Offset = offset++,
+                        Message = new() { Value = new() { PlayerId = player, Kind = UpdateMessage.UpdateKind.CHAT, ReceivedAt = DateTime.UtcNow } }
+                    });
+            }
+            return fake;
+        }
+
+        public void RunRealLoop(ConsumerConfig config, Func<TopicPartition, IEnumerable<UpdateMessage>, Task> action, int batchSize,
+            Action<IEnumerable<TopicPartition>> revoked, CancellationToken token)
+        {
+            var loop = typeof(Kafka.KafkaConsumer)
+                .GetMethod("ConsumePartitionedParallelBatchThread", BindingFlags.NonPublic | BindingFlags.Static)!
+                .MakeGenericMethod(typeof(UpdateMessage));
+            // the factory takes an internal type, a method with an object parameter can still be bound to it
+            var factoryType = loop.GetParameters().Single(p => p.Name == "createConsumer").ParameterType;
+            var factory = Delegate.CreateDelegate(factoryType, this, typeof(FakeConsumer).GetMethod(nameof(Build))!);
+            loop.Invoke(null, new object?[] { config, new[] { Topic }, action, batchSize, revoked, null, factory, null, token });
+        }
+
+        public IConsumer<Ignore, UpdateMessage> Build(ConsumerConfig config, object handlers)
+            => (IConsumer<Ignore, UpdateMessage>)(object)this;
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            switch (method!.Name)
+            {
+                case "Consume":
+                    if (records.TryDequeue(out var record))
+                        return record;
+                    if (args![0] is not TimeSpan wait || wait > TimeSpan.Zero)
+                        Thread.Sleep(2);
+                    return null;
+                case "Commit" when args is [IEnumerable<TopicPartitionOffset> offsets]:
+                    foreach (var offset in offsets)
+                        Committed[offset.Partition.Value] = offset.Offset.Value;
+                    return null;
+                case "get_Assignment":
+                    return assignment.ToList();
+                default:
+                    var type = method.ReturnType;
+                    return type.IsValueType && type != typeof(void) ? Activator.CreateInstance(type) : null;
+            }
+        }
+    }
+
+    /// <summary>Time only moves in <see cref="Advance"/>, which fires the due timers in order.</summary>
+    private class FakeClock : TimeProvider
+    {
+        private readonly List<FakeTimer> timers = new();
+        private long now;
+        private int timersCreated;
+
+        public TimeSpan Elapsed => TimeSpan.FromTicks(GetTimestamp());
+        public int TimersCreated => Volatile.Read(ref timersCreated);
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => Interlocked.Read(ref now);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = new FakeTimer(this, () => callback(state));
+            timer.Change(dueTime, period);
+            Interlocked.Increment(ref timersCreated);
+            return timer;
+        }
+
+        public void Advance(TimeSpan time)
+        {
+            var end = GetTimestamp() + time.Ticks;
+            while (NextDue(end) is { } timer)
+                timer.Fire();
+            Interlocked.Exchange(ref now, end);
+        }
+
+        private FakeTimer? NextDue(long end)
+        {
+            lock (timers)
+            {
+                var next = timers.Where(t => t.Due <= end).MinBy(t => t.Due);
+                if (next == null)
+                    return null;
+                timers.Remove(next);
+                Interlocked.Exchange(ref now, Math.Max(now, next.Due));
+                return next;
+            }
+        }
+
+        private class FakeTimer(FakeClock clock, Action fire) : ITimer
+        {
+            public long Due { get; private set; }
+            public void Fire() => fire();
+
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                lock (clock.timers)
+                {
+                    clock.timers.Remove(this);
+                    if (dueTime == Timeout.InfiniteTimeSpan)
+                        return true;
+                    Due = clock.GetTimestamp() + dueTime.Ticks;
+                    clock.timers.Add(this);
+                }
+                return true;
+            }
+
+            public void Dispose() => Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            public ValueTask DisposeAsync()
+            {
+                Dispose();
+                return ValueTask.CompletedTask;
+            }
+        }
     }
 
     private static void InterlockedMax(ref int target, int value)
