@@ -509,19 +509,7 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
             // so check for null OR empty here - otherwise the id is never stamped and prior state is
             // never loaded, which surfaces downstream as a "Key may not be empty" save error.
             if (string.IsNullOrEmpty(state.PlayerId))
-            {
-                state.PlayerId = msg.PlayerId;
-                // Anonymous states are never persisted, so skip the (shared) load entirely.
-                if (!StateObject.IsAnonymous(msg.PlayerId))
-                {
-                    var loaded = await persistenceService.GetStateObject(msg.PlayerId);
-                    loaded.Lock = state.Lock;
-                    loaded.PlayerId = state.PlayerId;
-                    state = loaded;
-                    States[msg.PlayerId] = state;
-                    TryBackfillBazaarHistory(args, state);
-                }
-            }
+                state = await InitializeState(state, args);
             args.currentState = state;
             using var span = activitySource.StartActivity("Update", ActivityKind.Consumer);
             span?.SetTag("playerId", msg.PlayerId);
@@ -579,6 +567,28 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
             logger.LogError("Dropping update for {player} on {kind} after {attempts} failed attempts", msg.PlayerId, msg.Kind, attempt + 1);
         }
         return error;
+    }
+
+    /// <summary>
+    /// Gives a new state its player id, after replacing it with the persisted state for real players.
+    /// The id marks a state as loaded and saveable, so it must only be set once the load succeeded:
+    /// otherwise a retry would process an empty state and save it over the persisted one.
+    /// </summary>
+    private async Task<StateObject> InitializeState(StateObject placeholder, UpdateArgs args)
+    {
+        var playerId = args.msg.PlayerId;
+        // Anonymous states are never persisted, so skip the (shared) load entirely.
+        if (StateObject.IsAnonymous(playerId))
+        {
+            placeholder.PlayerId = playerId;
+            return placeholder;
+        }
+        var loaded = await persistenceService.GetStateObject(playerId);
+        loaded.Lock = placeholder.Lock;
+        loaded.PlayerId = playerId;
+        States[playerId] = loaded;
+        TryBackfillBazaarHistory(args, loaded);
+        return loaded;
     }
 
     public async Task ExecuteInScope(Func<IServiceProvider, Task> todo)

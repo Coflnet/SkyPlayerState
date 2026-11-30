@@ -88,6 +88,33 @@ public class PlayerStateBackgroundServiceTests
             (handler.Calls[i] - handler.Calls[i - 1]).Should().BeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(50));
     }
 
+    [Test]
+    public async Task Update_ReloadsAfterFailedLoad_AndNeverSavesAnEmptyState()
+    {
+        var stored = new StateObject();
+        stored.McInfo.Name = "stored";
+        var persistence = new Mock<IPersistenceService>();
+        persistence.SetupSequence(p => p.GetStateObject("load-player"))
+            .ThrowsAsync(new TimeoutException("synthetic"))
+            .ReturnsAsync(stored);
+        var saved = new TaskCompletionSource<StateObject>(TaskCreationOptions.RunContinuationsAsynchronously);
+        persistence.Setup(p => p.SaveStateObject(It.IsAny<StateObject>()))
+            .Callback<StateObject>(s => saved.TrySetResult(s)).Returns(Task.CompletedTask);
+        var handler = new FailingHandler(0);
+        var service = ServiceWithOnlyChatHandler(handler, "0", persistence.Object);
+        var msg = Msg("load-player");
+        msg.Kind = UpdateMessage.UpdateKind.CHAT;
+
+        var error = await Update(service, msg);
+
+        error.Should().BeFalse();
+        var savedState = await saved.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        savedState.McInfo.Name.Should().Be("stored", "the retry has to load the persisted state instead of saving an empty one");
+        savedState.PlayerId.Should().Be("load-player");
+        service.States["load-player"].Should().BeSameAs(stored);
+        handler.Calls.Should().HaveCount(1);
+    }
+
     [TestCase("-1")]
     [TestCase("180000")]
     [TestCase("0,0,0,0,0,0")]
@@ -102,13 +129,19 @@ public class PlayerStateBackgroundServiceTests
         delays.Should().Equal(TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5));
     }
 
-    private static PlayerStateBackgroundService ServiceWithOnlyChatHandler(UpdateListener handler, string retryDelaysMs)
+    private static Task<bool> Update(PlayerStateBackgroundService service, UpdateMessage msg)
+        => (Task<bool>)typeof(PlayerStateBackgroundService)
+            .GetMethod("Update", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(service, new object[] { msg, 0 })!;
+
+    private static PlayerStateBackgroundService ServiceWithOnlyChatHandler(UpdateListener handler, string retryDelaysMs,
+        IPersistenceService? persistence = null)
     {
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["UPDATE_RETRY_DELAYS_MS"] = retryDelaysMs })
             .Build();
         var service = new PlayerStateBackgroundService(new MockingServices(), config, NullLogger<PlayerStateBackgroundService>.Instance,
-            new InMemoryPersistence(), new ActivitySource("test"), NullLoggerFactory.Instance);
+            persistence ?? new InMemoryPersistence(), new ActivitySource("test"), NullLoggerFactory.Instance);
         var handlers = (ConcurrentDictionary<UpdateMessage.UpdateKind, List<UpdateListener>>)typeof(PlayerStateBackgroundService)
             .GetField("Handlers", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(service)!;
         handlers[UpdateMessage.UpdateKind.CHAT] = new List<UpdateListener> { handler };
