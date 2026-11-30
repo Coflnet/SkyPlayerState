@@ -77,5 +77,5 @@ public class ForgeTask : ProfitTask
         };
     }
 
-    public override string Description => "Calculates profit using the forge";
+    public override string Description => "Forge the most profitable item in the Forge of the Dwarven Mines (/warp forge, needs Heart of the Mountain 2) and sell it on the Bazaar or Auction House. Crafts run for minutes to days, so it is mostly passive.";
 }

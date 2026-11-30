@@ -24,6 +24,218 @@ public class TaskEstimationTests
         drops.Select(d => d.ItemTag).Should().Equal("ENCHANTED_COAL");
     }
 
+    [Test]
+    public void BuildCostRows_MeasuredSpend_IsANegativeRowAndLeavesThePositivesAlone()
+    {
+        var counts = new Dictionary<string, double> { ["ESSENCE_FOSSIL"] = 20, ["SUSPICIOUS_SCRAP"] = -30 };
+        var prices = new Dictionary<string, double> { ["ESSENCE_FOSSIL"] = 500_000, ["SUSPICIOUS_SCRAP"] = 100_000 };
+        var task = new FossilExcavationTask();
+
+        var rows = TaskEstimator.BuildCostRows(task, counts, 7200, prices);
+        var published = TaskEstimator.WithCostRows(TaskEstimator.BuildDrops(task, counts, 7200, prices), rows);
+
+        var scrap = rows.Should().ContainSingle().Which;
+        scrap.ItemTag.Should().Be("SUSPICIOUS_SCRAP");
+        scrap.RatePerHour.Should().Be(-15);
+        scrap.PriceEach.Should().Be(100_000);
+        scrap.ContributionPerHour.Should().BeApproximately(-1_500_000, 1e-6);
+        published.Select(d => d.ItemTag).Should().Equal("ESSENCE_FOSSIL", "SUSPICIOUS_SCRAP");
+        published[0].ContributionPerHour.Should().BeApproximately(10 * 500_000, 1e-6);
+    }
+
+    [Test]
+    public void BuildCostRows_FormulaTask_ReconcilesWithTheFormulaRate()
+    {
+        var task = (MethodTask)new TaskRegistry().GetByName("Empty Chum Buckets");
+        var prices = new Dictionary<string, double>
+            { ["FULL_CHUM_BUCKET"] = 18_004, ["EMPTY_CHUM_BUCKET"] = 10_000, ["CHUM"] = 0.2 };
+
+        var costs = TaskEstimator.BuildCostRows(task, null, 0, prices);
+        var drops = TaskEstimator.BuildDrops(task, null, 0, prices);
+
+        costs.Select(c => c.ItemTag).Should().Equal("EMPTY_CHUM_BUCKET", "CHUM");
+        costs.Should().OnlyContain(c => c.RatePerHour < 0 && c.ContributionPerHour < 0 && c.PriceEach > 0);
+        (drops.Concat(costs).Sum(d => d.ContributionPerHour)).Should().BeApproximately(TaskEstimator.FormulaRate(task, prices), 1e-6);
+    }
+
+    private static Dictionary<string, double> EveryTagAt(MethodTask task, double price)
+        => task.FormulaDropsAt(new Dictionary<string, double>()).Concat(task.FormulaCostsForTest)
+            .Select(d => d.ItemTag).Append("SHARD_VIPER").Concat(KuudraKeyCost.KeyTags)
+            .Concat(KuudraKeyCost.FactionMaterials).Append(KuudraKeyCost.NetherStar)
+            .Append("ESSENCE_CRIMSON").Append("SHARD_KRAKEN").Distinct().ToDictionary(t => t, _ => price);
+
+    /// <summary>
+    /// Every task's cost rows are what its rate subtracts: on the formula tier, and on measured counts at half the seed
+    /// output over 2 h (time-scaled costs such as fishing bait follow the hours there, output-scaled ones the output).
+    /// Hidden tasks with costs (Crystal Nucleus, Wilted Berberis) are included.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void FormulaCostRows_SumToTheScaledFormulaCost_ForEveryTask(bool afterTopUpStart)
+    {
+        ScheduledChanges.SetNowForTest(afterTopUpStart ? ScheduledChanges.FormulaCostTopUpFrom : ScheduledChanges.FormulaCostTopUpFrom.AddDays(-1));
+        try
+        {
+            var gaps = new List<string>();
+            foreach (var task in new TaskRegistry().MethodTasks)
+            {
+                var prices = EveryTagAt(task, 2_000_000);
+                var rates = task.FormulaDropsAt(prices).GroupBy(d => d.ItemTag).ToDictionary(g => g.Key, g => g.Sum(d => d.RatePerHour));
+                AddCostGap(gaps, "formula", task, TaskEstimator.BuildCostRows(task, null, 0, prices), rates, 1, prices);
+                var halfOver2h = rates.ToDictionary(r => r.Key, r => r.Value);
+                AddCostGap(gaps, "measured", task, TaskEstimator.BuildCostRows(task, halfOver2h, 7200, prices), halfOver2h, 2, prices);
+            }
+            gaps.Should().BeEmpty();
+        }
+        finally
+        {
+            ScheduledChanges.SetNowForTest(null);
+        }
+    }
+
+    private static void AddCostGap(List<string> gaps, string tier, MethodTask task, List<TaskDropRate> rows,
+        Dictionary<string, double> counts, double hours, Dictionary<string, double> prices)
+    {
+        var cost = task.ScaledFormulaCost(counts, hours, t => prices.GetValueOrDefault(t)) / hours;
+        var rowsValue = -rows.Sum(r => r.ContributionPerHour);
+        if (Math.Abs(rowsValue - cost) > 1e-6 * Math.Max(1, Math.Abs(cost)))
+            gaps.Add($"{task.GetDetectionSignature().MethodName} ({tier}): rows {rowsValue:F0} cost {cost:F0}");
+    }
+
+    /// <summary>Regression: Winter Fishing at 2x the seed output over 1 h published 500 Ice Bait while the rate subtracted 250.</summary>
+    [Test]
+    public void BuildCostRows_TimeScaledBait_FollowsTheHoursNotTheOutput()
+    {
+        var task = new WinterFishingTask();
+        var counts = task.FormulaDropsForTest.ToDictionary(d => d.ItemTag, d => 2 * d.RatePerHour);
+        var prices = new Dictionary<string, double> { ["ICE_BAIT"] = 5 };
+
+        var bait = TaskEstimator.BuildCostRows(task, counts, 3600, prices).Should().ContainSingle().Which;
+
+        bait.ItemTag.Should().Be("ICE_BAIT");
+        bait.RatePerHour.Should().Be(-250);
+        (-bait.ContributionPerHour).Should().BeApproximately(task.ScaledFormulaCost(counts, 1, prices.GetValueOrDefault), 1e-6);
+    }
+
+    [Test]
+    public void BuildCostRows_ViperFlip_PricesTheShardsAtKiaras100k()
+    {
+        var task = new ViperShardNpcFlipTask();
+        var prices = new Dictionary<string, double> { ["SHARD_VIPER"] = 400_000 };
+
+        var row = TaskEstimator.BuildCostRows(task, null, 0, prices).Should().ContainSingle().Which;
+
+        row.ItemTag.Should().Be("SHARD_VIPER");
+        row.PriceEach.Should().Be(100_000);
+        row.RatePerHour.Should().Be(-200);
+    }
+
+    // Fossil, 2 h: 12k essence at 1k, 100 scraps spent at 20k
+    private static readonly Dictionary<string, double> FossilCounts = new() { ["ESSENCE_FOSSIL"] = 12_000, ["SUSPICIOUS_SCRAP"] = -100 };
+    private static readonly Dictionary<string, double> FossilPrices = new() { ["ESSENCE_FOSSIL"] = 1_000, ["SUSPICIOUS_SCRAP"] = 20_000 };
+
+    [TestCase(false, -1_000_000)]
+    [TestCase(true, -2_400_000)]
+    public void BuildCostRows_MeasuredRowsAreTheSpendTheRateSubtracts(bool afterTopUpStart, double expectedPerHour)
+    {
+        ScheduledChanges.SetNowForTest(afterTopUpStart ? ScheduledChanges.FormulaCostTopUpFrom : ScheduledChanges.FormulaCostTopUpFrom.AddDays(-1));
+        try
+        {
+            var rows = TaskEstimator.BuildCostRows(new FossilExcavationTask(), FossilCounts, 7200, FossilPrices);
+
+            rows.Sum(r => r.ContributionPerHour).Should().BeApproximately(expectedPerHour, 1);
+            rows.Should().OnlyContain(r => r.PriceEach > 0 && r.RatePerHour < 0);
+        }
+        finally
+        {
+            ScheduledChanges.SetNowForTest(null);
+        }
+    }
+
+    [TestCase(false, 1_000_000)]
+    [TestCase(true, 2_400_000)]
+    public async Task ServerEstimate_PublishedCostRowsReplaceTheScaledCost_OnBothSidesOfTheTopUpStart(bool afterTopUpStart, double expected)
+    {
+        ScheduledChanges.SetNowForTest(afterTopUpStart ? ScheduledChanges.FormulaCostTopUpFrom : ScheduledChanges.FormulaCostTopUpFrom.AddDays(-1));
+        try
+        {
+            var task = new FossilExcavationTask();
+            var estimate = new TaskEstimate
+            {
+                TaskName = "Fossil Excavation", Source = "personal", CoinsPerHour = 1000,
+                Drops = [.. TaskEstimator.BuildDrops(task, FossilCounts, 7200, FossilPrices),
+                    .. TaskEstimator.BuildCostRows(task, FossilCounts, 7200, FossilPrices)]
+            };
+
+            var result = await task.Execute(new TaskParams
+            {
+                TestTime = DateTime.UtcNow,
+                ExtractedInfo = new Models.ExtractedInfo(),
+                Formatter = new SimpleTaskFormatProvider(),
+                Cache = new System.Collections.Concurrent.ConcurrentDictionary<Type, TaskParams.CalculationCache>(),
+                LocationProfit = new(),
+                Names = new(),
+                CleanPrices = new(),
+                BazaarPrices = new(),
+                ServerEstimates = new() { [task.GetDetectionSignature().MethodName] = estimate }
+            });
+
+            result.Breakdown.Drops.Select(d => d.ItemTag).Should().Equal("ESSENCE_FOSSIL");
+            result.Breakdown.Costs.Sum(c => -c.ContributionPerHour).Should().BeApproximately(expected, 1);
+        }
+        finally
+        {
+            ScheduledChanges.SetNowForTest(null);
+        }
+    }
+
+    [Test]
+    public void BuildCostRows_Kuudra_UnconfirmedKeysAreARowWithoutAMarketPrice()
+    {
+        var task = new KuudraT3Task();
+        var counts = new Dictionary<string, double> { ["KUUDRA_TEETH"] = 20, ["ESSENCE_CRIMSON"] = 1000 };
+        var prices = new Dictionary<string, double> { ["ESSENCE_CRIMSON"] = 1_000, ["CORRUPTED_NETHER_STAR"] = 100_000, ["ENCHANTED_RED_SAND"] = 1_000 };
+
+        var rows = TaskEstimator.BuildCostRows(task, counts, 3600, prices);
+        var cost = task.ScaledFormulaCost(counts, 1, t => prices.GetValueOrDefault(t));
+
+        rows.Should().ContainSingle(r => r.ItemTag == "KUUDRA_BURNING_TIER_KEY" && r.RatePerHour < 0);
+        (-rows.Sum(r => r.ContributionPerHour)).Should().BeApproximately(cost, 1);
+    }
+
+    [Test]
+    public void BuildCostRows_KeepsOnlyTheTenBiggestCosts_BiggestFirst()
+    {
+        var counts = Enumerable.Range(1, 15).ToDictionary(i => $"ITEM_{i}", i => (double)-i);
+        var prices = counts.Keys.ToDictionary(k => k, _ => 10.0);
+
+        var rows = TaskEstimator.BuildCostRows(new GardenVisitorsTask(), counts, 3600, prices);
+
+        rows.Select(r => r.ItemTag).Should().Equal(Enumerable.Range(6, 10).Reverse().Select(i => $"ITEM_{i}"));
+    }
+
+    [Test]
+    public void BuildCostRows_CoinCostPseudoTag_IsACostRowWhileTheRateCountsIt()
+    {
+        var counts = new Dictionary<string, double> { ["DUNGEON_CHEST_COST"] = -9000, ["BAZAAR_PURCHASE"] = -5000, ["DUNGEON_RUN"] = 5 };
+        var before = TaskRateOptions.FullValueRates;
+        TaskRateOptions.FullValueRates = true;
+        try
+        {
+            var rows = TaskEstimator.BuildCostRows(new LotusAtollTask(), counts, 3600, new Dictionary<string, double>());
+
+            var row = rows.Should().ContainSingle().Which;
+            row.ItemTag.Should().Be("DUNGEON_CHEST_COST");
+            row.RatePerHour.Should().Be(-9000);
+            row.ContributionPerHour.Should().Be(-9000);
+            row.PriceEach.Should().Be(1);
+        }
+        finally
+        {
+            TaskRateOptions.FullValueRates = before;
+        }
+    }
+
     /// <summary>Regression: consumed items (Garden Visitor hand-ins, used keys) were published as drops at a negative rate.</summary>
     [Test]
     public void BuildDrops_NeverListsConsumedItems()
@@ -58,6 +270,36 @@ public class TaskEstimationTests
         });
 
         result.Breakdown.Drops.Select(d => d.ItemTag).Should().Equal("ENCHANTED_COAL");
+    }
+
+    [Test]
+    public async Task ServerEstimate_CostRows_ShowAsBreakdownCostsNotDrops()
+    {
+        var estimate = new TaskEstimate
+        {
+            TaskName = "Lotus Atoll", Source = "personal", CoinsPerHour = 1000,
+            Drops = [new TaskDropRate { ItemTag = "ENCHANTED_COAL", RatePerHour = 2, PriceEach = 100, ContributionPerHour = 200 },
+                new TaskDropRate { ItemTag = "SUSPICIOUS_SCRAP", RatePerHour = -3, PriceEach = 50, ContributionPerHour = -150 }]
+        };
+
+        var result = await new LotusAtollTask().Execute(new TaskParams
+        {
+            TestTime = DateTime.UtcNow,
+            ExtractedInfo = new Models.ExtractedInfo(),
+            Formatter = new SimpleTaskFormatProvider(),
+            Cache = new System.Collections.Concurrent.ConcurrentDictionary<Type, TaskParams.CalculationCache>(),
+            LocationProfit = new(),
+            Names = new(),
+            CleanPrices = new(),
+            BazaarPrices = new(),
+            ServerEstimates = new() { ["Lotus Atoll"] = estimate }
+        });
+
+        result.Breakdown.Drops.Select(d => d.ItemTag).Should().Equal("ENCHANTED_COAL");
+        var cost = result.Breakdown.Costs.Should().ContainSingle().Which;
+        cost.ItemTag.Should().Be("SUSPICIOUS_SCRAP");
+        cost.RatePerHour.Should().Be(3);
+        cost.ContributionPerHour.Should().Be(-150);
     }
 
     [Test]

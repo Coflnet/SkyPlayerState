@@ -131,4 +131,31 @@ public class MinimumPeriodDurationTests
         };
         periods.Select(p => task.EffectiveDuration(p).TotalMinutes).Should().Equal(15, 20);
     }
+
+    [TestCase("Exportable Carrots", "EXPORTABLE_CARROTS", 2_112, 8_388, 4_096)]
+    [TestCase("Wilted Berberis Farming", "WILTED_BERBERIS_BUNCH", 15, 294_000, 80)]
+    public async Task RiftExportBatches_CountMaterialGatheringTimeInFoldAndPersonalRates(
+        string name, string tag, int count, int price, int fastYield)
+    {
+        var task = (MethodTask)new TaskRegistry().GetByName(name);
+        var first = MakePeriod("The Rift", (long)count * price, TimeSpan.FromMinutes(1), new() { [tag] = count });
+        var second = MakePeriod("The Rift", (long)count * price, TimeSpan.FromMinutes(1), new() { [tag] = count });
+        second.StartTime = first.EndTime.AddMinutes(2);
+        second.EndTime = second.StartTime.AddMinutes(1);
+
+        // Both aggregate prices and the direct player view use the same effective duration for the two batches.
+        var hours = (double)count / fastYield;
+        task.EffectiveDuration(first).TotalHours.Should().BeApproximately(hours, 1e-9);
+        task.WorkHours([first, second]).Should().BeApproximately(2 * hours, 1e-9);
+        var aggregate = new BucketAggregate { WSeconds = task.EffectiveDuration(first).TotalSeconds, ItemCounts = new() { [tag] = count } };
+        TaskEstimator.RateFromAggregate(task, aggregate, new() { [tag] = price, ["GRAND_EXP_BOTTLE"] = 4_400 })
+            .Should().BeApproximately((long)price * fastYield - 32 * 4_400, 1);
+
+        var result = await task.Execute(MakeParams(first, second));
+        result.ProfitPerHour.Should().Be((int)((long)price * fastYield));
+        result.Breakdown.TrackedHours.Should().BeApproximately(2 * hours, 1e-9);
+
+        first.EndTime = first.StartTime.AddHours(1);
+        task.EffectiveDuration(first).Should().Be(TimeSpan.FromHours(1));
+    }
 }

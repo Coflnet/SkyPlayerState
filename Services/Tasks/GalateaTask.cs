@@ -12,6 +12,8 @@ namespace Coflnet.Sky.PlayerState.Tasks;
 public class GalateaDivingTask : IslandTask
 {
     protected override string RegionName => "galatea";
+    protected override string Guide =>
+        "Catch-all for the underwater zones of Moonglade on Galatea, like Driptoad Delve, Murkwater Depths and Squid Cave. Use /warp galatea (needs Foraging 12), dive down and net or fish up what lives there, then sell the shards and drops on the Bazaar. The specific Galatea methods track the same time more precisely.";
     // the Agatha/Starlyn contest is filled by this and handed in minutes later
     protected override LateRewardSpec LateReward => GalateaContestRewards.Moonglade;
     protected override HashSet<string> locationNames =>
@@ -30,6 +32,8 @@ public class GalateaDivingTask : IslandTask
 public class GalateaFishingTask : IslandTask
 {
     protected override string RegionName => "galatea";
+    protected override string Guide =>
+        "Catch-all for fishing at Driptoad Delve on Moonglade (Galatea). Use /warp galatea (needs Foraging 12), fish with a water rod and sell the catches on the Bazaar. Galatea Fishing has the full method.";
     // the Agatha/Starlyn contest is filled by this and handed in minutes later
     protected override LateRewardSpec LateReward => GalateaContestRewards.Moonglade;
     protected override HashSet<string> locationNames =>
@@ -40,6 +44,8 @@ public class GalateaFishingTask : IslandTask
 public class GalateaTask : IslandTask
 {
     protected override string RegionName => "galatea";
+    protected override string Guide =>
+        "Catch-all for time on Moonglade (Galatea) that no specific method claims: cutting Fig and Mangrove trees, hunting critters and fishing. Use /warp galatea (needs Foraging 12) and sell what you collect on the Bazaar.";
     protected override HashSet<string> locationNames =>
     [
         "Ancient Ruins",

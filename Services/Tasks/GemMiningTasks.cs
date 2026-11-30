@@ -58,7 +58,14 @@ public abstract class BaseMiningTask : MethodTask
         + "Mountain tier 4 and a Crystal Hollows Pass to get in.";
     protected const string GlaciteAccessNote =
         "Reach Heart of the Mountain tier 7, speak to Dulin in the Hanging Court, forge a Secret Railroad "
-        + "Pass and give it to a Ticket Master to reach Dwarven Base Camp and the Glacite Tunnels.";
+        + "Pass and give it to a Ticket Master to reach Dwarven Base Camp and the Glacite Tunnels. "
+        + "Use /warp basecamp once you have consumed the Travel Scroll.";
+}
+
+public abstract class BaseGlaciteMiningTask : BaseMiningTask
+{
+    // https://hypixelskyblock.minecraft.wiki/w/Travel_Scroll_to_the_Dwarven_Base_Camp
+    protected override string WarpCommand => "/warp basecamp";
 }
 
 /// <summary>
@@ -137,7 +144,7 @@ public class SapphireMiningTask : BaseMiningTask
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Gemstone";
     protected override List<TaskStep> Steps => GemstoneSteps("Sapphire", WikiUrl, CrystalHollowsAccessNote);
 }
-public class PeridotMiningTask : BaseMiningTask
+public class PeridotMiningTask : BaseGlaciteMiningTask
 {
     protected override string MethodName => "Peridot Mining";
     protected override HashSet<string> Locations => ["Glacite Tunnels", "Great Glacite Lake"];
@@ -276,7 +283,7 @@ public class EndStoneMiningTask : BaseMiningTask
     protected override double ActionsPerHour => 4000;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/End_Stone";
 }
-public class TungstenMiningTask : BaseMiningTask
+public class TungstenMiningTask : BaseGlaciteMiningTask
 {
     protected override string MethodName => "Tungsten Mining";
     // "Dwarven Base Camp" added: it's the entry hub of the Glacite Tunnels and the scoreboard still
@@ -285,11 +292,12 @@ public class TungstenMiningTask : BaseMiningTask
     protected override HashSet<string> DetectionItems => ["TUNGSTEN", "ENCHANTED_TUNGSTEN"];
     protected override List<MethodDrop> FormulaDrops => [new("ENCHANTED_TUNGSTEN", 200)];
     protected override string HowTo =>
-        "Mine tungsten ore in the Glacite Tunnels with a pickaxe. "
+        "Mine tungsten ore in the Glacite Tunnels with a tool that has Breaking Power 9 or higher. "
+        + GlaciteAccessNote + " "
         + "It also occurs inside Glacite Mineshafts, which open from the tunnels and are tracked as their own task.";
     protected override double ActionsPerHour => 2500;
 }
-public class UmberMiningTask : BaseMiningTask
+public class UmberMiningTask : BaseGlaciteMiningTask
 {
     protected override string MethodName => "Umber Mining";
     // "Dwarven Base Camp" added - see TungstenMiningTask's comment.
@@ -297,7 +305,8 @@ public class UmberMiningTask : BaseMiningTask
     protected override HashSet<string> DetectionItems => ["UMBER", "ENCHANTED_UMBER"];
     protected override List<MethodDrop> FormulaDrops => [new("ENCHANTED_UMBER", 200)];
     protected override string HowTo =>
-        "Mine umber ore in the Glacite Tunnels with a pickaxe. "
+        "Mine umber ore in the Glacite Tunnels with a tool that has Breaking Power 9 or higher. "
+        + GlaciteAccessNote + " "
         + "It also occurs inside Glacite Mineshafts, which open from the tunnels and are tracked as their own task.";
     protected override double ActionsPerHour => 2500;
 }
@@ -307,15 +316,21 @@ public class NucleusMiningTask : BaseMiningTask
 {
     /// <summary>The method name, also the DetectedTask of the merged run periods (<see cref="NucleusRunRouter"/>).</summary>
     public const string TaskName = "Crystal Nucleus";
+    private const double RunsPerHour = 6;
+    private const double HourlyRollsPerWeight = RunsPerHour * 17 / 307212;
+    private static readonly string[] GoblinEggs =
+        ["GOBLIN_EGG", "GOBLIN_EGG_GREEN", "GOBLIN_EGG_YELLOW", "GOBLIN_EGG_RED", "GOBLIN_EGG_BLUE"];
+    private static readonly string[] AutomatonParts =
+        ["CONTROL_SWITCH", "ELECTRON_TRANSMITTER", "FTX_3070", "ROBOTRON_REFLECTOR", "SUPERLITE_MOTOR", "SYNTHETIC_HEART"];
 
     /// <summary>
-    /// Items only the nucleus loot bundle gives (wiki loot table): never loot of another task. Divan Fragment (1.96% per
-    /// roll), Divan's Alloy (~0.09% per bundle, ~1.7B) and Quick Claw (~80M). A missed Alloy claim made Yog and Bal 55.8M/h
+    /// Items only the nucleus loot bundle gives. A missed Alloy claim made Yog and Bal 55.8M/h
     /// (production 2026-11-10: one 1.7B Alloy was 99% of its rare pool after 2.3 tracked hours).
+    /// https://hypixelskyblock.minecraft.wiki/w/Crystal_Nucleus#Loot
     /// </summary>
     internal static readonly IReadOnlySet<string> BundleOnlyLoot = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "DIVAN_FRAGMENT", "DIVAN_ALLOY", "PET_ITEM_QUICK_CLAW"
+        "DIVAN_FRAGMENT", "DIVAN_ALLOY", "PET_ITEM_QUICK_CLAW", "JADERALD", "PRECIOUS_PEARL"
     };
 
     protected override string MethodName => TaskName;
@@ -330,23 +345,65 @@ public class NucleusMiningTask : BaseMiningTask
     protected override HashSet<string> DetectionItems => [PseudoItems.NUCLEUS_RUN];
     // part of the loot bundle; a Forge output, so it needs to be named here to count as this task's loot
     protected override HashSet<string> RareDrops => ["GEMSTONE_MIXTURE"];
-    // Run costs as SkyHanni's CrystalNucleusTracker counts them: the Jungle Key opening the Jungle Temple, and the robot
-    // parts (or a Precursor Apparatus) handed to Professor Robot. Kept only when consumed in the run's own sessions.
-    protected override HashSet<string> ObservedCostItems =>
-    [
-        "JUNGLE_KEY", "PRECURSOR_APPARATUS", "CONTROL_SWITCH", "ELECTRON_TRANSMITTER", "FTX_3070",
-        "ROBOTRON_REFLECTOR", "SUPERLITE_MOTOR", "SYNTHETIC_HEART"
-    ];
+    protected override HashSet<string> ObservedCostItems => [.. GoblinEggs, .. AutomatonParts];
     // A claim without a known start is merged with the open session only (at most 30 minutes, often just the minute or
     // two at the nucleus); a run takes 6-20 minutes (real chat log: first crystal to bundle in 6.5 minutes, the next run
     // 10 minutes later), so it counts for at least 10.
     protected override TimeSpan MinimumPeriodDuration => TimeSpan.FromMinutes(10);
-    // Nucleus treasure stash yields Divan Fragments (for Divan's Alloy) + fine gemstones.
-    protected override List<MethodDrop> FormulaDrops => [new("DIVAN_FRAGMENT", 0.3)];
+    // Six prepared runs per hour, consistent with the tracked 6–20 minute runs and player guide timing.
+    // https://hypixel.net/threads/is-nucleus-running-worth-it.4577412/
+    // Each bundle guarantees seven Fine gems and averages 17 rolls of total weight 307,212, before RNG Meter and bonuses.
+    // https://hypixelskyblock.minecraft.wiki/w/Crystal_Nucleus#Loot
+    protected override List<MethodDrop> FormulaDrops =>
+    [
+        new(PseudoItems.NUCLEUS_RUN, RunsPerHour),
+        new("DIVAN_ALLOY", 17 * HourlyRollsPerWeight), new("PET_ITEM_QUICK_CLAW", 50 * HourlyRollsPerWeight),
+        new("JADERALD", 1450 * HourlyRollsPerWeight), new("GEMSTONE_MIXTURE", 700 * HourlyRollsPerWeight),
+        new("DIVAN_FRAGMENT", 6000 * HourlyRollsPerWeight), new("TREASURITE", 12000 * HourlyRollsPerWeight),
+        new("PICKONIMBUS", 10000 * HourlyRollsPerWeight), new("BOB_OMB", 200000 * HourlyRollsPerWeight),
+        new("HELIX", 4000 * HourlyRollsPerWeight), new("PRECIOUS_PEARL", 500 * HourlyRollsPerWeight),
+        new("CLAW_FOSSIL", 500 * HourlyRollsPerWeight), new("RECALL_POTION", 250 * HourlyRollsPerWeight),
+        .. new[] { "RUBY", "AMETHYST", "JADE", "AMBER", "SAPPHIRE", "TOPAZ", "JASPER" }.SelectMany(GemRates)
+    ];
+
+    private static IEnumerable<MethodDrop> GemRates(string type)
+    {
+        var jasper = type == "JASPER";
+        yield return new($"FINE_{type}_GEM", RunsPerHour + (jasper ? 200 : 900) * HourlyRollsPerWeight);
+        yield return new($"FLAWED_{type}_GEM", (jasper ? 190400 : 440000) * HourlyRollsPerWeight);
+        yield return new($"FLAWLESS_{type}_GEM", (jasper ? 5 : 15) * HourlyRollsPerWeight);
+    }
+
+    // One key, one egg of any color and either one apparatus or one of each automaton part per run.
+    // https://hypixelskyblock.minecraft.wiki/w/Gemstone_Crystals
+    protected override List<MethodDrop> FormulaCosts =>
+        [new("JUNGLE_KEY", RunsPerHour), new("GOBLIN_EGG", RunsPerHour), new("PRECURSOR_APPARATUS", RunsPerHour)];
+
+    // Only a run marker scales the inputs: loot without a confirmed run charges nothing.
+    protected override double UnobservedCount(MethodDrop cost, Dictionary<string, double> counts, double scaledHours)
+        => counts.ContainsKey(PseudoItems.NUCLEUS_RUN) ? base.UnobservedCount(cost, counts, scaledHours) : 0;
+
+    // An egg of any color pays the egg; a full set of the six automaton parts pays for the apparatus.
+    protected override double ObservedSpend(MethodDrop cost, Dictionary<string, double> counts)
+        => cost.ItemTag switch
+        {
+            "GOBLIN_EGG" => GoblinEggs.Sum(tag => SpentCount(tag, counts)),
+            "PRECURSOR_APPARATUS" => SpentCount(cost.ItemTag, counts) + AutomatonParts.Average(tag => SpentCount(tag, counts)),
+            _ => SpentCount(cost.ItemTag, counts)
+        };
+
+    protected override string Where => "Crystal Nucleus";
+    protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Crystal_Nucleus";
     protected override string HowTo =>
-        "Find the five crystals in the Crystal Hollows (Jungle Temple, Goblin Queen's Den, Mines of Divan, Lost Precursor "
-        + "City, Khazad-dûm), place them at the Crystal Nucleus and pick up the loot bundle near the Nucleus Vault.";
-    protected override double ActionsPerHour => 600;
+        "Bring a Jungle Key, a Goblin Egg and a Precursor Apparatus or all six Automaton Parts. "
+        + "Collect Amethyst from the Jungle Temple, Amber from the Goblin Queen's Den after visiting King Yolkar, "
+        + "Jade by returning the four tools in the Mines of Divan, Sapphire from Professor Robot and Topaz after fighting Bal. "
+        + "Place all five crystals at the Crystal Nucleus and pick up the loot near the vault. "
+        + "If you unlocked the Crystal Nucleus Travel Scroll, use /warp nucleus to return to the vault.";
+    protected override string ActionUnit => "runs";
+    protected override double ActionsPerHour => RunsPerHour;
+    public override List<StatFactor> StatFactors => [];
+    protected override List<DropEffect> Effects => [];
 }
 public class SludgeMiningTask : BaseMiningTask
 {
@@ -487,7 +544,6 @@ public class ScathaMiningTask : BaseMiningTask
 public class PrecursorCityPowderMiningTask : BaseMiningTask
 {
     protected override string MethodName => "Precursor City Powder Mining";
-    protected override HashSet<string> RareDrops => [.. base.RareDrops, "JADERALD"];
     protected override HashSet<string> Locations => ["Precursor Remnants", "Lost Precursor City"];
     protected override HashSet<string> DetectionItems =>
         new(PowderMiningEvidence.ChestLoot) { "MITHRIL_ORE", "ENCHANTED_MITHRIL", "ROUGH_SAPPHIRE_GEM" };
@@ -545,9 +601,9 @@ public class GoblinHoldoutPowderMiningTask : BaseMiningTask
 public class CrystalHollowsPowderMiningTask : BaseMiningTask
 {
     protected override string MethodName => "Crystal Hollows Powder Mining";
-    // treasure chests give Flawless gemstones, and the Jaderald is only found in the Crystal Hollows (audit 2026-11-27)
+    // Treasure chests give Flawless gemstones.
     protected override HashSet<string> RareDrops =>
-        [.. UpgradedGems(new[] { "SAPPHIRE", "JASPER", "TOPAZ", "JADE", "AMBER", "AMETHYST", "RUBY" }.Select(g => $"FINE_{g}_GEM")), "JADERALD"];
+        UpgradedGems(new[] { "SAPPHIRE", "JASPER", "TOPAZ", "JADE", "AMBER", "AMETHYST", "RUBY" }.Select(g => $"FINE_{g}_GEM"));
     protected override HashSet<string> Locations => ["Crystal Hollows"];
     protected override HashSet<string> DetectionItems => PowderMiningEvidence.ChestLoot;
     protected override int Priority => -1;
@@ -594,18 +650,20 @@ public class MithrilMiningTask : BaseMiningTask
         new() { Number = 3, Text = "Type /warp mines to get close.", OnClick = "/warp mines" },
         new() { Number = 4, Text = "Go to Rampart's Quarry, Cliffside Veins, Upper Mines or Lava Springs and look for the light-blue/blue Mithril veins.", OnClick = WikiUrl },
         new() { Number = 5, Text = "Mine the Mithril veins - Titanium veins spawn alongside them, mine those too." },
-        new() { Number = 6, Text = "You're doing it right when you collect: MITHRIL_ORE, TITANIUM_ORE. That's what we track for your coins/hour." },
+        new() { Number = 6, Text = $"You're doing it right when you collect: {TaskItemNames.ReadableList(["MITHRIL_ORE", "TITANIUM_ORE"])}. That's what we track for your coins/hour." },
         new() { Number = 7, Text = "Sell Enchanted Mithril on the Bazaar." },
         new() { Number = 8, Text = "Check /cofl task again to see your real coins/hour." },
     ];
 }
-public class GlaciteMiningTask : BaseMiningTask
+public class GlaciteMiningTask : BaseGlaciteMiningTask
 {
     protected override string MethodName => "Glacite Mining";
     // "Dwarven Base Camp" added - see TungstenMiningTask's comment.
     protected override HashSet<string> Locations => ["Glacite Tunnels", "Great Glacite Lake", "Dwarven Base Camp"];
     protected override HashSet<string> DetectionItems => ["GLACITE", "ENCHANTED_GLACITE"];
-    protected override List<MethodDrop> FormulaDrops => [new("GLACITE", 4000), new("GOLD_INGOT", 800)];
+    // 349 Enchanted Glacite-equivalent/h per player (median, 32 players in tunnel/lake-only replay sessions, Nov 27–29).
+    // Packed ice veins drop Glacite, which compacts 160:1: https://hypixelskyblock.minecraft.wiki/w/Glacite#Obtaining
+    protected override List<MethodDrop> FormulaDrops => [new("ENCHANTED_GLACITE", 350)];
     // Glacite needs Breaking Power 9 (block strength 6000): the Mithril Mining drill (DR-X355, Breaking Power 7)
     // can't mine it. TITANIUM_DRILL_3 is the Titanium Drill DR-X555 (Breaking Power 9, NEU items/TITANIUM_DRILL_3.json).
     protected override List<RequiredItem> RequiredItems =>
@@ -622,7 +680,7 @@ public class GlaciteMiningTask : BaseMiningTask
         new() { Number = 2, Text = "Get a Titanium Drill DR-X555 (Breaking Power 9 drill - Glacite has 6000 block strength)." },
         new() { Number = 3, Text = GlaciteAccessNote },
         new() { Number = 4, Text = "Mine the Glacite ore veins in the Glacite Tunnels (Glacite Mineshafts, which open from the tunnels, hold Glacite too). Keep an eye on the Cold hazard meter - it reaches 100 and kills you, so warm up at a fire or heat source regularly.", OnClick = WikiUrl },
-        new() { Number = 5, Text = "You're doing it right when you collect: GLACITE, ENCHANTED_GLACITE. That's what we track for your coins/hour." },
+        new() { Number = 5, Text = $"You're doing it right when you collect: {TaskItemNames.ReadableList(["GLACITE", "ENCHANTED_GLACITE"])}. That's what we track for your coins/hour." },
         new() { Number = 6, Text = "Sell Glacite on the Bazaar." },
         new() { Number = 7, Text = "Check /cofl task again to see your real coins/hour." },
     ];
@@ -630,9 +688,10 @@ public class GlaciteMiningTask : BaseMiningTask
 // Mineshafts open randomly while mining in the Glacite Tunnels. Their corpse loot (scrap, jewels, goblin eggs,
 // Ice Cold books, Shattered Locket) used to be booked into ordinary tunnel mining by whichever ore was mined
 // (production 2026-10-10: 150 corpse-only periods unclassified). The zone belongs to this task alone.
-public class GlaciteMineshaftTask : BaseMiningTask
+public class GlaciteMineshaftTask : BaseGlaciteMiningTask
 {
     private static readonly string[] Gems = ["AQUAMARINE", "CITRINE", "ONYX", "PERIDOT"];
+    private static readonly string[] OtherShaftGems = ["AMBER", "AMETHYST", "JADE", "JASPER", "OPAL", "RUBY", "SAPPHIRE", "TOPAZ"];
     private static readonly string[] GemQualities = ["ROUGH", "FLAWED", "FINE", "FLAWLESS"];
 
     /// <summary>Frozen corpse loot, also what a period at the Base Camp must hold to count as a shaft run.</summary>
@@ -642,10 +701,12 @@ public class GlaciteMineshaftTask : BaseMiningTask
         "GOBLIN_EGG_BLUE", "BEJEWELED_HANDLE", "GLACITE_AMALGAMATION", "ENCHANTMENT_ICE_COLD_1",
         "DWARVEN_OS_METALLIC_MINIS", "SHATTERED_PENDANT", "FROZEN_SCUTE"
     ];
+    private static readonly string[] MithrilAndTitanium =
+        ["MITHRIL_ORE", "ENCHANTED_MITHRIL", "TITANIUM_ORE", "ENCHANTED_TITANIUM"];
 
     protected override string MethodName => "Glacite Mineshafts";
-    // The tunnels are listed for hard-stone-only periods: 310 such periods 2026-10-11, 44 of their 49 players were
-    // hunting shafts in the same hours.
+    // Tunnel routes can include hard stone, mithril and titanium. In the Nov 27–29 replay, 77 of 80 unclassified
+    // tunnel/lake mithril or titanium periods were within an hour of the same player's shafting.
     protected override HashSet<string> Locations => ["Glacite Mineshafts", "Dwarven Base Camp", "Glacite Tunnels", "Great Glacite Lake"];
     // Beats any other task that matches the zone through the Dwarven Mines island (Mithril Mining excludes it now).
     protected override int Priority => 1;
@@ -656,28 +717,29 @@ public class GlaciteMineshaftTask : BaseMiningTask
         "UMBER_KEY", "TUNGSTEN_KEY", "SKELETON_KEY", "REFINED_UMBER", "REFINED_TUNGSTEN", "REFINED_MITHRIL", "REFINED_TITANIUM",
         "UMBER_PLATE", "TUNGSTEN_PLATE", "MITHRIL_PLATE",
         // mined in a shaft
-        "GLACITE", "ENCHANTED_GLACITE", "TUNGSTEN", "ENCHANTED_TUNGSTEN", "UMBER", "ENCHANTED_UMBER", "MITHRIL_ORE",
-        "ENCHANTED_MITHRIL", "TITANIUM_ORE", "ENCHANTED_TITANIUM", "HARD_STONE", "ENCHANTED_HARD_STONE",
+        "GLACITE", "ENCHANTED_GLACITE", "TUNGSTEN", "ENCHANTED_TUNGSTEN", "UMBER", "ENCHANTED_UMBER",
+        .. MithrilAndTitanium, "HARD_STONE", "ENCHANTED_HARD_STONE",
         // the item text ties it to gemstones during Mayor Cole's term; in production it mostly shows up in periods without
         // any gem, next to hard stone (2026-10-11)
         "GLOSSY_GEMSTONE",
-        .. Gems.SelectMany(g => GemQualities.Select(q => $"{q}_{g}_GEM"))
+        .. Gems.Concat(OtherShaftGems).SelectMany(g => GemQualities.Select(q => $"{q}_{g}_GEM")),
+        "GLACITE_SHARD", "SHARD_LITTLEFOOT", "LITTLEFOOT_FLUFF", "DYE_FROSTBITTEN"
     ];
     // Loot is often booked right after leaving the shaft, but keys/refined/plates are forged at the camp too and
-    // ore there is plain tunnel mining (Glacite/Tungsten/Umber Mining keep it). In the tunnels only hard stone (and the
-    // glossy gemstone it rarely drops) counts as the shaft hunt; a period with any tunnel ore or gem stays with its ore task.
-    // Mithril and Titanium are not tunnel ores: Mithril Mining excludes the tunnels, so they stay with the shaft hunt.
+    // ore there is plain tunnel mining (Glacite/Tungsten/Umber Mining keep it). The tunnels can also spawn shafts
+    // from mithril and titanium: https://hypixelskyblock.minecraft.wiki/w/Glacite_Tunnels#Glacite_Mineshafts
+    // When an ore or gem already has its own tunnel task, that task keeps its tunnel periods.
     private static readonly string[] TunnelOwned =
     [
         "GLACITE", "ENCHANTED_GLACITE", "TUNGSTEN", "ENCHANTED_TUNGSTEN", "UMBER", "ENCHANTED_UMBER",
         .. Gems.SelectMany(g => GemQualities.Select(q => $"{q}_{g}_GEM"))
     ];
-    private static readonly string[] TunnelHardStone = ["HARD_STONE", "ENCHANTED_HARD_STONE", "GLOSSY_GEMSTONE"];
+    private static readonly string[] TunnelRouteLoot = ["HARD_STONE", "ENCHANTED_HARD_STONE", "GLOSSY_GEMSTONE", .. MithrilAndTitanium];
     protected override Dictionary<string, HashSet<string>> ZoneDetectionItems => new()
     {
         ["Dwarven Base Camp"] = [.. CorpseLoot],
-        ["Glacite Tunnels"] = [.. TunnelHardStone],
-        ["Great Glacite Lake"] = [.. TunnelHardStone]
+        ["Glacite Tunnels"] = [.. TunnelRouteLoot],
+        ["Great Glacite Lake"] = [.. TunnelRouteLoot]
     };
     protected override Dictionary<string, HashSet<string>> ZoneExcludedItems => new()
     {
@@ -686,6 +748,7 @@ public class GlaciteMineshaftTask : BaseMiningTask
         ["Great Glacite Lake"] = [.. TunnelOwned]
     };
     // Measured per hour inside a shaft over 55 h from 130 players (2026-10-10).
+    // https://hypixelskyblock.minecraft.wiki/w/Glacite_Mineshafts
     protected override List<MethodDrop> FormulaDrops =>
     [
         new("UMBER", 12200), new("TUNGSTEN", 11200), new("HARD_STONE", 54700), new("TITANIUM_ORE", 1050),
@@ -696,6 +759,7 @@ public class GlaciteMineshaftTask : BaseMiningTask
         new("FLAWLESS_PERIDOT_GEM", 0.55), new("ENCHANTMENT_ICE_COLD_1", 0.49)
     ];
     // Opening a corpse consumes its key, so keys show as negative counts.
+    // https://hypixelskyblock.minecraft.wiki/w/Frozen_Corpses
     protected override List<MethodDrop> FormulaCosts => [new("UMBER_KEY", 1.24), new("TUNGSTEN_KEY", 1.27)];
     // A Vanguard corpse consumes a Skeleton Key (forged, ~28M); no measured rate, so it only counts when observed, and only
     // with full value rates, which net observed costs into the rate.
@@ -704,7 +768,10 @@ public class GlaciteMineshaftTask : BaseMiningTask
     // Keys 0.34% from Umber/Tungsten, up to 13.9% keys, 10.6% Mithril Plates, 5.4% plates, 1.8% Skeleton Keys from
     // Vanguard). No corpses-per-hour rate to turn that into a formula drop, so they are only marked as loot here.
     protected override HashSet<string> RareDrops =>
-        ["UMBER_KEY", "TUNGSTEN_KEY", "SKELETON_KEY", "MITHRIL_PLATE", "UMBER_PLATE", "TUNGSTEN_PLATE"];
+    [
+        "UMBER_KEY", "TUNGSTEN_KEY", "SKELETON_KEY", "MITHRIL_PLATE", "UMBER_PLATE", "TUNGSTEN_PLATE",
+        "LITTLEFOOT_FLUFF", "DYE_FROSTBITTEN"
+    ];
     // The pickaxe or drill is the player's choice; nothing here is required beyond the zone's own access.
     protected override List<RequiredItem> RequiredItems => [];
     protected override string HowTo =>
@@ -748,7 +815,7 @@ public class FlintMiningTask : BaseMiningTask
         new() { Number = 2, Text = "Go to the Gravel Mines.", OnClick = WhereWikiUrl },
         new() { Number = 3, Text = "Craft a Flint Shovel (10 Flint + 2 Sticks, needs Flint Collection II) - it guarantees a Flint drop from every Gravel block you dig.", OnClick = WikiUrl },
         new() { Number = 4, Text = "Dig up the Gravel blocks with your Flint Shovel." },
-        new() { Number = 5, Text = "You're doing it right when you collect: FLINT, ENCHANTED_FLINT. That's what we track for your coins/hour." },
+        new() { Number = 5, Text = $"You're doing it right when you collect: {TaskItemNames.ReadableList(["FLINT", "ENCHANTED_FLINT"])}. That's what we track for your coins/hour." },
         new() { Number = 6, Text = "Sell Flint and Enchanted Flint on the Bazaar." },
         new() { Number = 7, Text = "Check /cofl task again to see your real coins/hour." },
     ];
@@ -778,7 +845,7 @@ public class TopazMiningTask : BaseMiningTask
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Gemstone";
     protected override List<TaskStep> Steps => GemstoneSteps("Topaz", WikiUrl, CrystalHollowsAccessNote, 8);
 }
-public class AquamarineMiningTask : BaseMiningTask
+public class AquamarineMiningTask : BaseGlaciteMiningTask
 {
     protected override string MethodName => "Aquamarine Mining";
     protected override HashSet<string> Locations => ["Glacite Tunnels", "Great Glacite Lake", "Dwarven Base Camp"];
@@ -789,7 +856,7 @@ public class AquamarineMiningTask : BaseMiningTask
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Gemstone";
     protected override List<TaskStep> Steps => GemstoneSteps("Aquamarine", WikiUrl, GlaciteAccessNote, 9);
 }
-public class CitrineMiningTask : BaseMiningTask
+public class CitrineMiningTask : BaseGlaciteMiningTask
 {
     protected override string MethodName => "Citrine Mining";
     protected override HashSet<string> Locations => ["Glacite Tunnels", "Great Glacite Lake", "Dwarven Base Camp"];
@@ -800,7 +867,7 @@ public class CitrineMiningTask : BaseMiningTask
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Gemstone";
     protected override List<TaskStep> Steps => GemstoneSteps("Citrine", WikiUrl, GlaciteAccessNote, 9);
 }
-public class OnyxMiningTask : BaseMiningTask
+public class OnyxMiningTask : BaseGlaciteMiningTask
 {
     protected override string MethodName => "Onyx Mining";
     protected override HashSet<string> Locations => ["Glacite Tunnels", "Great Glacite Lake", "Dwarven Base Camp"];
@@ -815,7 +882,7 @@ public class OnyxMiningTask : BaseMiningTask
 // Fossil Excavation: Suspicious Scrap is spent at the Fossil Research Center and yields the fossils.
 // The scrap itself is a mining by-product (production 2026-10-03: 250 Glacite/Umber/Tungsten periods held
 // one), so only the fossils prove the excavation.
-public class FossilExcavationTask : BaseMiningTask
+public class FossilExcavationTask : BaseGlaciteMiningTask
 {
     protected override string MethodName => "Fossil Excavation";
     protected override HashSet<string> Locations => ["Fossil Research Center", "Dwarven Base Camp", "Glacite Tunnels", "Great Glacite Lake"];

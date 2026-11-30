@@ -19,7 +19,8 @@ public static class AreaRequirements
         ["Crimson Isle"] = () => [TaskRequirement.Skill("combat", 22)],
         ["Kuudra"] = () => [TaskRequirement.Skill("combat", 22)],
         ["Dwarven Mines"] = () => [TaskRequirement.Skill("mining", 12)],
-        ["Crystal Hollows"] = () => [TaskRequirement.Skill("mining", 12), TaskRequirement.HeartOfTheMountain(3)],
+        // The mining update raised the entry tier from III to IV. https://hypixel.net/threads/5763578/
+        ["Crystal Hollows"] = () => [TaskRequirement.Skill("mining", 12), TaskRequirement.HeartOfTheMountain(4)],
         ["Rift"] = () => [TaskRequirement.SkyBlockLevel(12)],
         ["Garden"] = () => [TaskRequirement.SkyBlockLevel(5)],
         ["Moonglade"] = () => [TaskRequirement.Skill("foraging", 12)],

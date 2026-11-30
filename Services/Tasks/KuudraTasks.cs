@@ -115,17 +115,30 @@ public abstract class BaseKuudraTask : MethodTask
     /// </list>
     /// </summary>
     public override double ScaledFormulaCost(Dictionary<string, double> itemCounts, double hours, Func<string, double> priceOf)
+        => FormulaCostLines(itemCounts, hours, priceOf).Sum(l => l.Value);
+
+    /// <summary>
+    /// The cost of <see cref="ScaledFormulaCost"/> by tag: the key line holds every key charged in full plus the confirmed
+    /// opens' materials, less the unseen guaranteed loot credited (a line worth nothing is no cost); the booked coins are the
+    /// chest cost pseudo tag.
+    /// </summary>
+    internal override List<CostLine> FormulaCostLines(Dictionary<string, double> itemCounts, double hours, Func<string, double> priceOf)
     {
         var key = KuudraKeyCost.OfTier(KuudraTier);
         if (key == null || hours <= 0 || itemCounts == null)
-            return 0;
+            return [];
         var confirmed = Math.Max(0, -itemCounts.GetValueOrDefault(PseudoItems.KUUDRA_PAID_CHEST));
         var fromInventory = Math.Max(0, -itemCounts.GetValueOrDefault(key.Tag));
         var unconfirmed = Math.Max(0, Math.Min(EstimatedPaidChests(itemCounts), MaxPaidChests(hours)) - confirmed - fromInventory);
         var materials = KuudraKeyCost.MaterialValue(key, priceOf);
         var fullKeys = (fromInventory + unconfirmed) * (key.Coins + materials);
         var unseenLoot = UnseenGuaranteedLoot(itemCounts, confirmed + fromInventory + unconfirmed, unconfirmed, priceOf);
-        return fullKeys + confirmed * materials + UnvaluedBookedCoins(itemCounts, key, confirmed, priceOf) - unseenLoot;
+        var booked = UnvaluedBookedCoins(itemCounts, key, confirmed, priceOf);
+        return
+        [
+            new CostLine(key.Tag, fromInventory + unconfirmed + confirmed, fullKeys + confirmed * materials - unseenLoot),
+            new CostLine(PseudoItems.DUNGEON_CHEST_COST, booked, booked)
+        ];
     }
 
     /// <summary>

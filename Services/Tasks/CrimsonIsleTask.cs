@@ -5,6 +5,8 @@ namespace Coflnet.Sky.PlayerState.Tasks;
 public class CrimsonIsleTask : IslandTask
 {
     protected override string RegionName => "crimson isle";
+    protected override string Guide =>
+        "Catch-all for the Crimson Isle (needs Combat 22). Use /warp isle, fish lava, kill minibosses like Ashfang and Mage Outlaw, mine Netherrack or run Kuudra, and sell the drops on the Bazaar.";
     protected override HashSet<string> locationNames => ["Crimson Isle"];
 }
 
@@ -30,6 +32,12 @@ public class MageOutlawTask : MethodTask
     protected override string ActionUnit => "kills";
     protected override HashSet<string> Locations => ["Courtyard"];
     protected override HashSet<string> DetectionItems => ["SPELL_POWDER", "ENCHANTED_GLOWSTONE_DUST", "GLOWSTONE_DUST", "MAGMA_URCHIN"];
+    // A reward can arrive after the player leaves the boss arena. Shared loot cannot overrule
+    // another miniboss's signature when Spell Powder is absent.
+    protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items)
+        => items.GetValueOrDefault("SPELL_POWDER") <= 0
+            && (items.GetValueOrDefault("HALLOWED_SKULL") > 0 || items.GetValueOrDefault("LEATHER_CLOTH") > 0
+                || items.GetValueOrDefault("LUMINO_FIBER") > 0 || items.GetValueOrDefault("COMPACT_OOZE") > 0);
     // 30 Glowstone Dust/kill * ~15 kills/h (2 min respawn) = 450/h; 1 Spell Powder/kill * 15 = 15/h.
     protected override List<MethodDrop> FormulaDrops => [new("GLOWSTONE_DUST", 450), new("SPELL_POWDER", 15)];
     protected override double ActionsPerHour => 15;

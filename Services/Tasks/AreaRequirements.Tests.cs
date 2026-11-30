@@ -51,6 +51,12 @@ public class AreaRequirementsTests
             tasks[name].AllRequirements.Select(r => r.Label).Should().Contain("Heart of the Mountain 7", name);
     }
 
+    [TestCase("Fossil Excavation")]
+    [TestCase("Glacite Mineshafts")]
+    [TestCase("Onyx Mining")]
+    public void GlaciteTasksOfferTheBaseCampWarp(string name)
+        => Public(name).EffectiveWarpCommandForTest.Should().Be("/warp basecamp");
+
     /// <summary>
     /// Regression (2026-11-28): Coal Mining is shown at Magma Fields (Crystal Hollows) but listed no requirements, because its
     /// Hub zones (Coal Mine, Gold Mine) need nothing and only what every zone needs applied. The shown spot's requirements are
@@ -62,9 +68,9 @@ public class AreaRequirementsTests
     {
         var task = Public(name);
 
-        task.AllRequirements.Where(r => !r.Hard).Select(r => r.Label).Should().Equal("Mining 12", "Heart of the Mountain 3");
+        task.AllRequirements.Where(r => !r.Hard).Select(r => r.Label).Should().Equal("Mining 12", "Heart of the Mountain 4");
         task.AllRequirements.Should().NotContain(r => r.Hard, "the Hub mines are open to everyone");
-        task.Description.Should().EndWith("Recommended: Mining 12, Heart of the Mountain 3.");
+        task.Description.Should().EndWith("Recommended: Mining 12, Heart of the Mountain 4.");
     }
 
     [Test]

@@ -685,7 +685,10 @@ public class GearProfileCatalogTests
 
     /// <summary>Regression: tasks whose base activity has a profile had no setups at all.</summary>
     [TestCase("Crimson Fishing (Hunting)")]
+    [TestCase("Crimson Hotspot Fishing")]
+    [TestCase("Torrhus Fishing")]
     [TestCase("Bayou Fishing (Hunting)")]
+    [TestCase("Bayou Hotspot Fishing")]
     [TestCase("Galatea Fishing (Hunting)")]
     [TestCase("Water Fishing (Hunting)")]
     [TestCase("Glacite Mineshafts")]

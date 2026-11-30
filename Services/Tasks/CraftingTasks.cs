@@ -153,7 +153,7 @@ public class ExportableCarrotsCraftTask : ProfitTask
     public override Task<TaskResult> Execute(TaskParams parameters)
     {
         var buyTag = "CARROT_ITEM";
-        var sellTag = "EXPORTABLE_CARROT";
+        var sellTag = "EXPORTABLE_CARROTS";
 
         var buyPrice = parameters.BazaarPrices?.FirstOrDefault(p => p.ProductId == buyTag)?.BuyPrice ?? 0;
         var sellPrice = parameters.BazaarPrices?.FirstOrDefault(p => p.ProductId == sellTag)?.SellPrice ?? 0;
@@ -375,7 +375,7 @@ public class EndermanPetFdTask : BazaarCraftTask
 public class ExportableCarrotsTask : BazaarCraftTask
 {
     protected override string BuyTag => "CARROT_ITEM";
-    protected override string SellTag => "EXPORTABLE_CARROT";
+    protected override string SellTag => "EXPORTABLE_CARROTS";
     protected override string CraftName => "Exportable Carrots";
     protected override int InputPerCraft => 160;
     protected override int CraftsPerHour => 160;

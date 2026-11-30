@@ -44,6 +44,13 @@ public class SkyblockEventsTests
         SkyblockCalendar.NextStartOf(5, now).Should().Be(now - TimeSpan.FromMinutes(5) - SkyblockCalendar.DayLength * 5 + SkyblockCalendar.YearLength);
     }
 
+    [TestCase(SkyblockCalendar.Autumn, 28, false)]
+    [TestCase(SkyblockCalendar.Autumn, 29, true)]
+    [TestCase(SkyblockCalendar.Autumn, 31, true)]
+    [TestCase(SkyblockCalendar.LateAutumn, 1, false)]
+    public void CandyFarming_FollowsTheThreeFestivalDays(int month, int day, bool available)
+        => new SpookyCandyTask().RequiredEvent.Check(At(SkyblockCalendar.Day(month, day)), Diaz).Available.Should().Be(available);
+
     [TestCase(SkyblockCalendar.Autumn, 26)]
     [TestCase(SkyblockCalendar.Autumn, 30)]
     [TestCase(SkyblockCalendar.LateAutumn, 3)]
@@ -142,8 +149,10 @@ public class SkyblockEventsTests
         {
             ["Diana"] = SkyblockEvents.MythologicalRitual,
             ["Spooky Fishing"] = SkyblockEvents.SpookyFestival,
+            ["Spooky Festival Candy Farming"] = SkyblockEvents.SpookyCandy,
             ["Winter Fishing"] = SkyblockEvents.JerrysWorkshop,
             ["Glacial Cave"] = SkyblockEvents.JerrysWorkshop,
+            ["Defend Jerry's Workshop"] = SkyblockEvents.SeasonOfJerry,
         });
     }
 
@@ -223,7 +232,8 @@ public class SkyblockEventsTests
         var onJerry = new TaskRegistry().PublicMethodTasks.Where(t => t.IslandForTest == "Jerry").ToList();
 
         onJerry.Should().NotBeEmpty();
-        onJerry.Should().OnlyContain(t => t.RequiredEvent == SkyblockEvents.JerrysWorkshop);
+        onJerry.Should().OnlyContain(t =>
+            t.RequiredEvent == SkyblockEvents.JerrysWorkshop || t.RequiredEvent == SkyblockEvents.SeasonOfJerry);
     }
 
     [Test]

@@ -16,6 +16,14 @@ namespace Coflnet.Sky.PlayerState.Tasks;
 /// </summary>
 internal static class PestEvidence
 {
+    // These Sprayonator materials can also come from visitor attributes:
+    // https://hypixelskyblock.minecraft.wiki/w/Attributes (Visitor Dung, Honey, Compost, Cheese, Plant and Jelly).
+    private static readonly HashSet<string> VisitorMaterials = ["COMPOST", "HONEY_JAR", "DUNG", "PLANT_MATTER", "CHEESE_FUEL", "JELLY"];
+
+    public static bool IsVisitorReward(IReadOnlyDictionary<string, int> items) =>
+        items.GetValueOrDefault(PseudoItems.COPPER) > 0 && !items.Any(kv => kv.Value > 0 &&
+            (Crops.Contains(kv.Key) || Items.Contains(kv.Key) && !VisitorMaterials.Contains(kv.Key)));
+
     public static readonly HashSet<string> Items =
     [
         "VINYL_BEETLE", "VINYL_BUZZIN_BEATS", "VINYL_CICADA_SYMPHONY", "VINYL_CRICKET_CHOIR", "VINYL_DYNAMITES",
@@ -26,7 +34,7 @@ internal static class PestEvidence
         // hypixelskyblock.minecraft.wiki/w/Pests) - tags seen at the Garden in production 2026-10-01.
         // CHEESE_FUEL is Tasty Cheese. Production breaks ties by coin value, so a crop farming period
         // that killed one pest still stays with the crop task.
-        "COMPOST", "HONEY_JAR", "DUNG", "PLANT_MATTER", "CHEESE_FUEL", "JELLY",
+        .. VisitorMaterials,
         // Dragonfly rare drop
         "VERMIN_VAPORIZER_GARDEN_CHIP",
         // Pesterminator book, Slug pet and Field Mouse mousemat (rare drops seen in production 2026-10-10)
@@ -79,6 +87,7 @@ public class PestTask : MethodTask
     // Island/WikiUrl/Warp still resolve (same fix as BaseGardenCropTask below).
     protected override string Where => "The Garden";
     protected override HashSet<string> DetectionItems => PestEvidence.Items;
+    protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items) => PestEvidence.IsVisitorReward(items);
     protected override bool ExcludeShardItems => true;
     protected override string Category => "Garden";
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Pests";
@@ -146,7 +155,7 @@ public abstract class BaseGardenCropTask : MethodTask
             Add(FarmingInstruction);
             if (ToolTag != null)
                 Add($"Use your {ToolName} for the best Farming Fortune.", WikiUrl);
-            Add($"You're doing it right when you start collecting: {string.Join(", ", DetectionItems.Take(4))}. That's what we track for your coins/hour.");
+            Add($"You're doing it right when you start collecting: {TaskItemNames.ReadableList(DetectionItems.OrderBy(tag => tag, System.StringComparer.Ordinal).Take(4))}. That's what we track for your coins/hour.");
             Add("Sell on the Bazaar.");
             Add("Check /cofl task again to see your real coins/hour.");
             return steps;

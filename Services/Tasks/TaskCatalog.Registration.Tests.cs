@@ -30,19 +30,22 @@ public class TaskCatalogRegistrationTests
         // sink for Galatea contest rewards no foraging/hunting task earned: a contest cannot be done on its own (LateReward)
         "GalateaContestsTask",
         // run periods fold, but no rate is published until real runs were checked against live chat - see NucleusMiningTask
-        "NucleusMiningTask"
+        "NucleusMiningTask",
+        // batches fold, but no rate is published until it has sessions and a real sale price - see WiltedBerberisFarmingTask
+        "WiltedBerberisFarmingTask"
     ];
 
     private static readonly string[] ExpectedRegisteredTaskNames =
     [
+        "RiftExportableCarrotsTask", "WiltedBerberisFarmingTask",
         "AmberMiningTask", "AuctionPurchaseTask", "AutomatonTask", "BackwaterBayouTask", "BambuleafTask",
-        "BarbarianDukeXTask", "BayouFishingHuntingTask", "BayouFishingTask",
+        "BarbarianDukeXTask", "BayouFishingHuntingTask", "BayouFishingTask", "BayouHotspotFishingTask",
         "BazaarPurchaseTask", "BezalHuntingTask", "BirriesHuntingTask", "BladesoulTask", "BlazeSlayerTask", "BrownMushroomTask", "BruiserHuntingTask",
         "BurningsoulTask", "CactusFarmingTask", "CarrotFarmingTask", "CoalMiningTask", "CobblestoneMiningTask",
         "CocoaBeansFarmingTask", "ComposterTask", "CoralotTask",
-        "CrimsonFishingHuntingTask", "CrimsonFishingTask", "CrimsonIsleTask",
+        "CrimsonFishingHuntingTask", "CrimsonFishingTask", "CrimsonHotspotFishingTask", "CrimsonIsleTask",
         "CritterSafariTask", "CrystalHollowsPowderMiningTask",
-        "DailyCrimsonQuestsTask", "DeepCavernsTask", "DiamondMiningTask", "DianaTask",
+        "DailyCrimsonQuestsTask", "DeepCavernsTask", "DefendJerrysWorkshopTask", "DiamondMiningTask", "DianaTask",
         "DreadwingTask", "DrownedTask", "DwarvenMinesMiningTask", "EmptyChumBucketsTask", "EndStoneMiningTask", "EnderDragonTask", "EnderNodesTask", "ExperimentationTableTask",
         "F1Task", "F2Task", "F3Task", "F4Task", "F5Task", "F6Task", "F7Task",
         "FigForagingTask", "FlamingSpiderHuntingTask", "FlamingWormFishingTask", "FlareHuntingTask", "FlintMiningTask", "ForgeClaimsTask", "ForgeTask",
@@ -52,7 +55,7 @@ public class TaskCatalogRegistrationTests
         "GoldenGhoulTask", "GoldMineTask", "HelixForagingTask", "HellwispHuntingTask", "HideonleafTask",
         "HoneycombGatheringTask", "HubTradingTask", "HuntingTrapTask",
         "InvisibugHuntingTask", "JadeMiningTask", "JasperMiningTask", "JerryTask", "JoydiveTask",
-        "JunglePowderMiningTask", "KadaKnightHuntingTask", "KatTask", "KuudraT1Task", "KuudraT2Task",
+        "JunglePowderMiningTask", "KadaKnightHuntingTask", "KatTask", "KeyGuardianTask", "KuudraT1Task", "KuudraT2Task",
         "KuudraT3Task", "KuudraT4Task", "KuudraT5Task", "KuudraChestClaimsTask", "HeavyPearlsTask", "GardenVisitorsTask", "CropAnalyzerTask", "RiftActivityTask", "UnknownLocationTask", "LotusAtollTask", "LumisquidTask",
         "M1Task", "M2Task", "M3Task", "M4Task", "M5Task",
         "M6Task", "M7Task", "MageOutlawTask", "MagmaCoreFishingTask", "MangroveForagingTask", "MatchoTask", "MelonFarmingTask", "MithrilDepositsPowderMiningTask",
@@ -61,6 +64,7 @@ public class TaskCatalogRegistrationTests
         "PotatoFarmingTask", "PrecursorCityPowderMiningTask", "PrivateIslandActivityTask", "PumpkinFarmingTask", "RainSlimeHuntingTask",
         "RedMushroomTask", "RedstoneMiningTask", "RevenantSlayerTask", "SapphireMiningTask", "ScathaMiningTask", "SeerTask",
         "ShellwiseTask", "SludgeMiningGemMixtureTask", "SludgeMiningTask",
+        "SpookyCandyTask",
         "SpikeTask", "SpookyFishingTask", "StarSentryTask",
         "SugarCaneFarmingTask", "SunflowerFarmingTask", "SvenSlayerTask",
         "T4VoidgloomsFdTask",
@@ -72,8 +76,8 @@ public class TaskCatalogRegistrationTests
         "WinterFishingTask", "WitherSpecterHuntingTask", "XyzHuntingTask", "YogHuntingTask", "ZealotHuntingTask",
         "ZealotsFdTask",
         // NonHuntingGapTasks.cs
-        "XyzMysticMarshTask", "CorleoneTask", "ToxicRainSlimeTask", "ArachneTask", "MagmaBossTask", "KadaKnightTask",
-        "RedSandMiningTask", "QuartzMiningTask", "SandMiningTask", "GlacialCaveTask",
+        "XyzMysticMarshTask", "CorleoneTask", "ToxicRainSlimeTask", "ArachneTask", "AshfangTask", "MagmaBossTask", "KadaKnightTask",
+        "RedSandMiningTask", "NetherrackMiningTask", "QuartzMiningTask", "SandMiningTask", "GlacialCaveTask",
         // CoverageGapTasks.cs
         "CrimsonIsleMobsTask", "GalateaContestsTask", "GlaciteWalkerTask", "ChillHuntingTask", "HoneybuzzHuntingTask",
         "YogAndBalTask", "BarnAnimalsTask", "FarmAndBarnCropsTask", "DungeonChestClaimsTask",
@@ -86,7 +90,7 @@ public class TaskCatalogRegistrationTests
         // HuntingGapTasks.cs: per-shard hunts split out of Critter Safari, Torrhus Springs, Spirit Cave, Helix/Honeycomb and the fallbacks
         "CritterSafariHauntedTask", "CritterSafariForestTask", "CritterSafariCavernTask", "CritterSafariIcyTask", "CritterSafariPartyTask",
         "MangroveHoneyLatheringTask", "FigHoneyLatheringTask", "HelixHoneyLatheringTask", "LotusLilyPadCrittersTask",
-        "TewtilHuntingTask", "LotumHuntingTask", "TorrhusSeaCreaturesHuntingTask", "SepialotGoldolotHuntingTask",
+        "TewtilHuntingTask", "LotumHuntingTask", "TorrhusSeaCreaturesHuntingTask", "TorrhusFishingTask", "SepialotGoldolotHuntingTask",
         "AntHuntingTask", "ThystHuntingTask", "SoulOfTheAlphaHuntingTask", "DiveGhastHuntingTask", "CinderbatHuntingTask"
     ];
 

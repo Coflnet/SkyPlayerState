@@ -6,6 +6,8 @@ namespace Coflnet.Sky.PlayerState.Tasks;
 public class JerryTask : IslandTask
 {
     protected override string RegionName => "jerry";
+    protected override string Guide =>
+        "Catch-all for Jerry's Workshop, the Winter Island, which is open during Late Winter and all of real-world December. Use /warp jerry, fish at the ponds, mine Frozen Treasure in the Glacial Cave or join Defend Jerry's Workshop, and sell the gifts and loot on the Bazaar.";
     protected override HashSet<string> locationNames =>
     [
         "Jerry's Workshop",

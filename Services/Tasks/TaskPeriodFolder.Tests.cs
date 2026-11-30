@@ -150,6 +150,8 @@ public class TaskPeriodFolderTests
     /// </summary>
     [TestCase("DIVAN_ALLOY")]
     [TestCase("PET_ITEM_QUICK_CLAW")]
+    [TestCase("JADERALD")]
+    [TestCase("PRECIOUS_PEARL")]
     public void FilterOwnedItems_NucleusBundleOnlyLoot_IsNotLootOfAnotherTask(string bundleLoot)
     {
         var claim = new Dictionary<string, int> { { "BOB_OMB", 20 }, { "SHARD_BAL", 3 }, { bundleLoot, 1 } };

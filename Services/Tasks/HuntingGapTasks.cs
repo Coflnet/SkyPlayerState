@@ -25,46 +25,77 @@ public abstract class CritterHuntingTask : BaseHuntingTask
     ];
 }
 
-/// <summary>Pots of Honeycomb applied to a protected tree spawn a critter: the shared pot tags of the three lathering tasks.</summary>
-internal static class HoneyPots
+// Each protected tree takes one pot. Estimate a circuit of 12 trees every 30 minutes using Family-Sized pots.
+// The 48h export recorded ~20 qualifying shards per nominal tracked hour on each of the Moonglade methods.
+// https://hypixelskyblock.minecraft.wiki/w/Pots_of_Honeycomb
+// https://hypixel.net/threads/august-24-skyblock-patch-notes.6142558/
+public abstract class HoneyLatheringTask : CritterHuntingTask
 {
-    public static readonly HashSet<string> Tags =
-        ["FUN_SIZED_POT_OF_HONEYCOMB", "FAMILY_SIZED_POT_OF_HONEYCOMB", "JUMBO_POT_OF_HONEYCOMB", "BEHEMOTH_POT_OF_HONEYCOMB"];
+    private const string FamilyPot = "FAMILY_SIZED_POT_OF_HONEYCOMB";
+    private const double PotsPerHour = 24;
+    private const double HoneycombPerHour = 12 * 1 + 8 * 2 + 4 * 3;
+
+    protected override HashSet<string> ObservedCostItems =>
+        ["FUN_SIZED_POT_OF_HONEYCOMB", FamilyPot, "JUMBO_POT_OF_HONEYCOMB", "BEHEMOTH_POT_OF_HONEYCOMB"];
+    protected override List<MethodDrop> FormulaCosts => [new(FamilyPot, PotsPerHour)];
+    protected override double ActionsPerHour => PotsPerHour;
+
+    // 12 common, 8 uncommon and 4 rare spawns. Each gives one shard, an average of 3/6/12 enchanted logs,
+    // and 1/2/3 enchanted honeycomb; the rare critter has a 15% chance to drop the local special resource.
+    // https://hypixelskyblock.minecraft.wiki/w/Pots_of_Honeycomb
+    // https://hypixel.net/threads/hypixel-skyblock-0-27-3-magic-find-rework-accessory-bag-revamp-and-more.6169127/
+    protected static List<MethodDrop> LatheringDrops(string common, string uncommon, string rare, string logs, string special) =>
+    [
+        new("ENCHANTED_HONEYCOMB", HoneycombPerHour),
+        new(common, 12), new(uncommon, 8), new(rare, 4),
+        new(logs, 12 * 3 + 8 * 6 + 4 * 12), new(special, 4 * 0.15)
+    ];
+
+    // Observed pots are already subtracted by the caller. All four sizes count toward the pot requirement.
+    protected override IEnumerable<string> AlternativesTo(string itemTag) => itemTag == FamilyPot ? ObservedCostItems : [];
+
+    // Honeycomb avoids scaling the cost by the player's Hunting Fortune, which multiplies shards.
+    protected override double UnobservedCount(MethodDrop cost, Dictionary<string, double> counts, double scaledHours)
+        => counts.ContainsKey("ENCHANTED_HONEYCOMB") ? base.UnobservedCount(cost, counts, scaledHours) : 0;
 }
 
 // ── Honey lathering ──
 
-public class MangroveHoneyLatheringTask : CritterHuntingTask
+public class MangroveHoneyLatheringTask : HoneyLatheringTask
 {
+    internal static readonly HashSet<string> LatheringShards = ["SHARD_MURKBAT", "SHARD_WOODLOUSE", "SHARD_STAG_BEETLE"];
     protected override string MethodName => "Mangrove Honey Lathering";
     // Island key, same as MangroveForagingTask
     protected override HashSet<string> Locations => ["Moonglade"];
     protected override string Where => "Murkwater Loch";
-    protected override HashSet<string> DetectionItems => ["SHARD_MURKBAT", "SHARD_WOODLOUSE", "SHARD_STAG_BEETLE"];
-    // A pot that was applied is a negative count. How many applications one pot gives is not sourced, so no FormulaCosts.
-    protected override HashSet<string> ObservedCostItems => HoneyPots.Tags;
+    protected override HashSet<string> DetectionItems => LatheringShards;
+    // https://hypixelskyblock.minecraft.wiki/w/Murkbat
+    protected override List<MethodDrop> FormulaDrops =>
+        LatheringDrops("SHARD_STAG_BEETLE", "SHARD_WOODLOUSE", "SHARD_MURKBAT", "ENCHANTED_MANGROVE_LOG", "MANGCORE");
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Murkbat";
     protected override string HowTo => HuntingText.Steps(
         "Buy Pots of Honeycomb on the bazaar; Fun-Sized, Family-Sized, Jumbo and Behemoth pots all work.",
         "Go to Moonglade and find a Mangrove Tree that has a Tree Protection Order.",
-        "Apply a pot to the tree to spawn one critter.",
+        "Use one pot per protected tree and rotate between trees. A Family-Sized pot takes 30 minutes to attract a critter.",
         "Lasso it: a Murkbat drags you upward, so keep the lasso attached until it is caught; a Stag Beetle breaks free if it touches you.",
         "Sell the shards on the bazaar and keep the honeycomb and logs.");
     public override string Description =>
         "Apply Pots of Honeycomb to protected Mangrove Trees on Moonglade to spawn critters, then catch them for their shards. Each pot spawns a Murkbat (1 in 6), a Woodlouse (1 in 3) or a Stag Beetle (1 in 2). Every catch also drops Enchanted Honeycomb and Enchanted Mangrove Logs, and the Murkbat sometimes a Mangcore. You need a Lasso and pots from the bazaar.";
 }
 
-public class FigHoneyLatheringTask : CritterHuntingTask
+public class FigHoneyLatheringTask : HoneyLatheringTask
 {
     protected override string MethodName => "Fig Honey Lathering";
     protected override HashSet<string> Locations => ["Moonglade"];
     protected override string Where => "Moonglade Marsh";
     protected override HashSet<string> DetectionItems => ["SHARD_HEWVER", "SHARD_HONEYMITE", "SHARD_HONEYHOG"];
-    protected override HashSet<string> ObservedCostItems => HoneyPots.Tags;
+    // https://hypixelskyblock.minecraft.wiki/w/Hewver
+    protected override List<MethodDrop> FormulaDrops =>
+        LatheringDrops("SHARD_HONEYHOG", "SHARD_HONEYMITE", "SHARD_HEWVER", "ENCHANTED_FIG_LOG", "FIGSTONE");
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Hewver";
     protected override string HowTo => HuntingText.Steps(
         "Buy Pots of Honeycomb on the bazaar.",
-        "Go to Moonglade and apply a pot to a Fig Tree that has a Tree Protection Order.",
+        "Go to Moonglade and use one pot per Fig Tree with a Tree Protection Order. Rotate between trees while the pots attract critters.",
         "Lasso a Hewver and reel it in before it reaches you; its snout breaks your lasso on contact.",
         "Lasso a Honeyhog the same way, since it charges you and breaks free on contact; capture a Honeymite with a Huntaxe and a Pocket Black Hole.",
         "Sell the shards on the bazaar.");
@@ -72,27 +103,21 @@ public class FigHoneyLatheringTask : CritterHuntingTask
         "Apply Pots of Honeycomb to protected Fig Trees on Moonglade to spawn a Hewver (1 in 6), a Honeymite (1 in 3) or a Honeyhog (1 in 2), and catch it for its shard. Every catch also drops Enchanted Honeycomb and Enchanted Fig Logs, and the Hewver sometimes a Figstone. You need a Lasso, plus a Huntaxe and a Pocket Black Hole for Honeymites.";
 }
 
-public class HelixHoneyLatheringTask : CritterHuntingTask
+public class HelixHoneyLatheringTask : HoneyLatheringTask
 {
+    internal static readonly HashSet<string> LatheringShards = ["SHARD_HIVETHIEF", "SHARD_PARCHED", "SHARD_POLLENDART"];
     protected override string MethodName => "Helix Honey Lathering";
     // The Torrhus zones without the Safari, like Helix Foraging
     protected override HashSet<string> Locations => [.. TorrhusLandZones.WithoutSafari];
     protected override string Where => "Torrhus Canyon";
-    protected override HashSet<string> DetectionItems => ["SHARD_HIVETHIEF", "SHARD_PARCHED", "SHARD_POLLENDART"];
-    protected override HashSet<string> ObservedCostItems => HoneyPots.Tags;
-    // Without a seed the estimate was 0 while the data reset (TaskDataResets, 2026-11-29) hides the old rows. Seeded from Fig Honey
-    // Lathering, the same mechanic on Moonglade (9.5 h, 30 players, 2026-11-28): about 70 critters an hour at the 1/2 : 1/3 : 1/6
-    // spawn odds, 3 Enchanted Honeycomb per catch, 274 enchanted logs and 2 Figstones (here Helixis) an hour. The pots are not
-    // charged: how many applications one pot gives is unsourced, as for the other two lathering tasks.
+    protected override HashSet<string> DetectionItems => LatheringShards;
+    // https://hypixelskyblock.minecraft.wiki/w/Hivethief
     protected override List<MethodDrop> FormulaDrops =>
-    [
-        new("SHARD_POLLENDART", 35), new("SHARD_PARCHED", 23), new("SHARD_HIVETHIEF", 12),
-        new("ENCHANTED_HONEYCOMB", 200), new("ENCHANTED_HELIX_LOG", 270), new("HELIXIS", 2)
-    ];
+        LatheringDrops("SHARD_POLLENDART", "SHARD_PARCHED", "SHARD_HIVETHIEF", "ENCHANTED_HELIX_LOG", "HELIXIS");
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Hivethief";
     protected override string HowTo => HuntingText.Steps(
         "Buy Pots of Honeycomb on the bazaar and warp to Torrhus.",
-        "Apply a pot to a Helix Tree that has a Tree Protection Order.",
+        "Use one pot per Helix Tree with a Tree Protection Order and rotate between trees while the pots attract critters.",
         "Lasso a Hivethief and hold on while it drags you up; lasso a Pollendart as it dives.",
         "A Parched is a mob that only axes hurt; capture it with a Huntaxe and a Pocket Black Hole, and note it can heal once.");
     public override string Description =>
@@ -255,18 +280,43 @@ public class CritterSafariIcyTask : CritterSafariBiomeTask
 /// <summary>Torrhus sea creatures fished from the springs; their shards are charmed with a Salt. Island key: the shards only come from these creatures.</summary>
 public class TorrhusSeaCreaturesHuntingTask : CritterHuntingTask
 {
+    protected override bool ScaleCostsByOutput => false;
+    protected override IEnumerable<string> AlternativesTo(string itemTag) => FishingEvidence.ConsumableAlternatives(itemTag);
+    internal static readonly HashSet<string> CreatureShards =
+        ["SHARD_TORRID", "SHARD_SPRAWL", "SHARD_GIANT_ISOPOD", "SHARD_BRINELING", "SHARD_SILKBREEZE", "SHARD_HAGGARD"];
     protected override string MethodName => "Torrhus Sea Creatures (Hunting)";
     // The island key would include the Critter Safari, whose own shards stay with Critter Safari (like Helix Honey Lathering)
     protected override HashSet<string> Locations => [.. TorrhusLandZones.WithoutSafari];
     protected override string Where => "Spring Shallows";
-    protected override HashSet<string> DetectionItems =>
-        ["SHARD_TORRID", "SHARD_SPRAWL", "SHARD_GIANT_ISOPOD", "SHARD_BRINELING", "SHARD_SILKBREEZE", "SHARD_HAGGARD"];
-    // exclusive rare drops of these creatures
+    protected override HashSet<string> DetectionItems => CreatureShards;
+    // A sea-creature shard qualifies the period; the drops and the logs it brings help it win over tree cutting.
     protected override HashSet<string> EvidenceItems =>
-        ["SEA_BRINE", "SUBLIME_SILK", "WATER_HYACINTH", "ISOPOD_HUSK", "REINFORCED_NETTING", "DISTANT_ECHO"];
-    // the three Salt types, only counted when consumed
-    protected override HashSet<string> ObservedCostItems =>
-        ["LUSHLILAC_BONBON", "PRIME_LUSHLILAC_BONBON", "EXALTED_LUSHLILAC_BONBON"];
+        [.. TorrhusFishingTask.CreatureLoot, .. TorrhusFishingTask.CatchByproducts];
+    protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items)
+        => HelixHoneyLatheringTask.LatheringShards.Any(tag => items.GetValueOrDefault(tag) > 0)
+            || (!TorrhusFishingTask.CreatureLoot.Any(tag => items.GetValueOrDefault(tag) > 0)
+                && (items.GetValueOrDefault("CHUM") <= 0 && TorrhusFishingTask.TreeGiftEvidence.Any(tag => items.GetValueOrDefault(tag) > 0)
+                    || FishingEvidence.BulkLogsWithOneShard(items, "HELIX_LOG", "ENCHANTED_HELIX_LOG", CreatureShards)));
+    protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("fishing", 15)];
+    // Rounded down from 54 replay sessions / 5.98h, representing fishing with a party. Hunt catches, shared
+    // loot and rare material drops all contribute. The four rare drops (Veilshroom Bunch, Water Hyacinth, Helixis, Torrid
+    // shard) were about 12.6M of the 24.3M/h gross at the 2026-11-29 prices, but production pooled only 2.47, 1.79, 4.26 and
+    // 6.06 an hour of them, with a median of 0 over 12 players and 4.46h: a few lucky sessions carry them. They are seeded
+    // at about a third of the pooled rates, which keeps the formula (about 15.1M/h net) below the live community rate of
+    // 15.9M/h instead of 22.6M/h above it. Creature pools verified against:
+    // https://hypixelskyblock.minecraft.wiki/w/Torrhus_Canyon#Sea_Creatures
+    // https://hypixelskyblock.minecraft.wiki/w/Torrid https://hypixelskyblock.minecraft.wiki/w/Silkbreeze
+    // https://hypixelskyblock.minecraft.wiki/w/Giant_Isopod https://hypixelskyblock.minecraft.wiki/w/Charm_Chance
+    protected override List<MethodDrop> FormulaDrops =>
+    [
+        new("ENCHANTED_HELIX_LOG", 600), new("ENCHANTED_RUBY_VEILSHROOM", 175),
+        new("VEILSHROOM_BUNCH", 0.8), new("WATER_HYACINTH", 0.6), new("HELIXIS", 1.4), new("SUBLIME_SILK", 9),
+        new("SHARD_TORRID", 2), new("SHARD_GIANT_ISOPOD", 20), new("SHARD_BRINELING", 35),
+        new("SHARD_SPRAWL", 16), new("SHARD_HAGGARD", 55), new("SHARD_SILKBREEZE", 40)
+    ];
+    // https://hypixelskyblock.minecraft.wiki/w/Whale_Bait and https://hypixelskyblock.minecraft.wiki/w/Exalted_Lushlilac_Bonbon
+    protected override List<MethodDrop> FormulaCosts => [new("WHALE_BAIT", 200), new("EXALTED_LUSHLILAC_BONBON", 1d / 24)];
+    protected override HashSet<string> ObservedCostItems => [.. FishingEvidence.Baits, .. FishingEvidence.Salts];
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Torrhus_Springs";
     protected override string HowTo => HuntingText.Steps(
         "Warp to Torrhus and fish in the Torrhus Springs, for example the Spring Shallows.",
@@ -359,11 +409,12 @@ public class SoulOfTheAlphaHuntingTask : BaseHuntingTask
 public class DiveGhastHuntingTask : CritterHuntingTask
 {
     protected override string MethodName => "Dive Ghast (Hunting)";
-    protected override HashSet<string> Locations => ["The Wasteland"];
+    protected override HashSet<string> Locations => ["The Wasteland", "Forgotten Skull"];
+    protected override string Where => "The Wasteland";
     protected override HashSet<string> DetectionItems => ["SHARD_DIVE_GHAST"];
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Dive_Ghast";
     protected override string HowTo => HuntingText.Steps(
-        "Go to the Wasteland near the Forgotten Skull at night.",
+        "Go to the Wasteland near the Forgotten Skull at night. Use /warp skull if you have unlocked that travel scroll.",
         "Wear a Netherrack-Looking Sunshade to make them passive, or dodge their dives.",
         "Lasso one (or kill it with a Salt active) for the shard.");
     public override string Description =>

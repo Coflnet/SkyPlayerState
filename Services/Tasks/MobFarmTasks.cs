@@ -217,10 +217,21 @@ public class DreadwingTask : BaseGalateaMobTask
     protected override HashSet<string> Locations => ["Moonglade"];
     protected override string Where => "Moonglade Marsh";
     protected override HashSet<string> DetectionItems => ["SHARD_DREADWING"];
+    // The 0.27.3 phantom loot includes Fig Logs, so small stacks can be part of a hunt.
+    // https://hypixel.net/threads/hypixel-skyblock-0-27-3-magic-find-rework-accessory-bag-revamp-and-more.6169127/
+    // Production 2026-11-27–29: Dreadwing also claimed periods with 1700+ raw logs or 10+ enchanted logs.
+    protected override BulkItemRule BulkYield => Woodcutting;
+    private static readonly BulkItemRule Woodcutting = new(new Dictionary<string, int>
+    {
+        ["FIG_LOG"] = 9600, ["ENCHANTED_FIG_LOG"] = 60,
+        ["MANGROVE_LOG"] = 9600, ["ENCHANTED_MANGROVE_LOG"] = 60
+    });
     // Dreadwing 3, Phanflare 7 and Phanpyre 6 per 5 minutes (shard calculator); Phanflare/Phanpyre also come from Fig and
     // Mangrove tree gifts, so they are only rates here and no detection items.
     protected override List<MethodDrop> FormulaDrops => [new("SHARD_DREADWING", 36), new("SHARD_PHANFLARE", 84), new("SHARD_PHANPYRE", 72)];
-    protected override string HowTo => "Break trees in Moonglade Marsh on Galatea for a chance to spawn Dreadwings. Throw a Lasso at a Dreadwing and reel it in to capture its shard.";
+    protected override string HowTo =>
+        "Use /warp galatea and cut Fig or Mangrove trees in Moonglade Marsh to spawn Dreadwings, Phanflares and Phanpyres. "
+        + "Throw a Lasso at each phantom and reel it in to capture its shard. Tree Lurker improves their spawn chances.";
 }
 public class SpikeTask : BaseGalateaMobTask
 {
@@ -439,7 +450,7 @@ public class GhostMistTask : MethodTask
         new() { Number = 4, Text = "Go down into The Mist, in the Dwarven Mines.", OnClick = WhereWikiUrl },
         new() { Number = 5, Text = "Ghosts have 1M HP and are immune to bows, magic and abilities - only melee weapon hits work.", OnClick = WikiUrl },
         new() { Number = 6, Text = "Target the Ghosts standing on stone walls - they're the easiest to hit." },
-        new() { Number = 7, Text = "You're doing it right when you start collecting: SORROW, VOLTA, PLASMA. That's what we track for your coins/hour." },
+        new() { Number = 7, Text = $"You're doing it right when you start collecting: {TaskItemNames.ReadableList(["SORROW", "VOLTA", "PLASMA"])}. That's what we track for your coins/hour." },
         new() { Number = 8, Text = "Sell Sorrow, Volta and Plasma on the Bazaar." },
         new() { Number = 9, Text = "Check /cofl task again to see your real coins/hour." },
     ];
@@ -498,7 +509,7 @@ public class BlazeSlayerTask : MethodTask
         new() { Number = 4, Text = "Go to the Smoldering Tomb (or The Wasteland) and kill regular Blazes there - that's where most players get their Blaze Slayer Combat XP.", OnClick = "https://hypixelskyblock.minecraft.wiki/w/Smoldering_Tomb" },
         new() { Number = 5, Text = "For Tier II+ bring paired Blaze Slayer daggers and match their attunement to the boss and demons. Use health and True Defense against true damage." },
         new() { Number = 6, Text = "Once you've killed enough Blazes, the Inferno Demonlord boss spawns - kill it to finish the quest.", OnClick = WikiUrl },
-        new() { Number = 7, Text = "You're doing it right when you start collecting: DERELICT_ASHE, BLAZE_ROD, BLAZE_ASHES. That's what we track for your coins/hour." },
+        new() { Number = 7, Text = $"You're doing it right when you start collecting: {TaskItemNames.ReadableList(["DERELICT_ASHE", "BLAZE_ROD", "BLAZE_ASHES"])}. That's what we track for your coins/hour." },
         new() { Number = 8, Text = "Sell Derelict Ashe and Blaze Rods on the Bazaar." },
         new() { Number = 9, Text = "Check /cofl task again to see your real coins/hour." },
     ];

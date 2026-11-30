@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -46,6 +47,26 @@ internal static class FishingEvidence
     /// <summary>Crimson Isle lava fishing drops - Magma Fish variants, Lava sea creature drops, and every Trophy Fish tier tag.</summary>
     public static readonly HashSet<string> Lava = new(
         LavaBaseDrops.Concat(TrophyFishSpecies.SelectMany(species => Tiers.Select(tier => $"{species}_{tier}"))));
+
+    // Real baits spent in the fishing zones of the 2026-11-27..29 replay, and the interchangeable salts.
+    public static readonly HashSet<string> Baits =
+    [
+        "BLESSED_BAIT", "CARROT_BAIT", "CORRUPTED_BAIT", "DARK_BAIT", "FISH_BAIT", "FROZEN_BAIT", "GLOWY_CHUM_BAIT",
+        "HOT_BAIT", "HOTSPOT_BAIT", "ICE_BAIT", "LIGHT_BAIT", "MINNOW_BAIT", "SHARK_BAIT", "SPIKED_BAIT",
+        "SPOOKY_BAIT", "TREASURE_BAIT", "WHALE_BAIT", "WOODEN_BAIT", "WORM_BAIT"
+    ];
+    // The consumed Lushlilac Bonbons. The raw Lushlilac flower is their crafting input (and Birries loot), not a salt.
+    public static readonly HashSet<string> Salts =
+        ["LUSHLILAC_BONBON", "PRIME_LUSHLILAC_BONBON", "EXALTED_LUSHLILAC_BONBON"];
+
+    public static IEnumerable<string> ConsumableAlternatives(string itemTag)
+        => Baits.Contains(itemTag) ? Baits : Salts.Contains(itemTag) ? Salts : [];
+
+    // A large pile of shared logs can come from cutting trees. One unsupported shard must not give it to fishing.
+    public static bool BulkLogsWithOneShard(IReadOnlyDictionary<string, int> items, string logs, string enchantedLogs, IEnumerable<string> shards)
+        => Math.Max(0, items.GetValueOrDefault(logs)) + 160L * Math.Max(0, items.GetValueOrDefault(enchantedLogs)) >= 4_000
+            && shards.Sum(tag => Math.Max(0L, items.GetValueOrDefault(tag))) <= 1
+            && items.GetValueOrDefault("CHUM") <= 0;
 }
 
 internal static class SpookyFishingEvidence
@@ -82,6 +103,11 @@ public abstract class BaseFishingTask : MethodTask
     // sea creature drops every water body can give (Jawbus' vial, the festival shark's tooth, ...)
     protected override HashSet<string> RareDrops => DeclaredLoot.SeaCreatures;
     protected override string ActionUnit => "catches";
+    protected override bool ScaleCostsByOutput => false;
+    protected override IEnumerable<string> AlternativesTo(string itemTag) => FishingEvidence.ConsumableAlternatives(itemTag);
+    // Spent bait is a real cost of every fishing method, so it is kept on all of them alike (a sibling that dropped it
+    // ranked above one that kept it); a task without a formula bait cost only subtracts the measured spend.
+    protected override HashSet<string> ObservedCostItems => FishingEvidence.Baits;
     // fishing on Galatea fills the contests too (the coupons are handed in minutes later)
     protected override LateRewardSpec LateReward => GalateaContestRewards.ForLocations(Locations);
     protected override List<DropEffect> Effects =>
@@ -110,16 +136,63 @@ public class BayouFishingTask : BaseFishingTask
     protected override string MethodName => "Bayou Fishing";
     protected override HashSet<string> RareDrops => DeclaredLoot.BayouSeaCreatures;
     protected override HashSet<string> Locations => ["Backwater Bayou"];
+    protected override string HowTo =>
+        "Use /warp bayou (Fishing 5) and fish in the swamp water with a water rod. Fish Bait from the Bazaar speeds it up. "
+        + "Kill the sea creatures you hook for their loot. Sell the Raw Fish, Lily Pads and drops on the Bazaar.";
+    protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items) => BayouHotspotFishingTask.HasHotspotCatch(items);
     protected override bool ExcludeShardItems => true;
     protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200), new("WATER_LILY", 80)];
 }
 public class BayouHotspotFishingTask : BaseFishingTask
 {
+    private static readonly HashSet<string> HotspotDrops =
+        ["INK_SPLAT", "BLUE_RING", "BROKEN_RADAR", "OCTOPUS_TENDRIL", "TIKI_MASK", "HALF_EATEN_MUSHROOM"];
+
+    // Basic catches corroborate the hotspot drop. Require stronger independent evidence beside a purchase.
+    // Spooky catches keep the event task even when both creature pools produced drops in the same window. Only gains
+    // decide: a session classifies its gains alone, so spent Spooky Bait cannot be the signal there.
+    internal static bool HasHotspotCatch(IReadOnlyDictionary<string, int> items)
+    {
+        if (SpookyFishingEvidence.Exclusive.Any(tag => items.GetValueOrDefault(tag) > 0))
+            return false;
+        var hasHotspotLoot = HotspotDrops.Any(tag => tag != "HALF_EATEN_MUSHROOM" && items.GetValueOrDefault(tag) > 0)
+            || items.GetValueOrDefault("HALF_EATEN_MUSHROOM") >= 5;
+        if (!hasHotspotLoot)
+            return false;
+        var waterDrops = FishingEvidence.Water.Count(tag => items.GetValueOrDefault(tag) > 0);
+        return waterDrops > 0 && (items.GetValueOrDefault("CHUM") > 0 || waterDrops >= 3
+            || !items.Any(i => i.Value > 0 && PseudoItems.IsPurchase(i.Key)));
+    }
+
     protected override string MethodName => "Bayou Hotspot Fishing";
     protected override HashSet<string> Locations => ["Backwater Bayou"];
-    protected override HashSet<string> DetectionItems => ["HOTSPOT_CATCH"];
-    protected override bool ExcludeShardItems => true;
-    protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 300), new("WATER_LILY", 120)];
+    protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Fishing_Hotspots";
+    protected override HashSet<string> DetectionItems => HotspotDrops;
+    protected override HashSet<string> EvidenceItems => FishingEvidence.Water;
+    protected override HashSet<string> RareDrops => [.. DeclaredLoot.BayouSeaCreatures, "OCTOPUS_TENDRIL"];
+    protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items) => !HasHotspotCatch(items);
+    protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("fishing", 35, hard: false)];
+    protected override string HowTo =>
+        "Use /warp bayou and talk to Hattie near the shore once, fishing hotspots start appearing after that. "
+        + "Look for a ring of particles on the water (each lasts about 4 minutes, then moves) and cast a water rod into it. "
+        + "Hotspot sea creatures replace 15% of your sea creature catches, a Hotspot Hook (+20%) and Hotspot Bait (+20%, buy it on the Bazaar) raise that. "
+        + "Use Fish Bait for fishing speed and buy it on the Bazaar too. "
+        + "Inklings and Snapping Turtles drop Ink Splats and Broken Radars. Fishing 35 unlocks Blue Ringed Octopus and Fishing 40 unlocks Wiki Tiki. "
+        + "Sell the loot on the Bazaar.";
+    protected override double ActionsPerHour => 200;
+    // 200 catches/h, 90% Sea Creature Chance and 35% hotspot replacement (15% base + Hook, with Fish Bait).
+    // 63 hotspot and 117 ordinary Bayou creatures. Sea creature weights and current 0.27.3 drops:
+    // https://hypixelskyblock.minecraft.wiki/w/Fishing_Hotspot#Sea_Creatures
+    // https://hypixel.net/threads/hypixel-skyblock-0-27-3-magic-find-rework-accessory-bag-revamp-and-more.6169127/
+    // https://hypixelskyblock.minecraft.wiki/w/Alligator
+    protected override List<MethodDrop> FormulaDrops =>
+    [
+        new("HALF_EATEN_MUSHROOM", 31.5), new("INK_SACK", 36.225), new("INK_SPLAT", 0.905625),
+        new("BROKEN_RADAR", 0.23625), new("BLUE_RING", 0.63), new("OCTOPUS_TENDRIL", 0.0063), new("TIKI_MASK", 0.0010395),
+        new("ALLIGATOR_SKIN", 0.8775), new("ENCHANTED_WATER_LILY", 1.17), new("CLAY_BALL", 244.125), new("RAW_FISH", 244.125)
+    ];
+    // https://hypixelskyblock.minecraft.wiki/w/Fish_Bait
+    protected override List<MethodDrop> FormulaCosts => [new("FISH_BAIT", ActionsPerHour)];
 }
 public class SpookyFishingTask : BaseFishingTask
 {
@@ -132,7 +205,6 @@ public class SpookyFishingTask : BaseFishingTask
     // the exclusive drops are mandatory, and Bayou Hotspot Fishing still wins hotspot periods without them.
     protected override HashSet<string> Locations => ["Hub", "Village", "Forest", "Birch Park", "The Park", "Spider's Den", "Crystal Hollows", "Backwater Bayou"];
     protected override string HowTo => "While the Fear Mongerer is in the Hub, fish in water (for example in Backwater Bayou) and kill the spooky sea creatures that replace part of your catches. They drop Werewolf Skin, Soul Fragments, Deep Sea Orbs and Phantom Fisher / Nightmare items, plus candy and pumpkins. Spooky Bait is used up while fishing.";
-    protected override HashSet<string> ObservedCostItems => ["SPOOKY_BAIT"];
     // Spooky-sea-creature exclusive drops are mandatory; the normal fish evidence and festival
     // items only add matched value so a spooky period outranks plain Water Fishing.
     protected override HashSet<string> DetectionItems => SpookyFishingEvidence.Exclusive;
@@ -144,15 +216,48 @@ public class SpookyFishingTask : BaseFishingTask
 }
 public class WinterFishingTask : BaseFishingTask
 {
+    internal static readonly HashSet<string> WinterLoot =
+        ["ICE_HUNK", "BLUE_ICE_HUNK", "ICY_SINKER", "HILT_OF_TRUE_ICE", "WALNUT", "PET_BABY_YETI", "ENCHANTMENT_PROSPERITY_1"];
+
     public override SkyblockEvent RequiredEvent => SkyblockEvents.JerrysWorkshop;
-    protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Fishing";
+    protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Fishing#Winter_Fishing";
     protected override string MethodName => "Winter Fishing";
-    protected override HashSet<string> Locations => ["Jerry's Workshop", "Jerry Pond", "Hot Springs"];
+    protected override HashSet<string> Locations =>
+        ["Jerry's Workshop", "Jerry Pond", "Hot Springs", "Reflective Pond", "Sunken Jerry Pond"];
     protected override string Where => "Hot Springs";
-    protected override string HowTo => "Fish in the Hot Springs or at Jerry Pond on Jerry's Workshop island.";
-    protected override HashSet<string> DetectionItems => FishingEvidence.Water;
-    protected override bool ExcludeShardItems => true;
-    protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 220), new("ICE", 100)];
+    protected override string HowTo =>
+        "Fish with a water rod at Hot Springs, Jerry Pond, Reflective Pond or Sunken Jerry Pond while Jerry's Workshop is open. "
+        + "Use Ice Bait for fishing speed and sea creature chance. Kill the winter sea creatures for ice hunks and gifts. "
+        + "Fishing XXV unlocks the Yeti and Fishing XXXV unlocks the Reindrake.";
+    protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("Fishing", 25, hard: false)];
+    protected override HashSet<string> DetectionItems => [.. FishingEvidence.Water, .. WinterLoot];
+    protected override HashSet<string> EvidenceItems =>
+        ["WHITE_GIFT", "GREEN_GIFT", "RED_GIFT", "ENCHANTED_ICE", "ENCHANTED_SNOW_BLOCK", "ENCHANTED_PACKED_ICE"];
+    // Keep purchased winter items and cave-mining sessions with incidental winter loot from qualifying on that loot alone.
+    // Winter loot still proves fishing alongside an incidental shard from a catch (e.g. Night Squid).
+    protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items)
+    {
+        if ((items.GetValueOrDefault("GLACIAL_FRAGMENT") > 0 || items.Any(e => e.Value > 0 && PseudoItems.IsPurchase(e.Key)))
+            && !FishingEvidence.Water.Any(tag => items.GetValueOrDefault(tag) > 0))
+            return true;
+        return items.Any(e => e.Value > 0 && e.Key.StartsWith("SHARD_", StringComparison.Ordinal))
+            && !WinterLoot.Any(tag => items.GetValueOrDefault(tag) > 0);
+    }
+
+    // Conservative rounding of Hot Springs sessions (2026-11-27..29). Official drop tables:
+    // https://hypixel.net/threads/hypixel-skyblock-0-27-3-magic-find-rework-accessory-bag-revamp-and-more.6169127/
+    // https://hypixelskyblock.minecraft.wiki/w/Reindrake (gifts on hit and Prosperity I).
+    // Blue Ice Hunks: production pooled 16.2/h with a median of 9.7/h, so 15/h.
+    protected override List<MethodDrop> FormulaDrops =>
+    [
+        new("BLUE_ICE_HUNK", 15), new("ICE_HUNK", 350), new("WHITE_GIFT", 800), new("GREEN_GIFT", 400),
+        new("RED_GIFT", 20), new("ENCHANTED_ICE", 150), new("ENCHANTED_SNOW_BLOCK", 175),
+        new("ENCHANTED_PACKED_ICE", 8), new("ENCHANTMENT_PROSPERITY_1", 0.5)
+    ];
+    // One Ice Bait per cast at an assumed 250 casts/hour including time to fight catches.
+    // https://hypixelskyblock.minecraft.wiki/w/Ice_Bait https://hypixelskyblock.minecraft.wiki/w/Fishing_Speed
+    protected override double ActionsPerHour => 250;
+    protected override List<MethodDrop> FormulaCosts => [new("ICE_BAIT", ActionsPerHour)];
 }
 public class WaterWormFishingTask : BaseFishingTask
 {
@@ -170,16 +275,11 @@ public class WaterWormFishingTask : BaseFishingTask
     protected override int Priority => 1;
     protected override List<MethodDrop> FormulaDrops => [new("ROUGH_AMBER_GEM", 60), new("WORM_MEMBRANE", 9)];
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Water_Worm";
-    protected override List<TaskStep> Steps =>
-    [
-        new() { Number = 1, Text = "Equip a good fishing rod." },
-        new() { Number = 2, Text = "Type /warp crystals to get close.", OnClick = "/warp crystals" },
-        new() { Number = 3, Text = "Go into the Crystal Hollows and find the Goblin Holdout area.", OnClick = WhereWikiUrl },
-        new() { Number = 4, Text = "Fish in the water there - Water Worm sea creatures show up and drop gems.", OnClick = WikiUrl },
-        new() { Number = 5, Text = "You're doing it right when you collect: Amber Gemstones and Worm Membrane. That's what we track for your coins/hour." },
-        new() { Number = 6, Text = "Sell your gemstones and Worm Membrane on the Bazaar." },
-        new() { Number = 7, Text = "Check /cofl task again to see your real coins/hour." },
-    ];
+    protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("fishing", 15)];
+    protected override string HowTo =>
+        "Use /warp crystals and go to the pond in the Goblin Holdout (the Crystal Hollows need Mining 12 and Heart of the Mountain 4). "
+        + "Fish in that pond with a water rod, Water Worms need Fishing 15. Worm Bait (a Worm Membrane and a Clay Ball) makes you catch only worms there. "
+        + "Water Worms drop Rough Amber Gemstones and sometimes a Worm Membrane. Sell both on the Bazaar.";
 }
 public class QuarryFishingTask : BaseFishingTask
 {
@@ -203,20 +303,62 @@ public class CrimsonFishingTask : BaseFishingTask
     // Lava fishing evidence (2026-09 finding: 810 periods matched here, 445 of them with no fish at
     // all - spiders, Mage Outlaw, magma cubes from unrelated Crimson Isle activity).
     protected override string Where => "Stronghold";
-    protected override string HowTo => "Fish in the lava on the Crimson Isle, most often around the Stronghold. Blazing Volcano, Crimson Fields and Dragontail work too.";
+    protected override string HowTo =>
+        "Use /warp isle and fish in the lava, most often around the Stronghold. Blazing Volcano, Crimson Fields and Dragontail work too. "
+        + "You need a rod that can fish lava; Odger at the top of the Blazing Volcano gives a free Starter Lava Rod at Fishing 10. "
+        + "Kill the sea creatures you hook for their loot and sell the Magmafish and drops on the Bazaar.";
     protected override HashSet<string> DetectionItems => FishingEvidence.Lava;
+    protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items) => CrimsonHotspotFishingTask.HasHotspotCatch(items);
     protected override bool ExcludeShardItems => true;
     protected override List<MethodDrop> FormulaDrops => [new("MAGMA_FISH", 150)];
 }
 public class CrimsonHotspotFishingTask : BaseFishingTask
 {
+    private static readonly HashSet<string> HotspotDrops =
+        ["FRIED_FEATHER", "SEARED_ESCARGOT", "SINGED_POWDER", "SCORCHED_CRAB_STICK", "SCUTTLER_SHELL",
+        "SEVERED_PINCER", "CHAIN_END_TIMES", "BRIMSTONE_HANDLE", "BURNT_TEXTS"];
+    // A purchase beside a marketable hotspot drop needs other fishing evidence. The normal and hunting
+    // signatures yield to the same rule, even when prices are unavailable and for personal matching.
+    internal static bool HasHotspotCatch(IReadOnlyDictionary<string, int> items)
+        => HotspotDrops.Any(tag => items.GetValueOrDefault(tag) > 0)
+            && (!items.Any(i => i.Value > 0 && PseudoItems.IsPurchase(i.Key))
+                || items.GetValueOrDefault("RAW_CHICKEN") > 0 && items.GetValueOrDefault("FEATHER") > 0
+                || items.GetValueOrDefault("CHUM") > 0 && FishingEvidence.Lava.Any(tag => items.GetValueOrDefault(tag) > 0)
+                || FishingEvidence.Lava.Count(tag => items.GetValueOrDefault(tag) > 0) >= 3);
+
     protected override string MethodName => "Crimson Hotspot Fishing";
-    // See CrimsonFishingTask - the extra zones are data-derived, not wiki-documented.
-    protected override HashSet<string> Locations =>
-        ["Blazing Volcano", "Burning Desert", "Mystic Marsh", "Magma Chamber", "Stronghold", "Crimson Fields", "Dragontail", "Crimson Isle"];
-    protected override HashSet<string> DetectionItems => ["HOTSPOT_CATCH"];
-    protected override bool ExcludeShardItems => true;
-    protected override List<MethodDrop> FormulaDrops => [new("MAGMA_FISH", 200)];
+    protected override HashSet<string> Locations => ["Crimson Isle"];
+    protected override string Where => "Stronghold";
+    protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Fishing_Hotspots";
+    // Only hotspot creatures drop these. Shared lava loot strengthens a match but cannot prove one.
+    protected override HashSet<string> DetectionItems => HotspotDrops;
+    protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items) => !HasHotspotCatch(items);
+    protected override HashSet<string> EvidenceItems => FishingEvidence.Lava;
+    protected override HashSet<string> RareDrops => DeclaredLoot.LavaSeaCreatures;
+    protected override List<TaskRequirement> Requirements =>
+        [TaskRequirement.Skill("fishing", 14), TaskRequirement.Skill("fishing", 37, hard: false)];
+    protected override string HowTo =>
+        "Use /warp isle and go to the Stronghold. Four hotspots (rings of particles) are active in the Crimson Isle lava at a time and each lasts about 4 minutes; "
+        + "talk to Hattie in Backwater Bayou once, hotspots start appearing after that. "
+        + "Cast a lava rod into a ring (Odger at the top of the Blazing Volcano gives a free Starter Lava Rod at Fishing 10). "
+        + "Hotspot sea creatures replace 15% of your sea creature catches, a Hotspot Hook (+20%) and Hotspot Bait (+20%, buy it on the Bazaar) raise that. "
+        + "Kill them for Fried Feathers, Seared Escargot, Singed Powder and Scorched Crab Sticks; Fishing 37 adds the Fiery Scuttler. "
+        + "Move to another hotspot when the ring vanishes and sell the loot on the Bazaar. "
+        + "Any lava catch can also be Lord Jawbus, the source of Magma Lord Fragments, once you have Fishing 45 and Adept Trophy Fisher unlocked.";
+    protected override double ActionsPerHour => 200;
+    // 200 catches/h with 90% Sea Creature Chance and a 55% hotspot replacement chance (15% base + Hook + Bait).
+    // Round to 100 hotspot creatures and 80 from the regular pool. These are solo rates at base drop chances.
+    // https://wiki.hypixel.net/Lava_Fishing and https://hypixelskyblock.minecraft.wiki/w/Fishing_Hotspot#Sea_Creatures
+    // https://hypixelskyblock.minecraft.wiki/w/Fried_Chicken https://hypixelskyblock.minecraft.wiki/w/Volcanic_Snail
+    // https://hypixelskyblock.minecraft.wiki/w/Fireproof_Witch https://hypixelskyblock.minecraft.wiki/w/Fiery_Scuttler
+    // https://hypixelskyblock.minecraft.wiki/w/Lord_Jawbus
+    protected override List<MethodDrop> FormulaDrops =>
+    [
+        new("FRIED_FEATHER", 5), new("SEARED_ESCARGOT", 1.15), new("SINGED_POWDER", 0.375), new("SCORCHED_CRAB_STICK", 1),
+        new("SCUTTLER_SHELL", 0.003), new("SEVERED_PINCER", 0.005), new("MAGMA_LORD_FRAGMENT", 0.14)
+    ];
+    // https://hypixelskyblock.minecraft.wiki/w/Hotspot_Bait
+    protected override List<MethodDrop> FormulaCosts => [new("HOTSPOT_BAIT", ActionsPerHour)];
 }
 public class FestivalFishingTask : BaseFishingTask
 {
@@ -243,11 +385,60 @@ public class GalateaFishingMethodTask : BaseFishingTask
     protected override string Where => "Murkwater Loch";
     // Logs and Sea Lumies also come from foraging/gathering; require a fishing-specific item.
     protected override HashSet<string> DetectionItems =>
-        ["WET_WATER", "GILL_MEMBRANE", "DIVER_FRAGMENT", "FLEXBONE", "SWAMP_THE_FISH"];
+        ["WET_WATER", "GILL_MEMBRANE", "DIVER_FRAGMENT", "MOUND_OF_SEAGRASS", "FLEXBONE", "SWAMP_THE_FISH"];
+    protected override HashSet<string> RareDrops => [.. DeclaredLoot.SeaCreatures, "DIVER_FRAGMENT", "MOUND_OF_SEAGRASS"];
+    protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("fishing", 20, hard: false)];
+    // 180 water sea creatures/h, 1% Loch Emperor (20% skull drop), 0.25% Nessie, and the common drops from the pool:
+    // https://hypixelskyblock.minecraft.wiki/w/Moonglade_Marsh#Fishing_Mechanics
+    // https://hypixelskyblock.minecraft.wiki/w/The_Loch_Emperor
+    // https://hypixelskyblock.minecraft.wiki/w/Nessie
+    protected override List<MethodDrop> FormulaDrops =>
+        [new("DIVER_FRAGMENT", 0.36), new("ENCHANTED_MANGROVE_LOG", 66), new("MANGROVE_LOG", 2410),
+        new("SEA_LUMIES", 630), new("ENCHANTED_SEA_LUMIES", 4), new("WET_WATER", 1.3), new("MOUND_OF_SEAGRASS", 0.01125)];
+    // One optional Fish Bait per successful cast: https://hypixelskyblock.minecraft.wiki/w/Fish_Bait
+    protected override List<MethodDrop> FormulaCosts => [new("FISH_BAIT", 200)];
     protected override string HowTo => "Use a water Fishing Rod on Moonglade Marsh, for example at Murkwater Loch. Kill the sea creatures you hook; Wet Water, Gill Membranes, Emperor's Skulls and fishing treasures distinguish this from gathering Sea Lumies.";
     public override string Description =>
         "Fish with a rod in the water on Moonglade Marsh for its unique sea creatures and treasures. Sea creatures also drop Mangrove Logs and Sea Lumies, which can be gathered without fishing, so those shared items alone do not prove a fishing session.";
     protected override bool ExcludeShardItems => true;
+}
+
+public class TorrhusFishingTask : BaseFishingTask
+{
+    internal static readonly HashSet<string> CreatureLoot =
+        ["SEA_BRINE", "SUBLIME_SILK", "WATER_HYACINTH", "ISOPOD_HUSK", "REINFORCED_NETTING", "DISTANT_ECHO"];
+    internal static readonly string[] CatchByproducts = ["HELIX_LOG", "ENCHANTED_HELIX_LOG"];
+    internal static readonly string[] TreeGiftEvidence =
+        ["SHARD_GROUNDHOG", "SHARD_FIREFOX", "SHARD_PUCK", "SHARD_DRYBARK", "BOTTLED_MISCHIEF"];
+    protected override string MethodName => "Torrhus Fishing";
+    protected override HashSet<string> Locations => [.. TorrhusLandZones.WithoutSafari];
+    protected override string Where => "Spring Shallows";
+    protected override HashSet<string> DetectionItems => CreatureLoot;
+    protected override HashSet<string> EvidenceItems => [.. CatchByproducts];
+    protected override HashSet<string> RareDrops => ["ISOPOD_HUSK", "REINFORCED_NETTING", "DISTANT_ECHO", "WATER_HYACINTH", "VEILSHROOM_BUNCH"];
+    protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items)
+        => TreeGiftEvidence.Any(tag => items.GetValueOrDefault(tag) > 0)
+            || HelixHoneyLatheringTask.LatheringShards.Any(tag => items.GetValueOrDefault(tag) > 0)
+            || TorrhusSeaCreaturesHuntingTask.CreatureShards.Any(tag => items.GetValueOrDefault(tag) > 0);
+    protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("fishing", 15)];
+    protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Torrhus_Springs";
+    protected override string HowTo =>
+        "Torrhus needs Foraging 12 and Heart of the Forest 4. Use /warp torrhus, walk up the Spring Path to the Torrhus Springs and fish in the water from the Spring Shallows with a water rod. "
+        + "Sea creatures here need Fishing 15. Use Fish Bait from the Bazaar (about 200 an hour) and kill Haggards, Brinelings and the other sea creatures for Helix Logs and Ruby Veilshrooms. "
+        + "A Giant Isopod dives to the Desert Temple at half health, follow it down. Sell the loot, including any Sublime Silk or Water Hyacinths, on the Bazaar.";
+    protected override double ActionsPerHour => 200;
+    // 200 catches/h with 90% Sea Creature Chance and base weights: https://hypixelskyblock.minecraft.wiki/w/Torrhus_Canyon#Sea_Creatures
+    // Common item amounts: https://hypixelskyblock.minecraft.wiki/w/Haggard https://hypixelskyblock.minecraft.wiki/w/Brineling
+    // https://hypixelskyblock.minecraft.wiki/w/Sprawl https://hypixelskyblock.minecraft.wiki/w/Torrid
+    // https://hypixelskyblock.minecraft.wiki/w/Silkbreeze https://hypixelskyblock.minecraft.wiki/w/Giant_Isopod
+    protected override List<MethodDrop> FormulaDrops =>
+    [
+        new("HELIX_LOG", 3618), new("RUBY_VEILSHROOM", 902), new("ENCHANTED_HELIX_LOG", 47),
+        new("ENCHANTED_RUBY_VEILSHROOM", 8), new("SUBLIME_SILK", 0.36), new("SEA_BRINE", 0.26),
+        new("WATER_HYACINTH", 0.09), new("ISOPOD_HUSK", 0.009), new("DISTANT_ECHO", 0.018)
+    ];
+    // https://hypixelskyblock.minecraft.wiki/w/Fish_Bait
+    protected override List<MethodDrop> FormulaCosts => [new("FISH_BAIT", ActionsPerHour)];
 }
 public class LotusAtollTask : BaseFishingTask
 {
@@ -294,16 +485,13 @@ public class OasisFishingTask : BaseFishingTask
     // Oasis Sheep sea creature drops mutton; raw fish is negligible here.
     protected override List<MethodDrop> FormulaDrops => [new("ENCHANTED_MUTTON", 30), new("ENCHANTED_COOKED_MUTTON", 0.2)];
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Oasis";
-    protected override List<TaskStep> Steps =>
-    [
-        new() { Number = 1, Text = "Equip a good fishing rod." },
-        new() { Number = 2, Text = "Type /warp desert to get close.", OnClick = "/warp desert" },
-        new() { Number = 3, Text = "Go to the Oasis area in the Mushroom Desert (The Farming Islands) - it's the water pond in the middle of the desert.", OnClick = WikiUrl },
-        new() { Number = 4, Text = "Fish there. Oasis Sheep sea creatures show up and drop mutton." },
-        new() { Number = 5, Text = "You're doing it right when you collect: Enchanted Mutton. That's what we track for your coins/hour." },
-        new() { Number = 6, Text = "Sell your mutton on the Bazaar." },
-        new() { Number = 7, Text = "Check /cofl task again to see your real coins/hour." },
-    ];
+    protected override string Where => "Oasis";
+    protected override string WarpCommand => "/warp desert";
+    protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("fishing", 10, hard: false)];
+    protected override string HowTo =>
+        "Use /warp desert and go to the Oasis, the lake in the middle of the Mushroom Desert on The Farming Islands. "
+        + "Fish in the water with a water rod. Oasis Sheep need Fishing 10 and drop 8 Raw Mutton each. "
+        + "Compact the mutton into Enchanted Mutton and sell it on the Bazaar.";
 }
 public class WaterFishingTask : BaseFishingTask
 {
@@ -314,7 +502,9 @@ public class WaterFishingTask : BaseFishingTask
     // swallowing Hub Auction House/Bazaar Alley purchases, zombie slayer at Crypts/Graveyard, and
     // farming at Farm).
     protected override string Where => "Village";
-    protected override string HowTo => "Fish in the water of the Hub, most often at the Village, or in the Spider's Den.";
+    protected override string HowTo =>
+        "Use /warp hub and fish in any pond of the Hub, most often at the Village, or in the Spider's Den. "
+        + "Any water rod works; Fish Bait from the Bazaar speeds it up. Sell the Raw Fish and other catches on the Bazaar.";
     protected override HashSet<string> DetectionItems => FishingEvidence.Water;
     protected override bool ExcludeShardItems => true;
     protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200)];
@@ -341,26 +531,38 @@ public class MagmaCoreFishingTask : BaseFishingTask
     protected override List<MethodDrop> FormulaDrops =>
         [new("MAGMA_CORE", 8), new("BLAZE_ROD", 1800), new("NETHERRACK", 1000), new("COAL", 290), new("CHUM", 120), new("SULPHUR_ORE", 80)];
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Magma_Core";
-    protected override List<TaskStep> Steps =>
-    [
-        new() { Number = 1, Text = "Equip a good fishing rod." },
-        new() { Number = 2, Text = "Type /warp crystals to get close.", OnClick = "/warp crystals" },
-        new() { Number = 3, Text = "Go into the Crystal Hollows and find the lava in Magma Fields.", OnClick = WhereWikiUrl },
-        new() { Number = 4, Text = "Fish in the lava there with a Lava fishing rod to catch Magma Core.", OnClick = WikiUrl },
-        new() { Number = 5, Text = "You're doing it right when you collect: Magma Core. That's what we track for your coins/hour." },
-        new() { Number = 6, Text = "Sell Magma Core on the Bazaar." },
-        new() { Number = 7, Text = "Check /cofl task again to see your real coins/hour." },
-    ];
+    protected override string Where => "Magma Fields";
+    protected override string HowTo =>
+        "Use /warp crystals and go to the lava in the Magma Fields (the Crystal Hollows need Mining 12 and Heart of the Mountain 4). "
+        + "Fish in the lava with a rod that can fish lava, for example the free Starter Lava Rod from Odger on the Crimson Isle (Fishing 10). "
+        + "Most catches are junk like Blaze Rods and Netherrack, the Magma Core is rare and worth far more. Sell Magma Cores on the Bazaar.";
 }
 public class FlamingWormFishingTask : BaseFishingTask
 {
+    private const double WormsPerHour = 1000;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Flaming_Worm";
     protected override string MethodName => "Flaming Worm Fishing";
     // Membranes at the other Crystal Hollows zones come from worm/Scatha tunnel mining (Magma Fields: 232 periods
     // with hard stone, iron and mithril, no lava catches); only these two zones show lava-fished ones (with chum/sulphur).
     protected override HashSet<string> Locations => ["Precursor Remnants", "Khazad-dûm"];
     protected override HashSet<string> DetectionItems => ["WORM_MEMBRANE"];
-    protected override List<MethodDrop> FormulaDrops => [new("ROUGH_SAPPHIRE_GEM", 250), new("WORM_MEMBRANE", 2.5), new("ETERNAL_FLAME_RING", 0.05)];
+    protected override string Where => "Precursor Remnants";
+    protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("fishing", 19)];
+    protected override List<RequiredItem> RequiredItems => [new() { ItemTag = "STARTER_LAVA_ROD", Reason = "A rod that can fish in lava" }];
+    protected override string HowTo =>
+        "Use /warp crystals (Mining 12 and Heart of the Mountain 4 open the Crystal Hollows) and go to the Precursor Remnants. "
+        + "Fish with a lava rod (Fishing 19) in a lava pool above Y=64. Worm Bait (a Worm Membrane and a Clay Ball) makes you catch only worms in the Crystal Hollows. "
+        + "Kill Flaming Worms for Worm Membranes and Rough Sapphire Gemstones. Looting increases your membrane yield. Sell both on the Bazaar.";
+    protected override double ActionsPerHour => WormsPerHour;
+
+    // At high Fishing Speed a one-hour player test caught 1,188 worms. Use 1,000 as a geared baseline;
+    // the Nov 27–29 classified sessions had a median 222 membranes/h. The seed assumes no bait or Looting; measured
+    // rates still subtract the bait players really spent (kept like on every fishing task).
+    // https://hypixel.net/threads/skyblock-dyes-the-complete-walkthrough-wip.5682184/
+    // Current 8 rough gems, 25% membrane and 1% ring after the Nov 17 drop changes.
+    // https://hypixelskyblock.minecraft.wiki/w/Flaming_Worm#Drops
+    protected override List<MethodDrop> FormulaDrops =>
+        [new("WORM_MEMBRANE", WormsPerHour * 0.25), new("ROUGH_SAPPHIRE_GEM", WormsPerHour * 8), new("ETERNAL_FLAME_RING", WormsPerHour * 0.01)];
 }
 
 // ── Fishing with Sea Creature Hunting ──
@@ -376,10 +578,12 @@ public class BayouFishingHuntingTask : BaseFishingTask
 {
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Backwater_Bayou";
     internal const string BayouShardHowTo =
-        "Fish in Backwater Bayou and kill the sea creatures with a Salt active. Their shards are charmed: Bayou Sludge, Titanoboa, Dumpster Diver and Alligator all drop here.";
+        "Use /warp bayou (Fishing 5) and fish in the swamp water with a water rod. Use a Salt from the Bazaar before you kill a sea creature: your Charm Chance decides whether you get its shard. "
+        + "Bayou Sludge, Titanoboa, Dumpster Diver and Alligator all drop shards here. Sell the shards on the Bazaar.";
     protected override string MethodName => "Bayou Fishing (Hunting)";
     protected override HashSet<string> RareDrops => DeclaredLoot.BayouSeaCreatures;
     protected override HashSet<string> Locations => ["Backwater Bayou"];
+    protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items) => BayouHotspotFishingTask.HasHotspotCatch(items);
     protected override bool RequireShardItems => true;
     // Alligator/Titanoboa sea creatures drop attribute shards; that is the value, not raw fish.
     protected override List<MethodDrop> FormulaDrops => [new("WATER_LILY", 80), new("SHARD_ALLIGATOR", 6), new("SHARD_TITANOBOA", 0.5)];
@@ -444,6 +648,9 @@ public class QuarryFishingHuntingTask : BaseFishingTask
     protected override HashSet<string> Locations => ["The Quarry", "Quarry"];
     protected override HashSet<string> DetectionItems => FishingEvidence.Water;
     protected override bool RequireShardItems => true;
+    protected override string HowTo =>
+        "Use /warp hub and fish in any pond of the Hub, most often at the Village, or in the Spider's Den. "
+        + "Use a Salt from the Bazaar before you kill a sea creature: your Charm Chance decides whether you get its shard. Sell the shards on the Bazaar.";
     protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200)];
 }
 public class CrimsonFishingHuntingTask : BaseFishingTask
@@ -456,9 +663,11 @@ public class CrimsonFishingHuntingTask : BaseFishingTask
         ["Blazing Volcano", "Burning Desert", "Mystic Marsh", "Magma Chamber", "Stronghold", "Crimson Fields", "Dragontail", "Crimson Isle"];
     protected override string Where => "Stronghold";
     protected override string HowTo =>
-        "Fish in the lava on the Crimson Isle, most often around the Stronghold. Blazing Volcano, Crimson Fields and Dragontail work too. "
+        "Use /warp isle and fish in the lava, most often around the Stronghold. Blazing Volcano, Crimson Fields and Dragontail work too. "
+        + "You need a rod that can fish lava; Odger at the top of the Blazing Volcano gives a free Starter Lava Rod at Fishing 10. "
         + "Kill the sea creatures with a Salt active to charm their shards, for example Lava Leech and Thunder.";
     protected override HashSet<string> DetectionItems => FishingEvidence.Lava;
+    protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items) => CrimsonHotspotFishingTask.HasHotspotCatch(items);
     protected override bool RequireShardItems => true;
     protected override List<MethodDrop> FormulaDrops => [new("MAGMA_FISH", 150)];
 }
@@ -469,6 +678,9 @@ public class FestivalFishingHuntingTask : BaseFishingTask
     protected override HashSet<string> Locations => ["Festival Plaza", "Jerry's Workshop"];
     protected override HashSet<string> DetectionItems => FishingEvidence.Water;
     protected override bool RequireShardItems => true;
+    protected override string HowTo =>
+        "Use /warp hub and fish in any pond of the Hub, most often at the Village, or in the Spider's Den. "
+        + "Use a Salt from the Bazaar before you kill a sea creature: your Charm Chance decides whether you get its shard. Sell the shards on the Bazaar.";
     protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200)];
 }
 public class SquidFishingHuntingTask : BaseFishingTask
@@ -491,6 +703,11 @@ public class GalateaFishingHuntingTask : CritterHuntingTask
         ["SHARD_COD", "SHARD_VERDANT", "SHARD_AZURE", "SHARD_SALMON"];
     protected override List<RequiredItem> RequiredItems =>
         [new() { ItemTag = "BASIC_FISHING_NET", Reason = "Catch the swimming critters" }];
+    // Rounded down from 25 replay sessions / 2.14h. Netting these four fish requires no bait:
+    // https://hypixelskyblock.minecraft.wiki/w/Fishing_Nets
+    // https://hypixelskyblock.minecraft.wiki/w/Moonglade_Marsh#Critters
+    protected override List<MethodDrop> FormulaDrops =>
+        [new("SHARD_COD", 90), new("SHARD_VERDANT", 220), new("SHARD_AZURE", 100), new("SHARD_SALMON", 190)];
     protected override string HowTo => HuntingText.Steps(
         "Go to the water around Moonglade Marsh, for example Murkwater Loch.",
         "Find Cod, Verdants, Azures or Salmon swimming in the water.",
@@ -501,14 +718,42 @@ public class GalateaFishingHuntingTask : CritterHuntingTask
 
 public class MoongladeSeaCreaturesHuntingTask : BaseFishingTask
 {
+    private static readonly HashSet<string> CreatureShards =
+        ["SHARD_SEA_ARCHER", "SHARD_WETWING", "SHARD_TADGANG", "SHARD_ENT", "SHARD_SEA_EMPEROR", "SHARD_NESSIE"];
+    private static readonly string[] RodLoot = ["WET_WATER", "GILL_MEMBRANE", "DIVER_FRAGMENT", "MOUND_OF_SEAGRASS"];
+    private static readonly HashSet<string> OtherActivityDrops =
+        [.. MangroveHoneyLatheringTask.LatheringShards, "SHARD_MOCHIBEAR", "TENDER_WOOD", "VINESAP", "DEEP_ROOT"];
     protected override string MethodName => "Moonglade Sea Creatures (Hunting)";
     // Diver Fragments and Nessie's seagrass come from the Moonglade sea creatures (audit 2026-11-27: 15 players)
     protected override HashSet<string> RareDrops => [.. DeclaredLoot.SeaCreatures, "DIVER_FRAGMENT", "MOUND_OF_SEAGRASS"];
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Moonglade_Marsh#Fishing_Mechanics";
     protected override HashSet<string> Locations => ["Moonglade"];
     protected override string Where => "Murkwater Loch";
-    protected override HashSet<string> DetectionItems =>
-        ["SHARD_SEA_ARCHER", "SHARD_WETWING", "SHARD_TADGANG", "SHARD_ENT", "SHARD_SEA_EMPEROR", "SHARD_NESSIE"];
+    protected override HashSet<string> DetectionItems => CreatureShards;
+    // These logs often outvalue the shards. Weight them after a sea-creature shard qualifies the period.
+    protected override HashSet<string> EvidenceItems => ["MANGROVE_LOG", "ENCHANTED_MANGROVE_LOG", .. RodLoot];
+    // Preserve sessions with direct evidence of bear feeding, tree gifts, and Mangrove honey lathering.
+    protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items)
+        => OtherActivityDrops.Any(tag => items.GetValueOrDefault(tag) > 0)
+            || (FishingEvidence.BulkLogsWithOneShard(items, "MANGROVE_LOG", "ENCHANTED_MANGROVE_LOG", CreatureShards)
+                && !RodLoot.Any(tag => items.GetValueOrDefault(tag) > 0));
+    protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("fishing", 20, hard: false)];
+    // Conservative party-fishing seed rounded down from 38 replay sessions / 4.2h. The Emperor and Nessie
+    // are guaranteed to charm with any Charm Chance, and party loot sharing contributes to the skull rate.
+    // https://hypixelskyblock.minecraft.wiki/w/Moonglade_Marsh#Fishing_Mechanics
+    // https://hypixelskyblock.minecraft.wiki/w/Charm_Chance
+    // https://hypixelskyblock.minecraft.wiki/w/The_Loch_Emperor
+    // https://hypixelskyblock.minecraft.wiki/w/Nessie#Loot_Sharing
+    // Diver Fragments: production pooled 1.06/h with a median of 0; 2/h would mean about 10 Loch Emperors an hour.
+    protected override List<MethodDrop> FormulaDrops =>
+    [
+        new("DIVER_FRAGMENT", 1), new("ENCHANTED_MANGROVE_LOG", 250), new("ENCHANTED_SEA_LUMIES", 35), new("SEA_LUMIES", 3500),
+        new("SHARD_NESSIE", 20), new("SHARD_SEA_EMPEROR", 35), new("SHARD_TADGANG", 18), new("SHARD_ENT", 14),
+        new("SHARD_WETWING", 25), new("SHARD_SEA_ARCHER", 30), new("WET_WATER", 10), new("MANGCORE", 0.6)
+    ];
+    // https://hypixelskyblock.minecraft.wiki/w/Whale_Bait and https://hypixelskyblock.minecraft.wiki/w/Exalted_Lushlilac_Bonbon
+    protected override List<MethodDrop> FormulaCosts => [new("WHALE_BAIT", 200), new("EXALTED_LUSHLILAC_BONBON", 1d / 24)];
+    protected override HashSet<string> ObservedCostItems => [.. FishingEvidence.Baits, .. FishingEvidence.Salts];
     protected override string HowTo => HuntingText.Steps(
         "Fish with a water Fishing Rod on Moonglade Marsh.",
         "Use a Salt or another Charm Chance source, then kill the sea creatures you hook.",
@@ -522,6 +767,9 @@ public class OasisFishingHuntingTask : BaseFishingTask
     protected override HashSet<string> Locations => ["Oasis", "Mushroom Desert"];
     protected override HashSet<string> DetectionItems => FishingEvidence.Water;
     protected override bool RequireShardItems => true;
+    protected override string HowTo =>
+        "Use /warp hub and fish in any pond of the Hub, most often at the Village, or in the Spider's Den. "
+        + "Use a Salt from the Bazaar before you kill a sea creature: your Charm Chance decides whether you get its shard. Sell the shards on the Bazaar.";
     protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200)];
 }
 public class WaterFishingHuntingTask : BaseFishingTask
@@ -535,5 +783,8 @@ public class WaterFishingHuntingTask : BaseFishingTask
     protected override Dictionary<string, HashSet<string>> ZoneExcludedItems =>
         Locations.ToDictionary(zone => zone, _ => SpookyFishingEvidence.HuntingVeto);
     protected override bool RequireShardItems => true;
+    protected override string HowTo =>
+        "Use /warp hub and fish in any pond of the Hub, most often at the Village, or in the Spider's Den. "
+        + "Use a Salt from the Bazaar before you kill a sea creature: your Charm Chance decides whether you get its shard. Sell the shards on the Bazaar.";
     protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200)];
 }

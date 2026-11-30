@@ -360,9 +360,22 @@
       }
     },
     {
+      "task": "Torrhus Fishing",
+      "modelOverrides": {
+        "bulkFrom": "creatures"
+      }
+    },
+    {
       "task": "Bayou Fishing",
       "modelOverrides": {
         "bulkFrom": "catches",
+        "fishingSpeedCap": 200
+      }
+    },
+    {
+      "task": "Bayou Hotspot Fishing",
+      "modelOverrides": {
+        "bulkFrom": "creatures",
         "fishingSpeedCap": 200
       }
     },

@@ -40,6 +40,8 @@ public class DwarvenMinesTask : IslandTask
 public class DwarvenMinesMiningTask : IslandTask
 {
     protected override string RegionName => "dwarven mines mining";
+    protected override string Guide =>
+        "Catch-all for mining in the Dwarven Mines (Cliffside Veins, Royal Mines, Rampart's Quarry, Upper Mines and The Mist). Use /warp mines (needs Mining 12), mine Mithril and Titanium with a drill or pickaxe and sell them on the Bazaar. Mithril Mining and the other specific methods track the same time more precisely.";
     protected override HashSet<string> locationNames =>
     [
         "Cliffside Veins",

@@ -101,13 +101,31 @@ public class EconomicTaskAuditTests
 
         unseeded.Should().BeEquivalentTo(
         [
-            "Galatea Fishing", "Galatea Fishing (Hunting)", "Moonglade Sea Creatures (Hunting)", "Glacite Walker", "Chill (Hunting)",
+            "Glacite Walker", "Chill (Hunting)",
             "Honeybuzz (Hunting)", "Spring Critters (Hunting)", "Howling Spirit (Hunting)", "Lapis Zombie (Hunting)", "Yog and Bal",
-            "Barn Animals", "Farm and Barn Crops", "Pest (Hunting)", "Critter Safari Party (Loot Share)", "Critter Safari: Haunted",
-            "Critter Safari: Forest", "Critter Safari: Cavern", "Critter Safari: Icy", "Mangrove Honey Lathering", "Fig Honey Lathering",
-            "Tewtil (Hunting)", "Torrhus Sea Creatures (Hunting)", "Sepialot and Goldolot (Hunting)", "Ant (Hunting)",
-            "Dive Ghast (Hunting)", "Pest", "Arachne", "Kada Knight", "Red Sand Mining", "Quartz Mining", "Sand Mining", "Glacial Cave"
+            "Barn Animals", "Farm and Barn Crops", "Critter Safari Party (Loot Share)", "Critter Safari: Haunted",
+            "Critter Safari: Forest", "Critter Safari: Cavern", "Critter Safari: Icy",
+            "Tewtil (Hunting)", "Sepialot and Goldolot (Hunting)", "Ant (Hunting)",
+            "Dive Ghast (Hunting)", "Pest", "Red Sand Mining", "Sand Mining"
         ]);
+    }
+
+    [Test]
+    public void GlaciteMiningFormula_UsesMinedGlacite()
+    {
+        var task = new GlaciteMiningTask();
+        var prices = new Dictionary<string, double> { ["ENCHANTED_GLACITE"] = 1870, ["GOLD_INGOT"] = 2 };
+
+        task.FormulaDropsForTest.Select(drop => drop.ItemTag).Should().Equal("ENCHANTED_GLACITE");
+        TaskEstimator.FormulaRate(task, prices).Should().BeInRange(600_000, 700_000);
+    }
+
+    [Test]
+    public void QuartzMiningFormula_PricesCompactedQuarryOutput()
+    {
+        var prices = new Dictionary<string, double> { ["ENCHANTED_QUARTZ"] = 732 };
+
+        TaskEstimator.FormulaRate(new QuartzMiningTask(), prices).Should().BeInRange(2_000_000, 3_000_000);
     }
 
     /// <summary>A high price for every tag, so a price dependent formula (Hunting Trap, a profitable Viper flip) has drops.</summary>
@@ -143,6 +161,20 @@ public class EconomicTaskAuditTests
         classifier.Classify("Village", new() { ["GRAND_EXP_BOTTLE"] = 3 }, 60)?.TaskName
             .Should().NotBe("Experimentation Table");
         new ExperimentationTableTask().EffectiveWarpCommandForTest.Should().Be("/is");
+    }
+
+    [TestCase(9, false)]
+    [TestCase(10, true)]
+    public async Task Experimentation_RequiresEnchantingTen(int level, bool accessible)
+    {
+        var parameters = Parameters();
+        parameters.ProfileSnapshot = new();
+        parameters.ProfileSnapshot.SkillLevels["enchanting"] = level;
+        parameters.CleanPrices["TITANIC_EXP_BOTTLE"] = 580_000;
+
+        var result = await new ExperimentationTableTask().ExecuteWithRequirements(parameters);
+
+        result.IsAccessible.Should().Be(accessible);
     }
 
     [Test]

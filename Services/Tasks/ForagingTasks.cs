@@ -63,7 +63,7 @@ public class HelixForagingTask : BaseForagingTask
         new() { Number = 2, Text = "Type /warp torrhus to get close.", OnClick = "/warp torrhus" },
         new() { Number = 3, Text = "Go to Torrhus Canyon (or Torrhus Heights) and look for Helix Trees.", OnClick = WhereWikiUrl },
         new() { Number = 4, Text = "Cut the beige logs first, then the red logs, to fell the whole tree.", OnClick = WikiUrl },
-        new() { Number = 5, Text = "You're doing it right when you start collecting: HELIX_LOG, ENCHANTED_HELIX_LOG. That's what we track for your coins/hour." },
+        new() { Number = 5, Text = $"You're doing it right when you start collecting: {TaskItemNames.ReadableList(["HELIX_LOG", "ENCHANTED_HELIX_LOG"])}. That's what we track for your coins/hour." },
         new() { Number = 6, Text = "Sell your Helix Logs on the Bazaar." },
         new() { Number = 7, Text = "Check /cofl task again to see your real coins/hour." },
     ];
@@ -93,7 +93,7 @@ public class FigForagingTask : BaseForagingTask
         new() { Number = 1, Text = "Type /warp galatea to get close.", OnClick = "/warp galatea" },
         new() { Number = 2, Text = "Look for Fig Trees on the Evergreen Plateau, the Reaches or Moonglade Marsh.", OnClick = WhereWikiUrl },
         new() { Number = 3, Text = "Cut the trunk first, then the branches, to fell the whole tree.", OnClick = WikiUrl },
-        new() { Number = 4, Text = "You're doing it right when you start collecting: FIG_LOG, ENCHANTED_FIG_LOG. That's what we track for your coins/hour." },
+        new() { Number = 4, Text = $"You're doing it right when you start collecting: {TaskItemNames.ReadableList(["FIG_LOG", "ENCHANTED_FIG_LOG"])}. That's what we track for your coins/hour." },
         new() { Number = 5, Text = "Sell your Fig Logs on the Bazaar." },
         new() { Number = 6, Text = "Check /cofl task again to see your real coins/hour." },
     ];
@@ -125,7 +125,7 @@ public class MangroveForagingTask : BaseForagingTask
         new() { Number = 2, Text = "Type /warp galatea to get close.", OnClick = "/warp galatea" },
         new() { Number = 3, Text = "Look for Mangrove trees standing in the wetlands - South Wetlands, North Wetlands, Murkwater Loch, or Moonglade Marsh.", OnClick = WhereWikiUrl },
         new() { Number = 4, Text = "Cut the branches first, then the trunk, then the roots, to fell the whole tree. A Fig Hew (Foraging XII) or Figstone Splitter (XV) axe makes this much faster.", OnClick = WikiUrl },
-        new() { Number = 5, Text = "You're doing it right when you start collecting: MANGROVE_LOG, ENCHANTED_MANGROVE_LOG. That's what we track for your coins/hour." },
+        new() { Number = 5, Text = $"You're doing it right when you start collecting: {TaskItemNames.ReadableList(["MANGROVE_LOG", "ENCHANTED_MANGROVE_LOG"])}. That's what we track for your coins/hour." },
         new() { Number = 6, Text = "Sell your Mangrove Logs on the Bazaar." },
         new() { Number = 7, Text = "Check /cofl task again to see your real coins/hour." },
     ];

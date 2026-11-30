@@ -107,6 +107,52 @@ public class CrystalNucleusSessionTests
             + string.Join(",", p.ItemsCollected.OrderBy(i => i.Key).Select(i => $"{i.Key}={i.Value}"))).ToList();
 
     [Test]
+    public void NucleusFormula_PricesWholeBundlesAndTheThreeConsumables()
+    {
+        var task = new NucleusMiningTask();
+        var rates = task.FormulaDropsForTest.ToDictionary(drop => drop.ItemTag, drop => drop.RatePerHour);
+        var prices = new Dictionary<string, double>
+        {
+            ["DIVAN_ALLOY"] = 1_456_280_000, ["PET_ITEM_QUICK_CLAW"] = 65_660_000,
+            ["JUNGLE_KEY"] = 225_000, ["GOBLIN_EGG"] = 1_180, ["PRECURSOR_APPARATUS"] = 274_000
+        };
+        rates["DIVAN_FRAGMENT"].Should().BeApproximately(1.992, 0.001);
+        rates["FINE_JASPER_GEM"].Should().BeApproximately(6.066, 0.001);
+        rates["FINE_TOPAZ_GEM"].Should().BeApproximately(6.299, 0.001);
+        TaskEstimator.FormulaRate(task, prices).Should().BeInRange(6_250_000, 6_350_000);
+    }
+
+    [Test]
+    public void RunCosts_TopUpOnlyMissingInputs_AndRecognizeAlternateEggsAndParts()
+    {
+        var task = new NucleusMiningTask();
+        var counts = TaskPeriodFolder.FilterOwnedItems(new()
+        {
+            [PseudoItems.NUCLEUS_RUN] = 2, ["DIVAN_FRAGMENT"] = 5,
+            ["JUNGLE_KEY"] = -1, ["GOBLIN_EGG_GREEN"] = -2, ["PRECURSOR_APPARATUS"] = -1,
+            ["CONTROL_SWITCH"] = -1, ["ELECTRON_TRANSMITTER"] = -1, ["FTX_3070"] = -1,
+            ["ROBOTRON_REFLECTOR"] = -1, ["SUPERLITE_MOTOR"] = -1, ["SYNTHETIC_HEART"] = -1
+        }, task).ToDictionary(i => i.Key, i => (double)i.Value);
+        var prices = new Dictionary<string, double>
+        {
+            ["JUNGLE_KEY"] = 225_000, ["GOBLIN_EGG"] = 1_180, ["PRECURSOR_APPARATUS"] = 274_000
+        };
+
+        // observed inputs are topped up only from the scheduled start, like every other formula cost
+        ScheduledChanges.SetNowForTest(ScheduledChanges.FormulaCostTopUpFrom);
+        try
+        {
+            task.ScaledFormulaCost(counts, 0.5, prices.GetValueOrDefault).Should().Be(225_000);
+            counts.Remove(PseudoItems.NUCLEUS_RUN);
+            task.ScaledFormulaCost(counts, 0.5, prices.GetValueOrDefault).Should().Be(0);
+        }
+        finally
+        {
+            ScheduledChanges.SetNowForTest(null);
+        }
+    }
+
+    [Test]
     public void FullRunAcrossZones_IsOneNucleusPeriodSpanningTheHunt_WithTheBundleLoot()
     {
         var player = new PlayerFeed();

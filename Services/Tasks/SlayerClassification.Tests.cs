@@ -26,13 +26,6 @@ public class SlayerClassificationTests
     };
 
     [Test]
-    public void AshfangTask_IsNotRegistered_SinceItOverlapsBlazeSlayer()
-    {
-        new TaskRegistry().Tasks.Select(t => t.GetType()).Should().NotContain(typeof(AshfangTask));
-        TaskCatalog.IntentionallyUnregistered.Should().Contain(typeof(AshfangTask));
-    }
-
-    [Test]
     public void BarbarianDukeX_IsCombat_NotSlayer()
     {
         new BarbarianDukeXTask().GetDetectionSignature().Category.Should().Be("Combat");
@@ -41,7 +34,9 @@ public class SlayerClassificationTests
     [Test]
     public async Task Ashfang_BreakdownIsCombat_NotSlayer()
     {
-        var result = await new AshfangTask().Execute(EmptyParams());
+        var parameters = EmptyParams();
+        parameters.CleanPrices["LUMINO_FIBER"] = 507_297;
+        var result = await new AshfangTask().Execute(parameters);
 
         result.Breakdown.Category.Should().Be("Combat");
     }

@@ -625,7 +625,7 @@ public class TaskPeriodFolder
             return task?.IsConsumedCost(tag, count, costTags) ?? false;
         if (task == null)
             return true;
-        return !task.IsSupplyTag(tag, costTags) && !IsForeignForgeOutput(tag, task) && !IsForeignNucleusLoot(tag, task)
+        return task.OwnsGain(tag) && !task.IsSupplyTag(tag, costTags) && !IsForeignForgeOutput(tag, task) && !IsForeignNucleusLoot(tag, task)
             && !IsBoughtInput(tag, task, costTags, boughtSomething);
     }
 

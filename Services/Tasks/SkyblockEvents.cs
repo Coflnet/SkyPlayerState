@@ -88,11 +88,23 @@ public static class SkyblockEvents
         "the Spooky Festival, while the Fear Mongerer is in the Hub (Autumn 26 to Late Autumn 3)",
         extraEventKeyword: "Spooky");
 
+    // Land mobs drop festival candy only on Autumn 29–31. Spooky fishing has a longer window.
+    public static readonly CalendarEvent SpookyCandy = new("Spooky Festival",
+        SkyblockCalendar.Day(SkyblockCalendar.Autumn, 29), SkyblockCalendar.Day(SkyblockCalendar.Autumn, 31),
+        "the Spooky Festival (Autumn 29–31)", extraEventKeyword: "Spooky");
+
     /// <summary>Jerry's Workshop opens for all of Late Winter and throughout real-world December.</summary>
     public static readonly CalendarEvent JerrysWorkshop = new("Jerry's Workshop",
         SkyblockCalendar.Day(SkyblockCalendar.LateWinter, 1), SkyblockCalendar.Day(SkyblockCalendar.LateWinter, 31),
         "the Season of Jerry, while Jerry's Workshop is open (all of Late Winter and real-world December)",
         realMonthOpen: 12);
+
+    // https://hypixelskyblock.minecraft.wiki/w/Season_of_Jerry
+    // No extra event keyword: Foxy's Extra Event perk schedules a Mining Fiesta, Fishing Festival or Spooky Festival, never
+    // this battle, so a Foxy term must not list it outside the calendar days.
+    public static readonly CalendarEvent SeasonOfJerry = new("Season of Jerry",
+        SkyblockCalendar.Day(SkyblockCalendar.LateWinter, 24), SkyblockCalendar.Day(SkyblockCalendar.LateWinter, 26),
+        "the Season of Jerry battle (Late Winter 24 to 26)");
 
     /// <summary>
     /// Marina's Fishing Festival perk (sharks), the first 3 days of each SkyBlock month, granted by the mayor or the minister.

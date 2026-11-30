@@ -32,6 +32,15 @@ public class TaskClassifierTests
             var items = new Dictionary<string, int>();
             foreach (var tag in sig.DetectionItems.Take(2))
                 items[tag] = 10;
+            // These methods require corroborating positive loot. A single detection tag can be a purchase or another activity.
+            switch (task)
+            {
+                case SpookyCandyTask: items["GREEN_CANDY"] = 20; break;
+                case DefendJerrysWorkshopTask: items["WHITE_GIFT"] = 20; break;
+                case KeyGuardianTask: items["FLAWED_AMETHYST_GEM"] = 32 * items["JUNGLE_KEY"]; break;
+                case AshfangTask: items["BLAZE_ROD"] = 200; break;
+                case NetherrackMiningTask: items["ENCHANTED_NETHERRACK"] = 500; break;
+            }
             if (sig.RequireShardItems && !items.Keys.Any(k => k.StartsWith("SHARD_")))
                 items["SHARD_TESTFIXTURE"] = 10;
             if (items.Count == 0)
@@ -1825,10 +1834,51 @@ public class TaskClassifierTests
         => NameAtPriced("Glacite Tunnels", new() { { "MITHRIL_ORE", 2000 }, { "TITANIUM_ORE", 60 }, { "HARD_STONE", 900 } },
             TunnelPrices).Should().Be("Glacite Mineshafts");
 
-    /// <summary>Known gap: mithril and titanium alone in the tunnels (no hard stone, no tunnel ore) match no task.</summary>
+    [TestCase("Glacite Tunnels")]
+    [TestCase("Great Glacite Lake")]
+    public void MithrilOnlyInTheTunnels_IsTheMineshaftHunt(string zone)
+        => NameAtPriced(zone, new() { { "MITHRIL_ORE", 3000 }, { "TITANIUM_ORE", 100 } }, TunnelPrices).Should().Be("Glacite Mineshafts");
+
+    [TestCase("FINE_JASPER_GEM")]
+    [TestCase("FLAWED_JADE_GEM")]
+    [TestCase("ROUGH_OPAL_GEM")]
+    [TestCase("SHARD_LITTLEFOOT")]
+    [TestCase("LITTLEFOOT_FLUFF")]
+    [TestCase("GLACITE_SHARD")]
+    [TestCase("DYE_FROSTBITTEN")]
+    public void LootSpecificToMineshafts_IsDetectedWithoutOtherShaftLoot(string tag)
+    {
+        var items = new Dictionary<string, int> { [tag] = 1 };
+
+        NameAt("Glacite Mineshafts", items).Should().Be("Glacite Mineshafts");
+        NameAt("Dwarven Base Camp", items).Should().NotBe("Glacite Mineshafts");
+    }
+
+    [TestCase("REFINED_UMBER", "Forge Claims")]
+    [TestCase(PseudoItems.AUCTION_PURCHASE, "Auction Purchases")]
+    public void TunnelMiningEvidence_TakesPrecedenceOverAnAccountingRecord(string tag, string accountingTask)
+    {
+        var items = new Dictionary<string, int> { [tag] = 1 };
+        var prices = new Dictionary<string, double> { [tag] = 3_000_000, ["ENCHANTED_MITHRIL"] = 500 };
+
+        NameAtPriced("Glacite Tunnels", items, prices).Should().Be(accountingTask);
+        items["ENCHANTED_MITHRIL"] = 67;
+        NameAtPriced("Glacite Tunnels", items, prices).Should().Be("Glacite Mineshafts");
+    }
+
     [Test]
-    public void MithrilOnlyInTheTunnels_IsUnclassified()
-        => NameAtPriced("Glacite Tunnels", new() { { "MITHRIL_ORE", 3000 }, { "TITANIUM_ORE", 100 } }, TunnelPrices).Should().BeNull();
+    public void TopazInAMineshaft_TakesPrecedenceOverIncidentalRedstone()
+        => NameAtPriced("Glacite Mineshafts", new() { ["FLAWED_TOPAZ_GEM"] = 2751, ["REDSTONE"] = 680 },
+            new() { ["FLAWED_TOPAZ_GEM"] = 200, ["REDSTONE"] = 5 }).Should().Be("Glacite Mineshafts");
+
+    [Test]
+    public void CompactedQuartz_IsMiningEvidenceOnlyInAbandonedQuarry()
+    {
+        var items = new Dictionary<string, int> { ["ENCHANTED_QUARTZ_BLOCK"] = 3 };
+
+        NameAt("Abandoned Quarry", items).Should().Be("Quartz Mining");
+        NameAt("Royal Mines", items).Should().NotBe("Quartz Mining");
+    }
 
     [Test]
     public void MithrilWithCorpseLootAtTheBaseCamp_IsTheMineshaftHunt()

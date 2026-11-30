@@ -29,7 +29,6 @@ internal static class TaskCatalog
         typeof(T4InfernoDemonlordTask), // superseded by BlazeSlayerTask
         typeof(T4TarantulaTask),        // superseded by TarantulaSlayerTask
         typeof(T5TarantulaTask),        // superseded by TarantulaSlayerTask
-        typeof(AshfangTask),            // location-only, its Smoldering Tomb zone overlaps BlazeSlayerTask (Crimson Isle); re-add as a MethodTask once a verified Ashfang-exclusive drop exists
 
         // ── Unregistered 2026-07 after per-task web research found the data fabricated. ──
         // Kept as classes (not deleted) so they can be re-added once corrected. See task-verdicts.json.
@@ -69,9 +68,7 @@ internal static class TaskCatalog
         typeof(RiftAccessTask),             // MOTES are non-transferable currency with no coin value
 
         // ── Unregistered 2026-11: no data could ever reach them (production week: 0 contributors, 0 hours). ──
-        typeof(BayouHotspotFishingTask),        // detects on HOTSPOT_CATCH, which no mod/chat/listener emits (only tests did)
-        typeof(CrimsonHotspotFishingTask),      // same HOTSPOT_CATCH detection
-        typeof(BayouHotspotFishingHuntingTask), // same location/shard rules as Bayou Fishing (Hunting), which wins every tie by name
+        typeof(BayouHotspotFishingHuntingTask), // the single Bayou Hotspot Fishing method covers catches with or without shards
         typeof(WaterWormFishingHuntingTask), // Water Worm has no hunting shard; ordinary membrane fishing remains registered
         typeof(SquidFishingTask),           // ordinary squid do not spawn on Galatea; Lumisquid has its own net-catching task
         typeof(SquidFishingHuntingTask),    // same unsupported Galatea squid-rod activity
@@ -107,13 +104,14 @@ internal static class TaskCatalog
         // Fishing tasks (regular)
         // tasks.Add<PiscaryFishingTask>();     // deactivated: "Piscary" is a rod enchantment, not a place
         tasks.Add<BayouFishingTask>();
-        // tasks.Add<BayouHotspotFishingTask>();   // unregistered: see IntentionallyUnregistered (HOTSPOT_CATCH is never emitted)
+        tasks.Add<BayouHotspotFishingTask>();
         tasks.Add<SpookyFishingTask>();
         tasks.Add<WinterFishingTask>();
+        tasks.Add<DefendJerrysWorkshopTask>();
         tasks.Add<WaterWormFishingTask>();
         // tasks.Add<QuarryFishingTask>();      // deactivated: bestiary grind, not an efficient money method
         tasks.Add<CrimsonFishingTask>();
-        // tasks.Add<CrimsonHotspotFishingTask>();  // unregistered: see IntentionallyUnregistered (HOTSPOT_CATCH is never emitted)
+        tasks.Add<CrimsonHotspotFishingTask>();
         // tasks.Add<FestivalFishingTask>();    // deactivated: fabricated location, seasonal, unconfirmed shark tags
         tasks.Add<GalateaFishingMethodTask>();
         tasks.Add<LotusAtollTask>();
@@ -133,6 +131,7 @@ internal static class TaskCatalog
         // tasks.Add<FestivalFishingHuntingTask>(); // deactivated: conflates Festival with Tomb Floodway shard fishing
         tasks.Add<GalateaFishingHuntingTask>();
         tasks.Add<MoongladeSeaCreaturesHuntingTask>();
+        tasks.Add<TorrhusFishingTask>();
         // tasks.Add<OasisFishingHuntingTask>();    // deactivated: real spot is Tomb Floodway, mislabeled as Oasis
         tasks.Add<WaterFishingHuntingTask>();
 
@@ -148,7 +147,6 @@ internal static class TaskCatalog
 
         // Slayer tasks
         // T3/T4 Inferno Demonlord and T4/T5 Tarantula were unregistered: see IntentionallyUnregistered
-        // AshfangTask unregistered: see IntentionallyUnregistered
         tasks.Add<BarbarianDukeXTask>();
         tasks.Add<T4VoidgloomsTask>();
         tasks.Add<T4VoidgloomsFdTask>();
@@ -186,6 +184,7 @@ internal static class TaskCatalog
         tasks.Add<GoldenGhoulTask>();
         tasks.Add<StarSentryTask>();
         tasks.Add<AutomatonTask>();
+        tasks.Add<KeyGuardianTask>();
         // tasks.Add<XyzMobTask>();         // deactivated: duplicate of XyzHuntingTask, wrong location
         // tasks.Add<GhostMobTask>();       // deactivated: duplicate of GhostHuntingTask; GHOST_COIN is not a real item
 
@@ -258,6 +257,7 @@ internal static class TaskCatalog
         tasks.Add<CinderbatHuntingTask>();
 
         // Diana / Mythological event tasks
+        tasks.Add<SpookyCandyTask>();
         tasks.Add<DianaTask>();
 
         // Mining tasks (gemstone)
@@ -390,9 +390,11 @@ internal static class TaskCatalog
         tasks.Add<CorleoneTask>();
         tasks.Add<ToxicRainSlimeTask>();
         tasks.Add<ArachneTask>();
+        tasks.Add<AshfangTask>();
         tasks.Add<MagmaBossTask>();
         tasks.Add<KadaKnightTask>();
         tasks.Add<RedSandMiningTask>();
+        tasks.Add<NetherrackMiningTask>();
         tasks.Add<QuartzMiningTask>();
         tasks.Add<SandMiningTask>();
         tasks.Add<GlacialCaveTask>();
@@ -405,6 +407,9 @@ internal static class TaskCatalog
         tasks.Add<ExperimentationTableTask>();
         // tasks.Add<RiftAccessTask>();     // deactivated: MOTES are non-transferable, no coin value
         tasks.Add<ViperShardNpcFlipTask>();
+
+        tasks.Add<RiftExportableCarrotsTask>();
+        tasks.Add<WiltedBerberisFarmingTask>();
 
         // ── Hidden accounting tasks ── (HiddenTasks.cs) - never shown to players (MethodTask.Hidden),
         // but fully classify/fold so purchase spending and minion collection stop swamping the

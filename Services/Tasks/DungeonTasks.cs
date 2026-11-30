@@ -133,7 +133,7 @@ public abstract class BaseCatacombsFloorTask : BaseDungeonTask
         new() { Number = 2, Text = $"Queue for {ModeLabel}Floor {FloorNumeral} (needs Catacombs level {RequiredCatacombsLevel}+), with a good party of 5.", OnClick = WhereWikiUrl },
         new() { Number = 3, Text = $"Clear the dungeon and fight the boss, {BossName}." },
         new() { Number = 4, Text = "Choose one reward chest per run (a Dungeon Chest Key allows a second), or claim it later at Croesus in the Dungeon Hub. Paid chests cost coins, which are subtracted from your profit.", OnClick = WikiUrl },
-        new() { Number = 5, Text = $"You're doing it right when you start collecting: {string.Join(", ", FormulaDrops.Select(d => d.ItemTag))}." },
+        new() { Number = 5, Text = $"You're doing it right when you start collecting: {TaskItemNames.ReadableList(FormulaDrops.Select(d => d.ItemTag))}." },
         new() { Number = 6, Text = "Sell the essence on the Bazaar/Auction House." },
         new() { Number = 7, Text = "Check /cofl task again to see your real coins/hour." },
     ];
@@ -264,7 +264,8 @@ public class M4Task : BaseDungeonTask
     // strings ("The Catacombs (M4)" etc.) this now matches instead.
     protected override HashSet<string> Locations => ["The Catacombs (M4)"];
     protected override List<MethodDrop> FormulaDrops => [new("ESSENCE_WITHER", 300)];
-    protected override string HowTo => "Queue for Master Mode Floor 4 in the Dungeon Hub. Requires Catacombs level 30+. Run with a party of 5 for efficient clears.";
+    protected override string HowTo => "Queue for Master Mode Floor 4 in the Dungeon Hub (Catacombs level 30+, Master Floor 3 cleared). Boss fight is Master Thorn. Run with a party of 5 for efficient clears."
+        + " Choose a reward chest after the boss, or claim it later at Croesus in the Dungeon Hub; opening costs coins, which are subtracted from your profit. Sell the Wither Essence on the Bazaar.";
     protected override List<RequiredItem> RequiredItems => [
         new() { ItemTag = "POWER_WITHER_CHESTPLATE", Reason = "Necron armor for archer/berserk damage; mages use Storm and tanks use Goldor" }
     ];
@@ -275,7 +276,8 @@ public class M5Task : BaseDungeonTask
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/The_Catacombs_-_Floor_V";
     protected override HashSet<string> Locations => ["The Catacombs (M5)"];
     protected override List<MethodDrop> FormulaDrops => [new("ESSENCE_WITHER", 400)];
-    protected override string HowTo => "Queue for Master Mode Floor 5. Requires Catacombs level 32+. Boss fight is Livid and his clones.";
+    protected override string HowTo => "Queue for Master Mode Floor 5 in the Dungeon Hub (Catacombs level 32+, Master Floor 4 cleared). Boss fight is Master Livid and his clones. Run with a party of 5."
+        + " Choose a reward chest after the boss, or claim it later at Croesus in the Dungeon Hub; opening costs coins, which are subtracted from your profit. Sell the Wither Essence on the Bazaar.";
     protected override List<RequiredItem> RequiredItems => [
         new() { ItemTag = "POWER_WITHER_CHESTPLATE", Reason = "Necron armor for archer/berserk damage; mages use Storm and tanks use Goldor" }
     ];
@@ -286,7 +288,8 @@ public class M6Task : BaseDungeonTask
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/The_Catacombs_-_Floor_VI";
     protected override HashSet<string> Locations => ["The Catacombs (M6)"];
     protected override List<MethodDrop> FormulaDrops => [new("ESSENCE_WITHER", 500)];
-    protected override string HowTo => "Queue for Master Mode Floor 6. Requires Catacombs level 34+. Boss is Sadan with terracotta phases.";
+    protected override string HowTo => "Queue for Master Mode Floor 6 in the Dungeon Hub (Catacombs level 34+, Master Floor 5 cleared). Boss fight is Master Sadan with terracotta phases. Run with a party of 5."
+        + " Choose a reward chest after the boss, or claim it later at Croesus in the Dungeon Hub; opening costs coins, which are subtracted from your profit. Sell the Wither Essence on the Bazaar.";
     protected override List<RequiredItem> RequiredItems => [
         new() { ItemTag = "POWER_WITHER_CHESTPLATE", Reason = "Necron armor for archer/berserk damage; mages use Storm and tanks use Goldor" },
         new() { ItemTag = "HYPERION", Reason = "Recommended mage weapon for efficient clears (standard from M4 up, not enforced by the game)" }
@@ -309,7 +312,7 @@ public class M7Task : BaseDungeonTask
     protected override HashSet<string> Locations => ["The Catacombs (M7)"];
     protected override double ActionsPerHour => RunsPerHour;
     protected override List<MethodDrop> FormulaDrops => [new("ESSENCE_WITHER", 600), new("NECRON_HANDLE", HandlePerHour)];
-    protected override string HowTo => "Queue for Master Mode Floor 7. Requires Catacombs level 36+. Bosses are Maxor, Storm, Goldor, Necron and the Wither King. The base Handle chance is about 1 in 772 Bedrock chests; bonuses, RNG meter progress and rerolls change your odds. Claiming a Handle costs 100 million coins. Kismet Feathers used to reroll the end chest count as a cost.";
+    protected override string HowTo => "Queue for Master Mode Floor 7 in the Dungeon Hub (Catacombs level 36+, Master Floor 6 cleared). Bosses are Maxor, Storm, Goldor, Necron and the Wither King. The base Handle chance is about 1 in 772 Bedrock chests; bonuses, RNG meter progress and rerolls change your odds. Claiming a Handle costs 100 million coins. Kismet Feathers used to reroll the end chest count as a cost.";
     protected override List<RequiredItem> RequiredItems => [
         new() { ItemTag = "HYPERION", Reason = "Recommended mage weapon for M7 (standard from M4 up, not enforced by the game)" },
         new() { ItemTag = "TERMINATOR", Reason = "Recommended archer/berserk/tank weapon for M7 (standard from M4 up, needs Enderman Slayer 7 to use)" }

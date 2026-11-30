@@ -109,14 +109,20 @@ public class ArachneTask : BaseKillTask
     protected override string Category => "Combat";
     protected override HashSet<string> Locations => ["Arachne's Sanctuary"];
     protected override HashSet<string> DetectionItems => ["SHARD_ARACHNE", "ARACHNE_FANG", "DARK_QUEENS_SOUL_DROP", "LUXURIOUS_SPOOL", "SOUL_STRING", "ARACHNE_FRAGMENT"];
+    // Top-five participant in 30 stronger fights/h (the host supplies the crystal). 30–32 Soul String per fight.
+    // https://hypixelskyblock.minecraft.wiki/w/Arachne#Drops
+    // https://hypixel.net/threads/one-of-the-best-money-making-methods-right-now-how-to-profit-off-of-arachne.5109347/
+    protected override double ActionsPerHour => 30;
+    protected override List<MethodDrop> FormulaDrops => [new("SOUL_STRING", 930)];
     public override string Description =>
-        "Summon and kill Arachne in Arachne's Sanctuary in the Spider's Den. "
+        "Kill Arachne in Arachne's Sanctuary in the Spider's Den. The estimate assumes you place in the top five in fights summoned by another player using Arachne Crystals. "
         + "Four Arachne's Callings summon the weak form, one Arachne Crystal the strong form, which can also drop a Dark Queen's Soul. "
         + "Drops include Soul String, Luxurious Spool, Arachne's Fang and the Arachne shard.";
     protected override string HowTo =>
-        "Go to Arachne's Sanctuary in the Spider's Den. Place four Arachne's Callings or one Arachne Crystal on the altar. "
+        "Go to Arachne's Sanctuary in the Spider's Den, or use /warp arachne if you have unlocked the scroll. "
+        + "Join a group fighting the stronger form to earn more Soul String. A host places one Arachne Crystal on the altar, or four Arachne's Callings for the weaker form. "
         + "Each hit on her deals at most 1000 damage, and she splits into Arachne's Broods at 50% and 20% health. "
-        + "Sell the drops, the Fang and the Dark Queen's Soul are the valuable ones.";
+        + "Sell Soul String to the Bazaar or an NPC and sell the other drops.";
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Arachne";
 }
 
@@ -151,9 +157,13 @@ public class KadaKnightTask : BaseKillTask
     protected override HashSet<string> Locations => ["Crimson Isle"];
     protected override string Where => "Magma Chamber";
     protected override HashSet<string> DetectionItems => ["KADA_LEAD"];
-    // The site default (226 kills per 5 minutes) looks too high to seed the estimate, the tracked data of players replaces it.
     // Kada Leads are also fished up in lava: that evidence keeps the period with Crimson Fishing.
     protected override Dictionary<string, HashSet<string>> ZoneExcludedItems => CrimsonLava.Veto(Locations);
+    // Nov 27–29 replay: 120 leads in 59 minutes across nine sessions with both raw chicken and feathers.
+    // Round down to 100 leads/h, equivalent to 500 kills/h at the wiki's base 20% lead chance.
+    // https://hypixelskyblock.minecraft.wiki/w/Kada_Knight#Drops
+    protected override double ActionsPerHour => 500;
+    protected override List<MethodDrop> FormulaDrops => [new("KADA_LEAD", 100)];
     public override string Description =>
         "Kill Kada Knights in the caves that lead to the Magma Chamber on the Crimson Isle for Kada Leads. "
         + "One in five kills drops a Kada Lead, and capturing them with a Pocket Black Hole adds the Kada Knight shard.";
@@ -187,11 +197,15 @@ public class QuartzMiningTask : BaseBlockMiningTask
 {
     protected override string MethodName => "Quartz Mining";
     protected override HashSet<string> Locations => ["Abandoned Quarry"];
-    protected override HashSet<string> DetectionItems => ["QUARTZ", "ENCHANTED_QUARTZ"];
+    protected override HashSet<string> DetectionItems => ["QUARTZ", "ENCHANTED_QUARTZ", "ENCHANTED_QUARTZ_BLOCK"];
+    // 3,526 Enchanted Quartz-equivalent/h (median, 3 quarry-only replay sessions, Nov 27–29).
+    // Pure Quartz has a higher yield than ordinary quartz ore: https://hypixelskyblock.minecraft.wiki/w/Nether_Quartz#Obtaining
+    protected override List<MethodDrop> FormulaDrops => [new("ENCHANTED_QUARTZ", 3500)];
     public override string Description =>
         "Mine Pure Quartz in the Abandoned Quarry of the Dwarven Mines, which gives much more Nether Quartz than the quartz ore on the Crimson Isle.";
     protected override string HowTo =>
-        "Go to the Abandoned Quarry in the Dwarven Mines. Mine the Pure Quartz. Compact it into Enchanted Quartz and sell it on the bazaar.";
+        "Take the rail from the Upper Mines and turn left toward the Abandoned Quarry in the Dwarven Mines. "
+        + "Mine the Pure Quartz, compact it into Enchanted Quartz and sell it on the Bazaar.";
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Nether_Quartz";
     protected override double ActionsPerHour => 4000;
 }
@@ -213,18 +227,35 @@ public class SandMiningTask : BaseBlockMiningTask
 /// <summary>Frozen Treasures in the ice of the Glacial Cave, only reachable in the Season of Jerry.</summary>
 public class GlacialCaveTask : BaseBlockMiningTask
 {
+    internal static readonly HashSet<string> TreasureLoot =
+        ["GLACIAL_FRAGMENT", "FROZEN_BAIT", "GLOWY_CHUM_BAIT", "ICE_BAIT"];
+
     public override SkyblockEvent RequiredEvent => SkyblockEvents.JerrysWorkshop;
     protected override string MethodName => "Glacial Cave";
     protected override HashSet<string> Locations => ["Glacial Cave"];
     // the treasure table of the wiki; Packed Ice and Enchanted Ice are left out, mining the ice itself gives them too
     protected override HashSet<string> DetectionItems =>
-        ["GLACIAL_FRAGMENT", "FROZEN_BAIT", "GLOWY_CHUM_BAIT", "ICE_BAIT", "WHITE_GIFT", "GREEN_GIFT", "RED_GIFT", "ENCHANTED_PACKED_ICE"];
+        [.. TreasureLoot, "WHITE_GIFT", "GREEN_GIFT", "RED_GIFT", "ENCHANTED_PACKED_ICE"];
     public override string Description =>
         "Break the ice in the Glacial Cave on Jerry's Workshop for Frozen Treasures. 1-4 treasures appear inside the ice every 10 seconds.";
     protected override string HowTo =>
-        "Go to the Glacial Cave on Jerry's Workshop. "
-        + "Break the ice blocks that hold a Frozen Treasure, the chat says FROZEN TREASURE! You found. "
-        + "Sell the Glacial Fragments and other treasures on the bazaar.";
+        "Jerry's Workshop is only open during Late Winter and all of real-world December. Use /warp jerry and go to the Glacial Cave. "
+        + "Break the ice blocks that hold a Frozen Treasure with a pickaxe. Use Silk Touch to collect the ordinary ice as well. "
+        + "Sell the fragments, bait and gifts on the Bazaar and any Glacial Talismans on the Auction House.";
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Glacial_Cave";
-    protected override double ActionsPerHour => 1500;
+    protected override string ActionUnit => "treasures";
+    // 700 treasures/hour leaves time to find them. The cave spawns 1-4 per 10 sec and 700 gives
+    // ~46 fragments/hour, below the reported stack/hour. https://hypixel.net/threads/5871929/
+    protected override double ActionsPerHour => 700;
+    // Hourly actions multiplied by the Frozen Treasure probabilities and stack sizes:
+    // https://hypixelskyblock.minecraft.wiki/w/Glacial_Cave#Frozen_Treasure
+    protected override List<MethodDrop> FormulaDrops =>
+    [
+        new("GLACIAL_FRAGMENT", ActionsPerHour * 0.0652),
+        new("WHITE_GIFT", ActionsPerHour * 0.3622), new("GREEN_GIFT", ActionsPerHour * 0.1811),
+        new("RED_GIFT", ActionsPerHour * 0.0072), new("PACKED_ICE", ActionsPerHour * 0.1087 * 32),
+        new("ENCHANTED_ICE", ActionsPerHour * 0.0362 * 8.5), new("ENCHANTED_PACKED_ICE", ActionsPerHour * 0.0036),
+        new("ICE_BAIT", ActionsPerHour * 0.2173 * 16), new("GLOWY_CHUM_BAIT", ActionsPerHour * 0.0072 * 16),
+        new("FROZEN_BAIT", ActionsPerHour * 0.0072 * 3), new("GLACIAL_TALISMAN", ActionsPerHour * 0.0036)
+    ];
 }

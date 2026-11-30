@@ -339,8 +339,10 @@ public class TaskEstimator
             Contributors = globalContributors,
             CurrentDoers = doers,
             DoersChange20m = deltas.GetValueOrDefault(name),
-            Drops = WithRareDrops(BuildDrops(task, dropCounts, dropSeconds, prices),
-                p > 0.5 && personal != null ? null : BuildRareDrops(task, dropAgg, prices)),
+            Drops = WithCostRows(
+                WithRareDrops(BuildDrops(task, dropCounts, dropSeconds, prices),
+                    p > 0.5 && personal != null ? null : BuildRareDrops(task, dropAgg, prices)),
+                BuildCostRows(task, dropCounts, dropSeconds, prices)),
             Requirements = task.AllRequirements.Select(TaskRequirementInfo.From).ToList(),
             TraceId = span?.TraceId.ToString() ?? System.Diagnostics.Activity.Current?.TraceId.ToString(),
             WikiUrl = task.WikiUrlForTest,
@@ -761,6 +763,61 @@ public class TaskEstimator
             Kind = TaskDropRate.RareKind
         };
     }
+
+    /// <summary>Most cost rows listed per task, besides the <see cref="PublishedDropLimit"/> positive drops.</summary>
+    internal const int PublishedCostLimit = 10;
+
+    /// <summary>The positive drops followed by the cost rows (biggest cost first); costs are never merged into drops.</summary>
+    internal static List<TaskDropRate> WithCostRows(List<TaskDropRate> drops, List<TaskDropRate> costRows)
+        => drops.Concat(costRows).ToList();
+
+    /// <summary>
+    /// What the task spends as rows with a negative rate and a negative contribution (rate times the positive
+    /// <see cref="TaskDropRate.PriceEach"/>), the biggest cost first, at most <see cref="PublishedCostLimit"/>.
+    /// Measured counts: net negative item tags and coin cost pseudo tags (priced 1 coin, only while the rate counts them).
+    /// No counts yet (formula tier): the formula costs, scaled so they sum to what <see cref="FormulaRate"/> subtracts.
+    /// </summary>
+    internal static List<TaskDropRate> BuildCostRows(MethodTask task, Dictionary<string, double> itemCounts, double wSeconds,
+        Dictionary<string, double> prices)
+    {
+        var lines = itemCounts == null || itemCounts.Count == 0 || wSeconds <= 0
+            ? FormulaCostLinesPerHour(task, prices)
+            : MeasuredCostLinesPerHour(task, itemCounts, wSeconds / 3600.0, prices);
+        return MergeCostLines(lines).OrderBy(r => r.ContributionPerHour).Take(PublishedCostLimit).ToList();
+    }
+
+    /// <summary>Observed spend (net negative counts, valued like the rate) plus the formula's unobserved part, in per hour counts.</summary>
+    private static IEnumerable<MethodTask.CostLine> MeasuredCostLinesPerHour(MethodTask task, Dictionary<string, double> itemCounts,
+        double hours, Dictionary<string, double> prices)
+    {
+        var observed = itemCounts.Where(e => e.Value < 0 && !PseudoItems.IsEvidence(e.Key))
+            .Select(e => new MethodTask.CostLine(e.Key, -e.Value, -e.Value * UnitValue(e.Key, prices)));
+        return observed.Concat(task.FormulaCostLines(itemCounts, hours, tag => UnitValue(tag, prices)))
+            .Select(l => l with { Count = l.Count / hours, Value = l.Value / hours });
+    }
+
+    private static IEnumerable<MethodTask.CostLine> FormulaCostLinesPerHour(MethodTask task, Dictionary<string, double> prices)
+    {
+        var rates = new Dictionary<string, double>();
+        foreach (var drop in task.FormulaDropsAt(prices))
+            rates[drop.ItemTag] = rates.GetValueOrDefault(drop.ItemTag) + drop.RatePerHour;
+        return task.FormulaCostLines(rates, 1.0, tag => prices?.GetValueOrDefault(tag) ?? 0);
+    }
+
+    /// <summary>One row per tag: counts and values added up, the price each their ratio. Lines worth nothing give no row.</summary>
+    private static IEnumerable<TaskDropRate> MergeCostLines(IEnumerable<MethodTask.CostLine> lines)
+        => lines.Where(l => l.Count > 0 && l.Value > 0)
+            .GroupBy(l => l.Tag, StringComparer.OrdinalIgnoreCase)
+            .Select(g => CostRow(g.Key, g.Sum(l => l.Count), g.Sum(l => l.Value)));
+
+    private static TaskDropRate CostRow(string tag, double ratePerHour, double valuePerHour)
+        => new()
+        {
+            ItemTag = tag,
+            RatePerHour = -ratePerHour,
+            PriceEach = valuePerHour / ratePerHour,
+            ContributionPerHour = -valuePerHour
+        };
 
     /// <summary>Most drops listed per task in the public breakdown.</summary>
     internal const int PublishedDropLimit = 20;

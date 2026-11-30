@@ -159,6 +159,43 @@ public class HuntingGapTasksTests
         Name("Murkwater Loch", new() { { "MANGROVE_LOG", 500 }, { "JUMBO_POT_OF_HONEYCOMB", -3 } }).Should().Be("Mangrove Foraging");
     }
 
+    [TestCase("Fig Honey Lathering", "SHARD_HONEYHOG", "SHARD_HONEYMITE", "SHARD_HEWVER")]
+    [TestCase("Mangrove Honey Lathering", "SHARD_STAG_BEETLE", "SHARD_WOODLOUSE", "SHARD_MURKBAT")]
+    [TestCase("Helix Honey Lathering", "SHARD_POLLENDART", "SHARD_PARCHED", "SHARD_HIVETHIEF")]
+    public void LatheringFormula_CountsOnePotPerSpawn(string name, string common, string uncommon, string rare)
+    {
+        const string pot = "FAMILY_SIZED_POT_OF_HONEYCOMB";
+        var task = Method(name);
+        var prices = new Dictionary<string, double>
+        {
+            [common] = 10_000, [uncommon] = 20_000, [rare] = 30_000, ["ENCHANTED_HONEYCOMB"] = 15_000,
+            [pot] = 12_000
+        };
+        TaskEstimator.FormulaRate(task, prices)
+            .Should().Be(12 * 10_000 + 8 * 20_000 + 4 * 30_000 + 40 * 15_000 - 24 * 12_000);
+    }
+
+    [Test]
+    public void LatheringCommunityRate_CreditsPotsOfAnySizeAlreadyCharged()
+    {
+        var task = new FigHoneyLatheringTask();
+        var prices = new Dictionary<string, double> { ["FAMILY_SIZED_POT_OF_HONEYCOMB"] = 12_000 };
+        var items = new Dictionary<string, double>
+        {
+            ["ENCHANTED_HONEYCOMB"] = 10, ["FAMILY_SIZED_POT_OF_HONEYCOMB"] = -1, ["JUMBO_POT_OF_HONEYCOMB"] = -2
+        };
+        // observed pots are topped up only from the scheduled start, like every other formula cost
+        ScheduledChanges.SetNowForTest(ScheduledChanges.FormulaCostTopUpFrom);
+        try
+        {
+            task.ScaledFormulaCost(items, 0.25, prices.GetValueOrDefault).Should().Be(36_000);
+        }
+        finally
+        {
+            ScheduledChanges.SetNowForTest(null);
+        }
+    }
+
     [Test]
     public void HelixLathering_TakesPollendartFromHoneycomb_ButNotTheHelixForagingPeriods()
     {
@@ -282,9 +319,9 @@ public class HuntingGapTasksTests
         Name("Spring Depths", new() { { "SHARD_SPRAWL", 2 }, { "SHARD_HAGGARD", 5 } }).Should().Be("Torrhus Sea Creatures (Hunting)");
         Name("Spring Depths", new() { { "SHARD_SOLAR", 5 }, { "SHARD_EMBER", 2 } }).Should().Be("Spring Critters (Hunting)");
         Name("Spring Shallows", new() { { "HELIX_LOG", 300 }, { "ENCHANTED_HELIX_LOG", 20 } }).Should().Be("Helix Foraging");
-        // the exclusive drops only add weight to a period that holds a shard; without one the fishing stays Helix Foraging
+        // Shards distinguish the hunting variant. The exclusive loot proves rod fishing in both cases.
         Name("Spring Shallows", new() { { "SHARD_HAGGARD", 1 }, { "SUBLIME_SILK", 1 }, { "HELIX_LOG", 20_000 } }).Should().Be("Torrhus Sea Creatures (Hunting)");
-        Name("Spring Shallows", new() { { "SUBLIME_SILK", 1 }, { "HELIX_LOG", 100 } }).Should().Be("Helix Foraging");
+        Name("Spring Shallows", new() { { "SUBLIME_SILK", 1 }, { "HELIX_LOG", 100 } }).Should().Be("Torrhus Fishing");
     }
 
     [Test]
@@ -340,11 +377,12 @@ public class HuntingGapTasksTests
         Registry.GetByName("Torrhus Springs (Hunting)").Should().BeNull("renamed to Spring Critters (Hunting)");
     }
 
-    [Test]
-    public void DiveGhast_WinsItsShard_CrimsonIsleMobsKeepTheRest()
+    [TestCase("The Wasteland")]
+    [TestCase("Forgotten Skull")]
+    public void DiveGhast_WinsItsShard_CrimsonIsleMobsKeepTheRest(string zone)
     {
-        Name("The Wasteland", new() { { "SHARD_DIVE_GHAST", 1 }, { "GHAST_TEAR", 2 } }).Should().Be("Dive Ghast (Hunting)");
-        Name("The Wasteland", new() { { "ROTTEN_FLESH", 50 }, { "GHAST_TEAR", 2 } }).Should().Be("Crimson Isle Mobs");
+        Name(zone, new() { { "SHARD_DIVE_GHAST", 1 }, { "GHAST_TEAR", 2 } }).Should().Be("Dive Ghast (Hunting)");
+        Name(zone, new() { { "ROTTEN_FLESH", 50 }, { "GHAST_TEAR", 2 } }).Should().Be("Crimson Isle Mobs");
     }
 
     [Test]

@@ -275,7 +275,7 @@ public class BruiserHuntingTask : BaseHuntingTask
     public override string Description =>
         "Capture Zealot Bruisers in the Zealot Bruiser Hideout in The End for their shard. They are tougher Zealots that only live in the hideout and spawn Special Zealots more often. You need a Huntaxe and a Pocket Black Hole, or a Salt.";
 }
-public class PestHuntingTask : BaseHuntingTask
+public class PestHuntingTask : CritterHuntingTask
 {
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Pests";
     protected override string MethodName => "Pest (Hunting)";
@@ -288,11 +288,18 @@ public class PestHuntingTask : BaseHuntingTask
     protected override string Where => "The Garden";
     // PEST_KILL/PESTERMINATOR never occur in production (fabricated) - see PestEvidence for the
     // real pest-drop tags (vinyls + rare pest items), shared with PestTask.
-    protected override HashSet<string> DetectionItems => [.. PestEvidence.Items, .. PestEvidence.Shards];
+    protected override HashSet<string> DetectionItems => PestEvidence.Shards;
+    protected override HashSet<string> EvidenceItems => PestEvidence.Items;
+    // Common shard gains in 27 capture sessions free of purchases, copper, tickets and Overclocker rewards
+    // (23 players, 1.93 hours, Nov 27–29). The seed omits rarer captures and optional Salt bonuses.
+    // https://hypixelskyblock.minecraft.wiki/w/Attributes and https://hypixelskyblock.minecraft.wiki/w/Field_Mouse_Shard
+    protected override List<MethodDrop> FormulaDrops =>
+        [new("SHARD_PEST", 21), new("SHARD_MOSQUITO", 4), new("SHARD_CRICKET", 3), new("SHARD_RAT", 3),
+         new("SHARD_MITE", 3), new("SHARD_LOCUST", 2), new("SHARD_FLY", 2)];
     protected override Dictionary<string, HashSet<string>> ZoneExcludedItems => new() { ["Garden"] = PestEvidence.Crops };
-    protected override string HowTo => "Go to The Garden and hunt Pests that spawn on your plots. Use a Vacuum to kill them; ordinary weapons cannot damage Pests.";
+    protected override string HowTo => "At Garden level V, use a Lasso to capture pests on your plots for their species shards. Vacuum up Field Mice for their guaranteed Field Mouse Shards.";
     protected override List<RequiredItem> RequiredItems =>
-        [new() { ItemTag = "SKYMART_VACUUM", Reason = "A Vacuum is required to damage Pests" }];
+        [new() { ItemTag = "SKYMART_VACUUM", Reason = "Vacuum Field Mice for their guaranteed shards" }];
     protected override string Category => "Garden";
 }
 

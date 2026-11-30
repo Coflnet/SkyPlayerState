@@ -100,7 +100,8 @@ public class DeclaredRareDropsTests
     [TestCase("Ruby Mining", "FLAWLESS_RUBY_GEM")]
     [TestCase("Thyst Mining", "PERFECT_AMETHYST_GEM")]
     [TestCase("Goblin Holdout Powder Mining", "GOBLIN_EGG_BLUE")]
-    [TestCase("Crystal Hollows Powder Mining", "JADERALD")]
+    [TestCase("Crystal Nucleus", "JADERALD")]
+    [TestCase("Crystal Nucleus", "PRECIOUS_PEARL")]
     [TestCase("Experimentation Table", "ENCHANTMENT_GROWTH_6")]
     [TestCase("Garden Visitors", "POTION_harvest_harbinger")]
     // RequireShardItems: the fishing "(Hunting)" variants keep any sea creature shard (Thunder, Jawbus, ...)
@@ -117,8 +118,13 @@ public class DeclaredRareDropsTests
     // artifacts of the audit: bought, moved or another activity's loot
     [TestCase("Mangrove Foraging", "DIVER_FRAGMENT")]
     [TestCase("Experimentation Table", "ENCHANTMENT_GIANT_KILLER_7")]
+    // Regression: like Giant Killer VII, a ~110M Superpairs RNG meter pick (500k XP), not a per-run reward
+    [TestCase("Experimentation Table", "ENCHANTMENT_FIRST_STRIKE_5")]
     [TestCase("Garden Visitors", "VISITORS_GRATITUDE")]
     [TestCase("Glacite Mineshafts", "PERSONAL_COMPACTOR_MINING_4000")]
+    [TestCase("Crystal Hollows Powder Mining", "JADERALD")]
+    [TestCase("Precursor City Powder Mining", "JADERALD")]
+    [TestCase("Topaz Mining", "PRECIOUS_PEARL")]
     [TestCase("Ender Dragon", "SUMMONING_EYE")]
     [TestCase("Water Fishing", "SHARD_THUNDER")]
     public void ForeignExpensiveItem_NeverReachesTheRarePool(string task, string tag)

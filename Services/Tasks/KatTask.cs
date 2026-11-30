@@ -117,7 +117,7 @@ public class KatTask : ProfitTask
         };
     }
 
-    public override string Description => "Calculates profit from kat tasks if no pet is currently upgraded.";
+    public override string Description => "Buy a cheap pet on the Auction House, have Kat at Pet Care in the Hub (/warp hub) upgrade it to the next rarity for coins and materials, then sell the upgraded pet. The upgrade takes hours or days, so it is mostly passive.";
 }
 
 /// <summary>

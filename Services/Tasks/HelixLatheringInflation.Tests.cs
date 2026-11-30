@@ -248,7 +248,7 @@ public class HelixLatheringInflationTests
     }
     /// <summary>
     /// Regression (2026-11-28): the task had no FormulaDrops, so while the data reset hides its old rows the public estimate was
-    /// 0 coins/h. The seed (sibling Fig Honey Lathering rates) gives a few million an hour at bazaar prices of 2026-11-28.
+    /// 0 coins/h. A rotation of protected trees produces a positive estimate after the cost of applying the pots.
     /// </summary>
     [Test]
     public void FormulaSeed_GivesAnEstimateWhileTheResetHidesTheOldRows()
@@ -257,10 +257,11 @@ public class HelixLatheringInflationTests
         var prices = new Dictionary<string, double>
         {
             ["SHARD_POLLENDART"] = 3_005, ["SHARD_PARCHED"] = 5_998, ["SHARD_HIVETHIEF"] = 109,
-            ["ENCHANTED_HONEYCOMB"] = 15_260, ["ENCHANTED_HELIX_LOG"] = 3_200, ["HELIXIS"] = 509_357
+            ["ENCHANTED_HONEYCOMB"] = 15_260, ["ENCHANTED_HELIX_LOG"] = 3_200, ["HELIXIS"] = 509_357,
+            ["FAMILY_SIZED_POT_OF_HONEYCOMB"] = 12_800
         };
 
         TaskEstimator.HasPricedFormulaDrop(task, prices).Should().BeTrue();
-        TaskEstimator.FormulaRate(task, prices).Should().BeInRange(3_000_000, 10_000_000);
+        TaskEstimator.FormulaRate(task, prices).Should().BeInRange(1_000_000, 2_000_000);
     }
 }

@@ -376,17 +376,17 @@ public class TaskRequirementTests
     // ── Areas ──
 
     [Test]
-    public async Task CrystalHollows_NeedsHotm3_ModTierWinsOverTheProfile()
+    public async Task CrystalHollows_NeedsHotm4_ModTierWinsOverTheProfile()
     {
         var snapshot = Veteran();
-        snapshot.HotmTier = 2;
+        snapshot.HotmTier = 3;
 
         var blocked = await new CrystalHollowsTask().ExecuteWithRequirements(Params(snapshot));
-        blocked.InaccessibleReason.Should().Be("Needs Heart of the Mountain 3 (you: 2)");
+        blocked.InaccessibleReason.Should().Be("Needs Heart of the Mountain 4 (you: 3)");
 
         var parameters = Params(snapshot);
-        parameters.ExtractedInfo.HeartOfTheMountain = new HeartOfThe { Tier = 3 };
-        (await new CrystalHollowsTask().ExecuteWithRequirements(parameters)).IsAccessible.Should().BeTrue("the Crystal Hollows pass needs HOTM 3, a HOTM 5 player gets in");
+        parameters.ExtractedInfo.HeartOfTheMountain = new HeartOfThe { Tier = 4 };
+        (await new CrystalHollowsTask().ExecuteWithRequirements(parameters)).IsAccessible.Should().BeTrue();
     }
 
     [Test]
@@ -397,7 +397,7 @@ public class TaskRequirementTests
         Labels("The End").Should().Be("Combat 12");
         Labels("Smoldering Tomb").Should().Be("Combat 22");
         Labels("Dwarven Mines").Should().Be("Mining 12");
-        Labels("Crystal Hollows").Should().Be("Mining 12, Heart of the Mountain 3");
+        Labels("Crystal Hollows").Should().Be("Mining 12, Heart of the Mountain 4");
         Labels("Glacite Tunnels").Should().Be("Mining 12, Heart of the Mountain 7");
         Labels("The Rift").Should().Be("SkyBlock level 12");
         Labels("The Garden").Should().Be("SkyBlock level 5");

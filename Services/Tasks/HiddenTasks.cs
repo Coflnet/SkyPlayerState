@@ -106,8 +106,7 @@ public class PrivateIslandActivityTask : MethodTask
 }
 
 /// <summary>
-/// Rift items are bound to the Rift dimension (not tradable), so anything collected there is not
-/// coin profit. Item-matched tasks still win wherever their own detection items occur.
+/// Accounts for general Rift progression. Item-matched tasks win for their tradeable exports.
 /// </summary>
 public class RiftActivityTask : MethodTask
 {
@@ -119,8 +118,7 @@ public class RiftActivityTask : MethodTask
     protected override int Priority => -100;
     protected override TaskType TaskType => TaskType.Passive;
     public override string Description =>
-        "Hidden accounting task: items collected in the Rift are dimension-bound and not coin profit, so "
-        + "they are not counted as unclassified revenue. Never shown to players.";
+        "Hidden accounting task for general Rift progression and dimension-bound gains. Never shown to players.";
 }
 
 /// <summary>

@@ -245,13 +245,36 @@ public class T4TarantulaTask : IndividualSlayerTask
 }
 
 // ── Crimson Isle bosses ──
-public class AshfangTask : IndividualSlayerTask
+public class AshfangTask : BaseKillTask
 {
-    protected override string SlayerName => "Ashfang";
-    // a Crimson Isle boss, not a Maddox slayer quest
+    protected override string MethodName => "Ashfang";
     protected override string Category => "Combat";
-    protected override HashSet<string> LocationNames => ["Ruins of Ashfang", "Smoldering Tomb", "Blazing Volcano"];
-    public override string Description => "Ashfang on Crimson Isle";
+    protected override string Where => "Ruins of Ashfang";
+    // The replay logs Ashfang's matching loot under the island name, not the ruins.
+    protected override HashSet<string> Locations => ["Crimson Isle"];
+    protected override HashSet<string> DetectionItems => ["LUMINO_FIBER"];
+    protected override bool Fallback => true;
+    protected override Dictionary<string, HashSet<string>> ZoneExcludedItems => CrimsonLava.Veto(Locations);
+    protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items)
+        // Faction quests also award Lumino Fiber. Mixed miniboss routes do not establish an Ashfang farming rate.
+        => (items.GetValueOrDefault("BLAZE_ROD") < 20 && items.GetValueOrDefault("ENCHANTED_BLAZE_POWDER") <= 0)
+            || items.GetValueOrDefault("HALLOWED_SKULL") > 0 || items.GetValueOrDefault("SPELL_POWDER") > 0
+            || items.GetValueOrDefault("LEATHER_CLOTH") > 0 || items.GetValueOrDefault("COMPACT_OOZE") > 0
+            || items.GetValueOrDefault("DERELICT_ASHE") > 0;
+
+    // 8 kills/h: https://hypixel.net/threads/guide-10m-h-ashfang-farming-slightly-effort.4926707/
+    protected override double ActionsPerHour => 8;
+    // Per kill: 1 fiber, 50 essence, 20 + 10 * 70% + 5 * 50% rods and two 50% powder rolls.
+    // https://hypixelskyblock.minecraft.wiki/w/Ashfang#Drops
+    protected override List<MethodDrop> FormulaDrops =>
+        [new("LUMINO_FIBER", 8), new("ESSENCE_CRIMSON", 400), new("BLAZE_ROD", 236), new("ENCHANTED_BLAZE_POWDER", 8)];
+    protected override HashSet<string> RareDrops => ["MAGMA_URCHIN", "FIRE_VEIL_WAND"];
+    protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Ashfang";
+    protected override string HowTo =>
+        "Use /warp isle and go to the Ruins of Ashfang. Ashfang has 50 million health, so bring strong armor and a fast weapon; his Scorched Barrier burns 40% of your max health a second inside the flame ring once the fight starts. "
+        + "Only Blazing Souls hurt him: kill his summoned Blazes and punch their Blazing Souls toward the boss. "
+        + "Use melee for Acolytes, ranged or magic damage for Underlings, and lure Followers into Gravity Orbs. "
+        + "Land a Blazing Soul on Ashfang to qualify for loot. The boss respawns two minutes after defeat. Sell Lumino Fiber, Blaze Rods, Enchanted Blaze Powder and Crimson Essence on the Bazaar.";
 }
 /// <summary>
 /// Barbarian Duke X on the Crimson Isle. A MethodTask (not an IndividualSlayerTask, which has no detection

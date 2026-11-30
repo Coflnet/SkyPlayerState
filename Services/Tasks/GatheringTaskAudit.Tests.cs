@@ -80,6 +80,29 @@ public class GatheringTaskAuditTests
         Text("Moonflower Farming").Should().Contain("Sunflower").And.Contain("at night");
     }
 
+    [TestCase("DUNG")]
+    [TestCase("COMPOST")]
+    [TestCase("PLANT_MATTER")]
+    public void VisitorCopperAndSprayonatorMaterialsBelongToVisitors(string material)
+    {
+        var items = new Dictionary<string, int> { [PseudoItems.COPPER] = 182, [material] = 1 };
+        var classifier = new TaskClassifier(Registry);
+        classifier.Classify("The Garden", items, 10)!.TaskName.Should().Be("Garden Visitors");
+        items["SHARD_LOCUST"] = 2;
+        classifier.Classify("The Garden", items, 10)!.TaskName.Should().Be("Pest (Hunting)");
+    }
+
+    [Test]
+    public void PestHuntingRequiresAPestShardAndPricesTheCapturedSpecies()
+    {
+        var classifier = new TaskClassifier(Registry);
+        (classifier.Classify("The Garden", new() { ["SHARD_MAGMA_SLUG"] = 1, ["COMPOST"] = 1 }, 10)?.TaskName)
+            .Should().NotBe("Pest (Hunting)");
+        TaskEstimator.FormulaRate(new PestHuntingTask(), new() { ["SHARD_PEST"] = 4683, ["SHARD_MOSQUITO"] = 52984,
+            ["SHARD_CRICKET"] = 27133, ["SHARD_RAT"] = 31300, ["SHARD_MITE"] = 54786, ["SHARD_LOCUST"] = 66455,
+            ["SHARD_FLY"] = 67504 }).Should().BeInRange(900_000, 950_000);
+    }
+
     [Test]
     public void GardenVisitors_RecognizesTheActualSpacemanReward()
     {
