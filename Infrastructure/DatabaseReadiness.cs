@@ -13,10 +13,12 @@ internal static class DatabaseReadiness
     public static Task CheckAsync(IServiceProvider services, CancellationToken cancellationToken = default) =>
         Task.Run(async () =>
         {
-            var session = services.GetRequiredService<ISession>();
-            await session.ExecuteAsync(new SimpleStatement("SELECT key FROM system.local")
-                .SetReadTimeoutMillis(3000).SetRetryPolicy(FallthroughRetryPolicy.Instance));
+            await QueryAsync(services.GetRequiredService<ISession>());
         }, cancellationToken).WaitAsync(TimeSpan.FromSeconds(4), cancellationToken);
+
+    internal static Task QueryAsync(ISession session) =>
+        session.ExecuteAsync(new SimpleStatement("SELECT key FROM system.local")
+            .SetReadTimeoutMillis(3000).SetRetryPolicy(FallthroughRetryPolicy.Instance));
 
     public static async Task HandleAsync(HttpContext context)
     {

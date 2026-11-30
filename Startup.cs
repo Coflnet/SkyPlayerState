@@ -242,7 +242,8 @@ public class Startup
     {
         services.AddKeyedSingleton<PemTlsOptions>("SCYLLA", (p, _) =>
             PemTlsOptions.FromConfiguration(p.GetRequiredService<IConfiguration>().GetSection("SCYLLA:TLS")));
-        services.AddSingleton<ISession>(p =>
+        // shared by the main session and the fresh check, so both connect with the same settings
+        Builder CreateBuilder(IServiceProvider p)
         {
             var logger = p.GetRequiredService<ILogger<Startup>>();
             logger.LogInformation("Connecting to Scylla...");
@@ -278,7 +279,13 @@ public class Startup
                 ).SetCertificateCollection(new(certificatePaths.Split(',').Select(p => new X509Certificate2(p, password)).ToArray()));
                 builder.WithSSL(sslOptions);
             }
-            var cluster = builder.Build();
+            return builder;
+        }
+        services.AddSingleton(p => new FreshDatabaseCheck(() => CreateBuilder(p).Build(), p.GetRequiredService<ILogger<FreshDatabaseCheck>>()));
+        services.AddSingleton<ISession>(p =>
+        {
+            var logger = p.GetRequiredService<ILogger<Startup>>();
+            var cluster = CreateBuilder(p).Build();
             var session = cluster.Connect(null);
             var defaultKeyspace = cluster.Configuration.ClientOptions.DefaultKeyspace;
             if (!string.IsNullOrEmpty(defaultKeyspace))

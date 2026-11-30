@@ -16,6 +16,7 @@ using Newtonsoft.Json;
 using Confluent.Kafka.Admin;
 using Coflnet.Sky.PlayerState.Bazaar;
 using System.Diagnostics;
+using Coflnet.Sky.PlayerState.Infrastructure;
 
 namespace Coflnet.Sky.PlayerState.Services;
 
@@ -55,13 +56,36 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
         "sky_playerstate_batch_slowest_chain_seconds",
         "Duration of the slowest per-player update chain in the last batch of the partition.",
         new Prometheus.GaugeConfiguration { LabelNames = new[] { "partition" } });
+    private static readonly Prometheus.Gauge updatesWaitingForDatabase = Prometheus.Metrics.CreateGauge(
+        "sky_playerstate_updates_waiting_for_database",
+        "Updates whose retry waits because no database host was reachable.");
     private static readonly TimeSpan staleUpdateThreshold = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan maxDatabaseWaitDelay = TimeSpan.FromSeconds(10);
+
+    // Shutdown budget: both together stay below the host's 25s ShutdownTimeout. When other services already used
+    // that up, the flush still gets flushAfterHostTimeout, which ends before the 30s termination grace period.
+    private TimeSpan consumerStopTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan flushTimeout = TimeSpan.FromSeconds(12);
+    private static readonly TimeSpan flushAfterHostTimeout = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan flushLockWait = TimeSpan.FromMilliseconds(250);
 
     public ConcurrentDictionary<string, StateObject> States = new();
     private IPersistenceService persistenceService;
     private ActivitySource activitySource;
     private long nextStateCleanupTicks;
     private readonly ConcurrentDictionary<int, DateTime> revokedAt = new();
+    private readonly ConcurrentDictionary<int, CancellationTokenSource> revocations = new();
+    /// <summary>
+    /// Cancelled once the consumer stalled: its partitions belong to other replicas from then on, so no
+    /// further update may start or be saved by this process.
+    /// </summary>
+    private readonly CancellationTokenSource stalled = new();
+    /// <summary>
+    /// The new partition owners may have saved newer states, so the in-memory ones must not be flushed anymore.
+    /// </summary>
+    private volatile bool statesOutdated;
+    private Func<TimeSpan, CancellationToken, Task> waitDelay = Task.Delay;
+    private readonly Func<CancellationToken, Task<bool>> freshDatabaseCheck;
 
     private readonly ItemIdCache itemIdCache;
     /// <summary>
@@ -74,8 +98,11 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
     private ConcurrentDictionary<UpdateMessage.UpdateKind, List<UpdateListener>> Handlers = new();
 
     public PlayerStateBackgroundService(
-        IServiceScopeFactory scopeFactory, IConfiguration config, ILogger<PlayerStateBackgroundService> logger, IPersistenceService persistenceService, ActivitySource activitySource, ILoggerFactory loggerFactory, ItemIdCache? itemIdCache = null)
+        IServiceScopeFactory scopeFactory, IConfiguration config, ILogger<PlayerStateBackgroundService> logger, IPersistenceService persistenceService, ActivitySource activitySource, ILoggerFactory loggerFactory, ItemIdCache? itemIdCache = null,
+        FreshDatabaseCheck? freshDatabaseCheck = null)
     {
+        // without a check a stall restarts right away
+        this.freshDatabaseCheck = freshDatabaseCheck == null ? _ => Task.FromResult(true) : freshDatabaseCheck.AllowsRestart;
         this.itemIdCache = itemIdCache ?? new ItemIdCache();
         this.scopeFactory = scopeFactory;
         this.config = config;
@@ -208,6 +235,20 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
     /// <returns></returns>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        try
+        {
+            await ConsumeUpdates(stoppingToken);
+        }
+        catch (Exception e) when (IsPartitionStall(e))
+        {
+            logger.LogError(e, "Consumer stalled, checking the database before restarting");
+            await PrepareStallRestart(stoppingToken);
+            throw;
+        }
+    }
+
+    private async Task ConsumeUpdates(CancellationToken stoppingToken)
+    {
         logger.LogInformation("booting handlers");
         foreach (var item in Handlers.SelectMany(h => h.Value).GroupBy(h => h.GetType()).Select(g => g.First()))
         {
@@ -256,10 +297,12 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
             // Per-message failures are retried inside Update and dropped there after 3 attempts,
             // so a single failing/poison message no longer stalls or backs off the whole pipeline.
             var batchStarted = DateTime.UtcNow;
+            using var aborted = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, stalled.Token,
+                revocations.GetOrAdd(partition.Partition.Value, _ => new CancellationTokenSource()).Token);
             await PrefetchItemIds(updates);
             var chains = await ProcessGrouped(updates, async update =>
             {
-                await Update(update);
+                await Update(update, waitAborted: aborted.Token);
                 consumeCount.Inc();
             }, batchSizePerPartition);
             ReportChains(chains, partition.Partition.Value, updates.Count, slowChainSeconds, logger, GetPlayerName);
@@ -276,6 +319,8 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
                 foreach (var partition in partitions)
                 {
                     revokedAt[partition.Partition.Value] = DateTime.UtcNow;
+                    if (revocations.TryRemove(partition.Partition.Value, out var revocation))
+                        revocation.Cancel();
                     consumerLagSeconds.RemoveLabelled(partition.Partition.Value.ToString());
                     partitionLastCompleted.RemoveLabelled(partition.Partition.Value.ToString());
                     slowestChainSeconds.RemoveLabelled(partition.Partition.Value.ToString());
@@ -283,6 +328,21 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
             },
             partitionStallTimeout: TimeSpan.FromMinutes(stallMinutes)), backoff, logger, stoppingToken, isFatal: IsPartitionStall);
         var retrieved = new UpdateMessage();
+    }
+
+    /// <summary>
+    /// Returns when the host may stop after a stall. The consumer is already closed and never rebuilt in this
+    /// process, since a hung batch can hold a state lock.
+    /// </summary>
+    private async Task PrepareStallRestart(CancellationToken stoppingToken)
+    {
+        stalled.Cancel();
+        // Save before any check or wait: the new partition owners soon have newer states. This doesn't depend on
+        // the fresh connection because the existing session may still work when a new one can't be opened.
+        await FlushWithin(flushTimeout, stoppingToken);
+        statesOutdated = true;
+        await StallRestart.WaitUntilAllowed(freshDatabaseCheck, StallRestart.Stagger(Environment.MachineName),
+            waitDelay, logger, stoppingToken);
     }
 
     /// <summary>
@@ -294,47 +354,93 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
 
     /// <summary>
     /// Called by the host on shutdown (planned restarts are the common case). The consumer is
-    /// stopped first via base.StopAsync so <see cref="States"/> stops mutating, then every
-    /// in-memory state is force-saved to cassandra - otherwise state that hasn't reached its 8s
-    /// save window (and the in-memory delayed-save queue) would be lost on restart.
+    /// stopped first so <see cref="States"/> stops mutating, then every in-memory state is force-saved
+    /// to cassandra - otherwise state that hasn't reached its 8s save window (and the in-memory
+    /// delayed-save queue) would be lost on restart. A hung consumer can't use up the time for that.
     /// </summary>
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
-        // stop consuming first so no new updates land while we flush
-        await base.StopAsync(cancellationToken);
-        var total = States.Count;
-        logger.LogInformation("Shutdown: flushing {count} in-memory player states to cassandra", total);
-        var sw = Stopwatch.StartNew();
-        var flushed = 0;
-        // bound concurrency so the flush burst doesn't overwhelm cassandra
-        using var throttler = new SemaphoreSlim(20);
-        await Task.WhenAll(States.Values.Select(async state =>
+        await StopConsumer(cancellationToken);
+        if (statesOutdated)
         {
-            await throttler.WaitAsync();
+            logger.LogWarning("Shutdown: not flushing player states, their partitions were handed over after a stall");
+            return;
+        }
+        await FlushWithin(flushTimeout, cancellationToken);
+    }
+
+    private async Task StopConsumer(CancellationToken cancellationToken)
+    {
+        using var stopTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        stopTimeout.CancelAfter(consumerStopTimeout);
+        await base.StopAsync(stopTimeout.Token);
+    }
+
+    /// <summary>
+    /// Flushes for at most <paramref name="timeout"/>; once <paramref name="hurry"/> is cancelled only
+    /// <see cref="flushAfterHostTimeout"/> is left.
+    /// </summary>
+    private async Task FlushWithin(TimeSpan timeout, CancellationToken hurry)
+    {
+        using var flushLimit = new CancellationTokenSource(timeout);
+        using var shorten = hurry.Register(() => flushLimit.CancelAfter(flushAfterHostTimeout));
+        await FlushStates(flushLimit.Token);
+    }
+
+    private enum FlushResult { Saved, Locked, Failed }
+
+    private async Task FlushStates(CancellationToken cancellationToken)
+    {
+        // anonymous states are never persisted and a state without an id was never loaded
+        var states = States.Values.Where(state => !StateObject.IsAnonymous(state.PlayerId)).ToList();
+        logger.LogInformation("Flushing {count} in-memory player states to cassandra", states.Count);
+        var sw = Stopwatch.StartNew();
+        // bound concurrency so the flush burst doesn't overwhelm cassandra
+        var throttler = new SemaphoreSlim(20);
+        var results = await Task.WhenAll(states.Select(state => FlushState(state, throttler, cancellationToken)));
+        logger.LogInformation("Flushed player states: {saved} saved or unchanged, {locked} skipped with a held lock, {failed} failed in {ms}ms",
+            results.Count(r => r == FlushResult.Saved), results.Count(r => r == FlushResult.Locked),
+            results.Count(r => r == FlushResult.Failed), sw.ElapsedMilliseconds);
+    }
+
+    private async Task<FlushResult> FlushState(StateObject state, SemaphoreSlim throttler, CancellationToken cancellationToken)
+    {
+        // a lock that stays held belongs to an unfinished update, its state may be half changed
+        if (!await state.Lock.WaitAsync(flushLockWait))
+            return FlushResult.Locked;
+        try
+        {
+            await Task.Run(() => SaveAndUnlock(state, throttler, cancellationToken)).WaitAsync(cancellationToken);
+            return FlushResult.Saved;
+        }
+        catch (Exception e)
+        {
+            logger.LogError(e, "failed to flush state for {playerId}", state.PlayerId);
+            return FlushResult.Failed;
+        }
+    }
+
+    /// <summary>
+    /// Keeps the lock until the save really ended, even when the flush stopped waiting for it.
+    /// </summary>
+    private async Task SaveAndUnlock(StateObject state, SemaphoreSlim throttler, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await throttler.WaitAsync(cancellationToken);
             try
             {
-                // honour the per-player lock so we don't serialize a state mid-update
-                await state.Lock.WaitAsync(cancellationToken);
-                try
-                {
-                    await persistenceService.ForceSave(state);
-                    Interlocked.Increment(ref flushed);
-                }
-                finally
-                {
-                    state.Lock.Release();
-                }
-            }
-            catch (Exception e)
-            {
-                logger.LogError(e, "failed to flush state for {playerId} on shutdown", state.PlayerId);
+                await persistenceService.ForceSave(state);
             }
             finally
             {
                 throttler.Release();
             }
-        }));
-        logger.LogInformation("Shutdown: flushed {flushed}/{total} states in {ms}ms", flushed, total, sw.ElapsedMilliseconds);
+        }
+        finally
+        {
+            state.Lock.Release();
+        }
     }
 
     private void KeepStateCountInCheck()
@@ -483,8 +589,10 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
         }
     }
 
-    private async Task<bool> Update(UpdateMessage msg, int attempt = 0)
+    private async Task<bool> Update(UpdateMessage msg, int attempt = 0, CancellationToken waitAborted = default)
     {
+        // throwing fails the batch, so its offset is not committed and the new owner processes it
+        stalled.Token.ThrowIfCancellationRequested();
         // null OR empty/whitespace: no identifiable player on the message. Funnel both into the
         // anonymous sentinel so an empty string can never reach Cassandra as an empty partition key.
         if (string.IsNullOrWhiteSpace(msg.PlayerId))
@@ -502,6 +610,7 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
             stateService = this
         };
         var error = false;
+        var databaseUnreachable = false;
         try
         {
             await state.Lock.WaitAsync();
@@ -532,23 +641,15 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
                     logger.LogWarning(e, "optional handler {handler} failed for {player} on {kind}, continuing", item.GetType().Name, msg.PlayerId, msg.Kind);
                 }
             }
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await persistenceService.SaveStateObject(state);
-                }
-                catch (Exception e)
-                {
-                    logger.LogError(e, "failed to save state");
-                }
-            });
+            if (!stalled.IsCancellationRequested)
+                SaveInBackground(state);
             state.LastAccess = DateTime.UtcNow;
         }
         catch (Exception e)
         {
             logger.LogError(e, "failed update state for {player} on {kind} in attempt {attempt}", msg.PlayerId, msg.Kind, attempt + 1);
             error = true;
+            databaseUnreachable = IsDatabaseUnreachable(e);
         }
         finally
         {
@@ -557,7 +658,10 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
         if (error && attempt < retryDelays.Length) // after finally to avoid semaphore lock
         {
             await Task.Delay(retryDelays[attempt]);
-            return await Update(msg, attempt + 1);
+            // the number of attempts stays the same, so handlers don't repeat their side effects more often
+            if (databaseUnreachable)
+                await WaitUntilDatabaseAnswers(waitAborted);
+            return await Update(msg, attempt + 1, waitAborted);
         }
         if (error)
         {
@@ -567,6 +671,57 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
             logger.LogError("Dropping update for {player} on {kind} after {attempts} failed attempts", msg.PlayerId, msg.Kind, attempt + 1);
         }
         return error;
+    }
+
+    private void SaveInBackground(StateObject state)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await persistenceService.SaveStateObject(state);
+            }
+            catch (Exception e)
+            {
+                logger.LogError(e, "failed to save state");
+            }
+        });
+    }
+
+    private static bool IsDatabaseUnreachable(Exception? e)
+    {
+        while (e != null && e is not global::Cassandra.NoHostAvailableException)
+            e = e.InnerException;
+        return e != null;
+    }
+
+    /// <summary>
+    /// Holds a retry, without the state lock, until the session the handlers use answers again. Throws when
+    /// <paramref name="aborted"/> (shutdown, stall or revoked partition). If only this session is broken the
+    /// wait ends with the stall restart.
+    /// </summary>
+    private async Task WaitUntilDatabaseAnswers(CancellationToken aborted)
+    {
+        using var waiting = Prometheus.GaugeExtensions.TrackInProgress(updatesWaitingForDatabase);
+        var wait = TimeSpan.FromSeconds(1);
+        while (!await MainSessionAnswers(aborted))
+        {
+            await waitDelay(wait, aborted);
+            wait = wait * 2 < maxDatabaseWaitDelay ? wait * 2 : maxDatabaseWaitDelay;
+        }
+    }
+
+    private async Task<bool> MainSessionAnswers(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await ExecuteInScope(sp => DatabaseReadiness.CheckAsync(sp, cancellationToken));
+            return true;
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
     }
 
     /// <summary>
