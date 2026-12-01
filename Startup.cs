@@ -48,7 +48,7 @@ public class Startup
         // terminationGracePeriodSeconds (30s) so the process can exit cleanly before SIGKILL.
         services.Configure<HostOptions>(o =>
         {
-            o.ShutdownTimeout = TimeSpan.FromSeconds(25);
+            o.ShutdownTimeout = PlayerStateBackgroundService.HostShutdownTimeout;
             // A partition watchdog failure must stop the process so the StatefulSet restarts it.
             o.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.StopHost;
         });
