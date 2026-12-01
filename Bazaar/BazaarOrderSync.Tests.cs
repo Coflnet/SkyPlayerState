@@ -170,7 +170,8 @@ public class BazaarOrderSyncTests
         var traceIds = new List<ActivityTraceId>();
         var retries = BazaarOrderSync.Syncs.WithLabels("observe", "retry").Value;
         var attempts = 0;
-        var elapsed = Stopwatch.StartNew();
+        // Task.Delay counts on this clock; Stopwatch is finer and can read just under 10 s when it fires.
+        var started = Environment.TickCount64;
         await BazaarOrderSync.Retry(() => {
             traceIds.Add(Activity.Current.TraceId);
             if (++attempts == 1)
@@ -180,7 +181,7 @@ public class BazaarOrderSyncTests
         Assert.That(traceIds[0], Is.EqualTo(traceIds[1]));
         Assert.That(BazaarOrderSync.Syncs.WithLabels("observe", "retry").Value, Is.EqualTo(retries + 1));
         Assert.That(attempts, Is.EqualTo(2));
-        Assert.That(elapsed.Elapsed, Is.GreaterThanOrEqualTo(TimeSpan.FromSeconds(10)));
+        Assert.That(TimeSpan.FromMilliseconds(Environment.TickCount64 - started), Is.GreaterThanOrEqualTo(TimeSpan.FromSeconds(10)));
     }
 
     [Test]
