@@ -1752,8 +1752,7 @@ public class CollectionListener : UpdateListener
         // The run itself collects nothing (its tier-zone periods are never stored) and the claim period
         // lasts seconds: remember the empty run time and hand it to the claim period's start.
         var claimedToTier = collected.Count > 0 && kuudraLocation != previousLocation
-            && Tasks.KuudraRewardAttribution.IsClaimLocation(previousLocation)
-            && Tasks.KuudraRewardAttribution.HasClaimEvidence(collected);
+            && Tasks.KuudraRewardAttribution.IsClaimLocation(previousLocation);
         info.KuudraPendingRunSeconds = Tasks.KuudraRewardAttribution.UpdatePendingRun(info.KuudraPendingRunSeconds,
             info.LastKuudraTierAt, now, collected.Count == 0 && Tasks.KuudraRewardAttribution.IsTierZone(previousLocation),
             now - periodStart, claimedToTier, out var claimShift);

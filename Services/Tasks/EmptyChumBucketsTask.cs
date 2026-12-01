@@ -54,7 +54,7 @@ public class EmptyChumBucketsTask : MethodTask
 
     // only crafting counts: buckets that come with a period's worth of fishing were placed while fishing
     protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items)
-        => Catches(items) >= MinCatchesPerPlacedBucket * (long)Math.Max(0, items.GetValueOrDefault("FULL_CHUM_BUCKET"));
+        => Catches(items) >= MinCatchesPerPlacedBucket * (long)items.GetValueOrDefault("FULL_CHUM_BUCKET");
 
     private static long Catches(IReadOnlyDictionary<string, int> items)
         => items.Where(kv => kv.Value > 0 && FishingCatches.Contains(kv.Key)).Sum(kv => (long)kv.Value);

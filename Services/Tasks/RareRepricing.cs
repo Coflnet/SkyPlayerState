@@ -61,7 +61,7 @@ internal static class RareRepricing
         }
     }
 
-    /// <summary>Adds stored tags (see <see cref="CountedPart"/>), times <paramref name="weight"/> (a decay).</summary>
+    /// <summary>Adds stored tags, normalized (see <see cref="CountedPart"/>), times <paramref name="weight"/> (a decay).</summary>
     internal static void AddStored(RareTags target, RareTags source, double weight)
     {
         if (source?.Coins == null)
@@ -75,14 +75,6 @@ internal static class RareRepricing
             AddTo(target.Counts, tag, count * weight);
             AddTo(target.CountedCoins, tag, counted * weight);
         }
-    }
-
-    /// <summary>A consistent copy of stored tags: every counted part within its coins, counts only for counted tags.</summary>
-    internal static RareTags Normalized(RareTags source)
-    {
-        var result = RareTags.Empty();
-        AddStored(result, source, 1);
-        return result;
     }
 
     /// <summary>
@@ -110,17 +102,16 @@ internal static class RareRepricing
     }
 
     /// <summary>
-    /// <paramref name="tags"/> (normalized) scaled down so their coins are at most <paramref name="pool"/>: a player row's
+    /// <paramref name="tags"/> scaled down so their coins are at most <paramref name="pool"/>: a player row's
     /// tags can not explain more than its rare pool. Older code decays the pool but not the tags.
     /// </summary>
     internal static RareTags BoundedBy(RareTags tags, double pool)
     {
-        var normalized = Normalized(tags);
-        var sum = normalized.CoinSum;
+        var sum = tags.CoinSum;
         if (sum <= pool || sum <= 0)
-            return normalized;
+            return tags;
         var bounded = RareTags.Empty();
-        AddStored(bounded, normalized, Math.Max(0, pool) / sum);
+        AddStored(bounded, tags, Math.Max(0, pool) / sum);
         return bounded;
     }
 
@@ -132,7 +123,7 @@ internal static class RareRepricing
     internal static double Reprice(double countedCoins, double count, double liveUnit)
     {
         var live = count * liveUnit;
-        if (countedCoins <= 0 || live <= 0 || !double.IsFinite(live))
+        if (live <= 0 || !double.IsFinite(live))
             return countedCoins;
         return Math.Clamp(live, countedCoins * ClampLow, countedCoins * ClampHigh);
     }
@@ -156,9 +147,9 @@ internal static class RareRepricing
         return coins - counted + Reprice(counted, count, liveUnit(tag));
     }
 
-    /// <summary><paramref name="values"/> times <paramref name="factor"/> (a ramp weight), null stays null.</summary>
+    /// <summary><paramref name="values"/> times <paramref name="factor"/> (a ramp weight).</summary>
     internal static Dictionary<string, double> Scaled(Dictionary<string, double> values, double factor)
-        => values?.ToDictionary(e => e.Key, e => e.Value * factor);
+        => values.ToDictionary(e => e.Key, e => e.Value * factor);
 
     private static Dictionary<string, double> OnlyTags(Dictionary<string, double> values, Dictionary<string, double> tags)
         => values?.Where(e => tags.ContainsKey(e.Key)).ToDictionary(e => e.Key, e => e.Value);

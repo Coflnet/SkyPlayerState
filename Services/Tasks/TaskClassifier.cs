@@ -172,7 +172,7 @@ public class TaskClassifier
             if (sig.ExcludeShardItems && hasShard)
                 continue;
             // last, only for the signatures that matched so far (see MethodTask.IsForeignPeriod)
-            if (sig.IsForeignUnlessClaimed(itemsCollected, bulkClaimed))
+            if (sig.IsForeignPeriod(itemsCollected, minutes))
                 continue;
             // evidence items (see DetectionSignature.EvidenceItems): a positive count, or a negative one that is a cost of
             // the task, strengthens the match but their absence never disqualified it above

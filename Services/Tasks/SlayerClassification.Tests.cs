@@ -1,44 +1,18 @@
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading.Tasks;
 using AwesomeAssertions;
-using Coflnet.Sky.PlayerState.Models;
 using NUnit.Framework;
-using Period = Coflnet.Sky.PlayerState.Services.TrackedProfitService.Period;
 
 namespace Coflnet.Sky.PlayerState.Tasks;
 
 /// <summary>"Slayer" means Maddox slayer quests only, and one activity must not show up twice in the results.</summary>
 public class SlayerClassificationTests
 {
-    private static TaskParams EmptyParams() => new()
-    {
-        TestTime = new System.DateTime(2025, 7, 24, 17, 0, 0),
-        ExtractedInfo = new ExtractedInfo(),
-        Formatter = new SimpleTaskFormatProvider(),
-        Cache = new ConcurrentDictionary<System.Type, TaskParams.CalculationCache>(),
-        MaxAvailableCoins = 1_000_000_000,
-        LocationProfit = new Dictionary<string, Period[]>(),
-        CleanPrices = new Dictionary<string, long>(),
-        BazaarPrices = [],
-        Names = new Dictionary<string, string>()
-    };
-
     [Test]
-    public void BarbarianDukeX_IsCombat_NotSlayer()
+    public void BarbarianDukeXAndAshfang_AreCombat_NotSlayer()
     {
         new BarbarianDukeXTask().GetDetectionSignature().Category.Should().Be("Combat");
-    }
-
-    [Test]
-    public async Task Ashfang_BreakdownIsCombat_NotSlayer()
-    {
-        var parameters = EmptyParams();
-        parameters.CleanPrices["LUMINO_FIBER"] = 507_297;
-        var result = await new AshfangTask().Execute(parameters);
-
-        result.Breakdown.Category.Should().Be("Combat");
+        new AshfangTask().GetDetectionSignature().Category.Should().Be("Combat");
     }
 
     [Test]

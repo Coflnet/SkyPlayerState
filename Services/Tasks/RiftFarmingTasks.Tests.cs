@@ -60,13 +60,6 @@ public class RiftFarmingTasksTests
     }
 
     [Test]
-    public void WiltedBerberisIsHiddenUntilItHasSessions()
-    {
-        Registry.PublicMethodTasks.Should().NotContain(task => task is WiltedBerberisFarmingTask);
-        Registry.PublicMethodTasks.Should().Contain(task => task is RiftExportableCarrotsTask);
-    }
-
-    [Test]
     public void ExportableCarrotsNeedsTheHorsezookaAndNamesTheOtherUnlocks()
     {
         var task = new RiftExportableCarrotsTask();

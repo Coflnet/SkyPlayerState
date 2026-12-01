@@ -427,7 +427,7 @@ public class TaskAggregateService
             row.Players.UnionWith(existing.Players);
         if (existing.RarePlayers != null)
             (row.RarePlayers ??= new()).UnionWith(existing.RarePlayers);
-        AddExistingRareItems(row, existing);
+        RareRepricing.AddStored(RareTags.Of(row), RareTags.Of(existing), 1);
         UndeclaredPool.AddExisting(row, existing);
     }
 
@@ -440,19 +440,6 @@ public class TaskAggregateService
     private static void TrimRareItems(TaskBucketAggregateRow row)
         => RareRepricing.Trimmed(RareTags.Of(row), RareItemLimit).WriteTo(row);
 
-    /// <summary>
-    /// Adds the existing row's rare tags to the flushed row, normalized (see <see cref="RareRepricing.CountedPart"/>): the
-    /// coins older code added without units stay at face value.
-    /// </summary>
-    private static void AddExistingRareItems(TaskBucketAggregateRow row, TaskBucketAggregateRow existing)
-    {
-        if (existing.RareItemCoins == null)
-            return;
-        var merged = RareRepricing.Normalized(RareTags.Of(row));
-        RareRepricing.AddStored(merged, RareTags.Of(existing), 1);
-        merged.WriteTo(row);
-    }
-
     private static void TrimRow(TaskBucketAggregateRow row, int limit, TrimRules rules)
     {
         if (row.ItemCounts.Count > limit)
@@ -461,7 +448,7 @@ public class TaskAggregateService
         row.ItemRefValues = row.ItemCounts.Keys.ToDictionary(tag => tag, tag => row.ItemRefValues.GetValueOrDefault(tag));
     }
 
-    private static void AddInto(Dictionary<string, double> target, Dictionary<string, double> source)
+    internal static void AddInto(Dictionary<string, double> target, Dictionary<string, double> source)
     {
         foreach (var (tag, value) in source)
             target[tag] = target.GetValueOrDefault(tag) + value;

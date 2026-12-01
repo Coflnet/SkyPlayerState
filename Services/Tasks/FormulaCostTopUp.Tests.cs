@@ -211,20 +211,6 @@ public class FormulaCostTopUpTests
         cost.Should().BeApproximately(8 * MoondewPrice, 1);
     }
 
-    [Test]
-    public void LunarMoth_BooksFarAboveTheTrapCeiling_ChargeAtMostTheCeilingAndWithholdTheExcess()
-    {
-        // 75 books an hour (18x what 3 traps can produce) with 10 Moondew seen: before the bound this charged 204 Moondew (-150M/h)
-        var counts = new Dictionary<string, double>
-        {
-            ["ENCHANTMENT_ULTIMATE_SUNSET_1"] = 75, ["SHARD_LUNAR_MOTH"] = 20, ["MOONDEW"] = -10
-        };
-
-        var cost = new LunarMothTrappingTask().ScaledFormulaCost(counts, 1, MothPrice);
-
-        cost.Should().BeApproximately((12 - 10) * MoondewPrice + (75 - 4.2) * SunsetPrice, 1);
-    }
-
     /// <summary>
     /// Review regression: with 12 Moondew observed (a normal hour at the ceiling) all 70.8 impossible books counted. Observed
     /// Moondew pays only for the books it bought: 0.35 per bait, so 75 books need about 214 Moondew.

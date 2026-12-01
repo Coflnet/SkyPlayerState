@@ -368,16 +368,10 @@ public class TaskPeriodFolder
         }
 
         public void Deconstruct(out Dictionary<string, double> commonCounts, out double rareCoins, out double itemValue,
-            out Dictionary<string, double> rareItemCoins)
+            out Dictionary<string, double> rareItemCoins, out Dictionary<string, double> rareItemCounts)
         {
             Deconstruct(out commonCounts, out rareCoins, out itemValue);
             rareItemCoins = RareItemCoins;
-        }
-
-        public void Deconstruct(out Dictionary<string, double> commonCounts, out double rareCoins, out double itemValue,
-            out Dictionary<string, double> rareItemCoins, out Dictionary<string, double> rareItemCounts)
-        {
-            Deconstruct(out commonCounts, out rareCoins, out itemValue, out rareItemCoins);
             rareItemCounts = RareItemCounts;
         }
     }

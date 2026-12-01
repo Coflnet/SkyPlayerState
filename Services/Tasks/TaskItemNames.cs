@@ -17,25 +17,17 @@ public static class TaskItemNames
     {
         ["INK_SACK"] = "Ink Sac",
         ["SULPHUR_ORE"] = "Sulphur",
-        ["SULPHUR"] = "Sulphur",
         ["ENCHANTED_ENDSTONE"] = "Enchanted End Stone",
-        ["ENDSTONE"] = "End Stone",
         ["ENCHANTED_NETHER_STALK"] = "Enchanted Nether Wart",
         ["NETHER_STALK"] = "Nether Wart",
-        ["RAW_FISH"] = "Raw Fish",
         ["WATER_LILY"] = "Lily Pad",
         ["ENCHANTED_WATER_LILY"] = "Enchanted Lily Pad",
         ["LOG"] = "Oak Wood",
         ["LOG_2"] = "Acacia Wood",
-        ["SUGAR_CANE"] = "Sugar Cane",
-        ["MUSHROOM_COLLECTION"] = "Mushroom",
         ["POTATO_ITEM"] = "Potato",
         ["CARROT_ITEM"] = "Carrot",
-        ["RAW_CHICKEN"] = "Raw Chicken",
         ["MITHRIL_ORE"] = "Mithril",
         ["TITANIUM_ORE"] = "Titanium",
-        ["WHITE_GIFT"] = "White Gift",
-        ["SLIME_BALL"] = "Slimeball",
         ["BUILDER_CACTUS"] = "Cactus",
         ["DOUBLE_PLANT"] = "Sunflower"
     };
@@ -47,8 +39,6 @@ public static class TaskItemNames
     /// <summary>"ENCHANTED_COBBLESTONE" becomes "Enchanted Cobblestone", "SHARD_X" the shard's real name, gems and essences their item names.</summary>
     public static string Readable(string tag)
     {
-        if (string.IsNullOrWhiteSpace(tag))
-            return tag;
         if (Irregular.TryGetValue(tag, out var known))
             return known;
         if (tag.StartsWith(ShardPrefix, StringComparison.OrdinalIgnoreCase))
