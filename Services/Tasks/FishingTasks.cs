@@ -648,9 +648,6 @@ public class QuarryFishingHuntingTask : BaseFishingTask
     protected override HashSet<string> Locations => ["The Quarry", "Quarry"];
     protected override HashSet<string> DetectionItems => FishingEvidence.Water;
     protected override bool RequireShardItems => true;
-    protected override string HowTo =>
-        "Use /warp hub and fish in any pond of the Hub, most often at the Village, or in the Spider's Den. "
-        + "Use a Salt from the Bazaar before you kill a sea creature: your Charm Chance decides whether you get its shard. Sell the shards on the Bazaar.";
     protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200)];
 }
 public class CrimsonFishingHuntingTask : BaseFishingTask
@@ -678,9 +675,6 @@ public class FestivalFishingHuntingTask : BaseFishingTask
     protected override HashSet<string> Locations => ["Festival Plaza", "Jerry's Workshop"];
     protected override HashSet<string> DetectionItems => FishingEvidence.Water;
     protected override bool RequireShardItems => true;
-    protected override string HowTo =>
-        "Use /warp hub and fish in any pond of the Hub, most often at the Village, or in the Spider's Den. "
-        + "Use a Salt from the Bazaar before you kill a sea creature: your Charm Chance decides whether you get its shard. Sell the shards on the Bazaar.";
     protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200)];
 }
 public class SquidFishingHuntingTask : BaseFishingTask
@@ -767,9 +761,6 @@ public class OasisFishingHuntingTask : BaseFishingTask
     protected override HashSet<string> Locations => ["Oasis", "Mushroom Desert"];
     protected override HashSet<string> DetectionItems => FishingEvidence.Water;
     protected override bool RequireShardItems => true;
-    protected override string HowTo =>
-        "Use /warp hub and fish in any pond of the Hub, most often at the Village, or in the Spider's Den. "
-        + "Use a Salt from the Bazaar before you kill a sea creature: your Charm Chance decides whether you get its shard. Sell the shards on the Bazaar.";
     protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200)];
 }
 public class WaterFishingHuntingTask : BaseFishingTask

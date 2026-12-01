@@ -34,7 +34,6 @@ public class KeyGuardianTask : MethodTask
     protected override List<MethodDrop> FormulaDrops =>
         [new("JUNGLE_KEY", KillsPerHour), new("FLAWED_AMETHYST_GEM", KillsPerHour * FlawedAmethystPerKill)];
 
-    protected override string Where => "Jungle";
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Key_Guardian";
     protected override string HowTo =>
         "Use /warp crystals (the Crystal Hollows need Mining 12 and Heart of the Mountain 4) and go to the Jungle. The Key Guardian lives in one of the two granite towers there. "

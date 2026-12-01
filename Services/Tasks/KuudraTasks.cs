@@ -54,8 +54,8 @@ public abstract class BaseKuudraTask : MethodTask
         .. KuudraKeyCost.KeyTags
     ];
     /// <summary>
-    /// Kuudra Teeth one paid chest gives on average, 0 when not known: the paid chest's guaranteed teeth plus the expected
-    /// teeth of its rolled slots. A tier that knows it declares the paid chest's guaranteed loot in its
+    /// Kuudra Teeth one paid chest gives on average (every tier has them, 0 for the tier-less claims task): the paid chest's
+    /// guaranteed teeth plus the expected teeth of its rolled slots. A tier declares the paid chest's guaranteed loot in its
     /// <see cref="FormulaDrops"/> (<see cref="PaidChestFormulaDrops"/>) and charges the key in the formula baseline.
     /// <para>
     /// Every tooth comes from the paid chest: the free chest holds only Crimson Essence (wiki Kuudra loot tables), so the
@@ -80,8 +80,7 @@ public abstract class BaseKuudraTask : MethodTask
     /// value. Never seen in the counts (0 SHARD_KRAKEN in 3,733 Kuudra tier periods, 2026-11-21..28), so an estimated
     /// chest's shard is always credited.
     /// </summary>
-    protected virtual double PaidChestKrakenShards => 0;
-    private bool EstimatesPaidChests => TeethPerPaidChest > 0 && KuudraKeyCost.OfTier(KuudraTier) != null;
+    private const double PaidChestKrakenShards = 1;
 
     /// <summary>
     /// Formula drops of one paid chest and one free chest (<paramref name="freeChestEssence"/>) per run. Teeth first: they
@@ -98,7 +97,7 @@ public abstract class BaseKuudraTask : MethodTask
     /// <see cref="ScaledFormulaCost"/>.
     /// </summary>
     protected override List<MethodDrop> FormulaCosts =>
-        EstimatesPaidChests ? [new(KuudraKeyCost.OfTier(KuudraTier).Tag, ActionsPerHour)] : [];
+        KuudraKeyCost.OfTier(KuudraTier) is { } key ? [new(key.Tag, ActionsPerHour)] : [];
 
     /// <summary>
     /// The keys of this tier's paid chests in <paramref name="itemCounts"/> (absolute counts over the window, or per hour
@@ -174,7 +173,7 @@ public abstract class BaseKuudraTask : MethodTask
     private double MaxPaidChests(double hours) => 2 * ActionsPerHour * hours;
 
     private double EstimatedPaidChests(Dictionary<string, double> itemCounts)
-        => EstimatesPaidChests ? Math.Max(0, itemCounts.GetValueOrDefault("KUUDRA_TEETH")) / TeethPerPaidChest : 0;
+        => Math.Max(0, itemCounts.GetValueOrDefault("KUUDRA_TEETH")) / TeethPerPaidChest;
 
     /// <summary>
     /// The coins booked for the confirmed opens when the caller values the chest cost at 0 (rate mode off): at most the
@@ -215,7 +214,6 @@ public class KuudraT1Task : BaseKuudraTask
     protected override List<MethodDrop> FormulaDrops => PaidChestFormulaDrops(1.5);
     protected override double TeethPerPaidChest => 1;
     protected override double PaidChestEssence => 80;
-    protected override double PaidChestKrakenShards => 1;
     protected override double ActionsPerHour => 12;
     protected override string HowTo => "Have Elle take you to Kuudra Basic (T1) from the Forgotten Skull on the Crimson Isle. Fish up supply crates with a lava rod, build and fuel the ballista, then fire at Kuudra. A matching Kuudra Key opens the paid chest; compare its cost with the loot.";
 }
@@ -228,7 +226,6 @@ public class KuudraT2Task : BaseKuudraTask
     protected override List<MethodDrop> FormulaDrops => PaidChestFormulaDrops(18);
     protected override double TeethPerPaidChest => 1;
     protected override double PaidChestEssence => 200;
-    protected override double PaidChestKrakenShards => 1;
     protected override double ActionsPerHour => 10;
     protected override string HowTo => "Queue for Kuudra Hot (T2). Needs Basic cleared and 1,000 reputation; better gear than T1 is recommended, drops more Crimson Essence.";
 }
@@ -241,7 +238,6 @@ public class KuudraT3Task : BaseKuudraTask
     protected override List<MethodDrop> FormulaDrops => PaidChestFormulaDrops(27.5);
     protected override double TeethPerPaidChest => 2.34; // 2 + 5 at 6.87%
     protected override double PaidChestEssence => 400;
-    protected override double PaidChestKrakenShards => 1;
     protected override double ActionsPerHour => 8;
     protected override string HowTo => "Queue for Kuudra Burning (T3). Needs Hot cleared and 3,000 reputation. Coordinate supplies, construction and the stun/damage phases with your party.";
 }
@@ -254,7 +250,6 @@ public class KuudraT4Task : BaseKuudraTask
     protected override List<MethodDrop> FormulaDrops => PaidChestFormulaDrops(100);
     protected override double TeethPerPaidChest => 2.43; // 2 + 5 at 5.7% + 25 at 0.57%
     protected override double PaidChestEssence => 800;
-    protected override double PaidChestKrakenShards => 1;
     protected override double ActionsPerHour => 6;
     protected override string HowTo => "Queue for Kuudra Fiery (T4). Needs Burning cleared and 7,000 reputation. Coordinate supplies, construction and the stun/damage phases; bring gear appropriate to your role.";
 }
@@ -271,7 +266,6 @@ public class KuudraT5Task : BaseKuudraTask
     /// </summary>
     protected override List<MethodDrop> FormulaDrops => PaidChestFormulaDrops(200);
     protected override double PaidChestEssence => 2_000;
-    protected override double PaidChestKrakenShards => 1;
     /// <summary>
     /// 3 guaranteed plus the rolled slots' 25 (0.59%) and 100 (0.06%) teeth (vexo INFERNAL_SLOT tables): 3.2. Consistent
     /// with production (2026-11-27 audit, 104 h of T5): 2,900 teeth over 1,311 player runs (distinct player and server;
@@ -279,8 +273,7 @@ public class KuudraT5Task : BaseKuudraTask
     /// players who claimed any loot, so 3.2 per chest stands for fewer chests than runs.
     /// </summary>
     protected override double TeethPerPaidChest => 3.2;
-    private const double RunsPerHour = 5;
-    protected override double ActionsPerHour => RunsPerHour;
+    protected override double ActionsPerHour => 5;
     protected override string HowTo => "Queue for Kuudra Infernal (T5). Needs Fiery cleared and 12,000 reputation. Bring an experienced party of 4 and gear for the final Kuudra damage phase. Compare paid chest loot with the Infernal Kuudra Key cost before claiming.";
 }
 

@@ -66,8 +66,8 @@ public static class KuudraRewardAttribution
     /// <see cref="DeclaredLoot.KuudraChest"/>, without the <see cref="BulkChestLoot"/>. Read at call time: DeclaredLoot's
     /// own static init reads <see cref="ClaimLootTags"/>, a static copy here would close the cycle.
     /// </summary>
-    public static bool IsPaidChestSlotLoot(string tag)
-        => tag != null && !BulkChestLoot.Contains(tag) && DeclaredLoot.KuudraChest.Contains(tag);
+    private static bool IsPaidChestSlotLoot(string tag)
+        => !BulkChestLoot.Contains(tag) && DeclaredLoot.KuudraChest.Contains(tag);
 
     /// <summary>
     /// True when the items prove a Kuudra chest was claimed: a paid chest slot item gained (<see cref="IsPaidChestSlotLoot"/>,
@@ -75,10 +75,8 @@ public static class KuudraRewardAttribution
     /// a Kuudra key used from the inventory (a negative key count; DungeonRewardListener then books no KUUDRA_PAID_CHEST,
     /// only the chest's essence).
     /// </summary>
-    public static bool HasClaimEvidence(IReadOnlyDictionary<string, int> items)
+    private static bool HasClaimEvidence(IReadOnlyDictionary<string, int> items)
     {
-        if (items == null)
-            return false;
         if (items.GetValueOrDefault(PseudoItems.KUUDRA_PAID_CHEST) < 0 || UsedAKey(items))
             return true;
         return items.Any(kv => kv.Value > 0 && IsPaidChestSlotLoot(kv.Key));

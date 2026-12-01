@@ -32,7 +32,7 @@ public class TaskEstimationTests
         var task = new FossilExcavationTask();
 
         var rows = TaskEstimator.BuildCostRows(task, counts, 7200, prices);
-        var published = TaskEstimator.WithCostRows(TaskEstimator.BuildDrops(task, counts, 7200, prices), rows);
+        List<TaskDropRate> published = [.. TaskEstimator.BuildDrops(task, counts, 7200, prices), .. rows];
 
         var scrap = rows.Should().ContainSingle().Which;
         scrap.ItemTag.Should().Be("SUSPICIOUS_SCRAP");

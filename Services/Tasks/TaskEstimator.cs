@@ -339,10 +339,12 @@ public class TaskEstimator
             Contributors = globalContributors,
             CurrentDoers = doers,
             DoersChange20m = deltas.GetValueOrDefault(name),
-            Drops = WithCostRows(
-                WithRareDrops(BuildDrops(task, dropCounts, dropSeconds, prices),
+            Drops =
+            [
+                .. WithRareDrops(BuildDrops(task, dropCounts, dropSeconds, prices),
                     p > 0.5 && personal != null ? null : BuildRareDrops(task, dropAgg, prices)),
-                BuildCostRows(task, dropCounts, dropSeconds, prices)),
+                .. BuildCostRows(task, dropCounts, dropSeconds, prices)
+            ],
             Requirements = task.AllRequirements.Select(TaskRequirementInfo.From).ToList(),
             TraceId = span?.TraceId.ToString() ?? System.Diagnostics.Activity.Current?.TraceId.ToString(),
             WikiUrl = task.WikiUrlForTest,
@@ -532,19 +534,10 @@ public class TaskEstimator
                 merged.ItemCounts[tag] = merged.ItemCounts.GetValueOrDefault(tag) + count;
             merged.Contributors.UnionWith(agg.Contributors);
             merged.RareContributors.UnionWith(agg.RareContributors);
-            MergeRareItems(merged, agg);
+            RareRepricing.AddStored(RareTags.Of(merged), RareTags.Of(agg), 1);
             UndeclaredPool.Merge(merged, agg);
         }
         return merged;
-    }
-
-    private static void MergeRareItems(BucketAggregate merged, BucketAggregate agg)
-        => RareRepricing.AddStored(RareTags.Of(merged), RareTags.Of(agg), 1);
-
-    private static void AddInto(Dictionary<string, double> target, Dictionary<string, double> source)
-    {
-        foreach (var (tag, value) in source)
-            target[tag] = target.GetValueOrDefault(tag) + value;
     }
 
     /// <summary>
@@ -606,7 +599,7 @@ public class TaskEstimator
         if (!TaskRateOptions.FullValueRates)
             return agg.EffectiveRareItemCoins().ToDictionary(e => e.Key, e => e.Value * driftScale);
         var result = RareRepricing.LiveItemCoins(RareTags.Of(agg), tag => UnitValue(tag, prices));
-        AddInto(result, agg.PromotedUndeclaredItemCoins);
+        TaskAggregateService.AddInto(result, agg.PromotedUndeclaredItemCoins);
         return result;
     }
 
@@ -766,10 +759,6 @@ public class TaskEstimator
 
     /// <summary>Most cost rows listed per task, besides the <see cref="PublishedDropLimit"/> positive drops.</summary>
     internal const int PublishedCostLimit = 10;
-
-    /// <summary>The positive drops followed by the cost rows (biggest cost first); costs are never merged into drops.</summary>
-    internal static List<TaskDropRate> WithCostRows(List<TaskDropRate> drops, List<TaskDropRate> costRows)
-        => drops.Concat(costRows).ToList();
 
     /// <summary>
     /// What the task spends as rows with a negative rate and a negative contribution (rate times the positive

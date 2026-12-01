@@ -205,7 +205,7 @@ public abstract class MethodTask : ProfitTask
         var scaledHours = CostHours(itemCounts, hours);
         if (scaledHours == null)
             return [];
-        return FormulaCosts.Select(c => UnobservedLine(c, itemCounts, scaledHours.Value, priceOf)).Where(l => l.Count > 0).ToList();
+        return FormulaCosts.Select(c => UnobservedLine(c, itemCounts, scaledHours.Value, priceOf)).ToList();
     }
 
     /// <summary>
@@ -462,7 +462,7 @@ public abstract class MethodTask : ProfitTask
     /// <summary>The items to show as proof of doing it right: the formula drops by rate, else the detection items in name order, at most four.</summary>
     private List<string> TrackedItemTags()
     {
-        var drops = FormulaDrops.Where(d => d.RatePerHour > 0).OrderByDescending(d => d.RatePerHour).Select(d => d.ItemTag);
+        var drops = FormulaDrops.OrderByDescending(d => d.RatePerHour).Select(d => d.ItemTag);
         var source = drops.Any() ? drops : DetectionItems.OrderBy(tag => tag, StringComparer.Ordinal);
         return source.Distinct().Take(4).ToList();
     }
@@ -716,7 +716,7 @@ public abstract class MethodTask : ProfitTask
         ExcludedZones, BulkClaim, BulkYield, IsForeignPeriod);
 
     /// <summary>
-    /// A rule a fixed veto list cannot express (a ratio of two items, a veto lifted by a consumed item): true when the
+    /// A rule a fixed veto list cannot express (a ratio of two items): true when the
     /// period's items show another activity, so it is never this task's unless <see cref="BulkClaim"/> calls it bulk.
     /// Applies to classification and to <see cref="FindMatchingPeriods"/>. Default: no period is foreign.
     /// </summary>

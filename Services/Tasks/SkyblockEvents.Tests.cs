@@ -282,7 +282,8 @@ public class SkyblockEventsTests
             {
                 Key = "diaz", Name = "Diaz", Perks = [new() { Name = "Shopping Spree", Description = "Cheaper stuff" }]
             });
-        var mayors = new CurrentMayorService(mayorApi.Object, NullLogger<CurrentMayorService>.Instance);
+        var mayors = new CurrentMayorService(mayorApi.Object, NullLogger<CurrentMayorService>.Instance,
+            new Mock<Mayor.Client.Api.IElectionPeriodsApi>().Object);
         var registry = new TaskRegistry();
 
         var estimates = await Estimator(registry, mayors).GetCommunityEstimates([]);
@@ -300,7 +301,8 @@ public class SkyblockEventsTests
         var mayorApi = new Mock<Mayor.Client.Api.IMayorApi>();
         mayorApi.Setup(a => a.MayorCurrentGetAsync(It.IsAny<int>(), It.IsAny<System.Threading.CancellationToken>()))
             .ThrowsAsync(new Exception("mayor service down"));
-        var mayors = new CurrentMayorService(mayorApi.Object, NullLogger<CurrentMayorService>.Instance);
+        var mayors = new CurrentMayorService(mayorApi.Object, NullLogger<CurrentMayorService>.Instance,
+            new Mock<Mayor.Client.Api.IElectionPeriodsApi>().Object);
 
         var estimates = await Estimator(new TaskRegistry(), mayors).GetCommunityEstimates([]);
 

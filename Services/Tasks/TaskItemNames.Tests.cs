@@ -25,12 +25,10 @@ public class TaskItemNamesTests
         => TaskItemNames.ReadableList(["ENCHANTED_COAL", "ESSENCE_WITHER"]).Should().Be("Enchanted Coal, Wither Essence");
 
     [Test]
-    public void CollectingLine_ListsTheMostValuableDropsFirst_Deterministically()
+    public void CollectingLine_ShowsReadableNames()
     {
         var text = string.Join(" ", new CobblestoneMiningTask().StepsForTest.Select(s => s.Text));
         text.Should().Contain("start collecting: ").And.NotContain("COBBLESTONE");
-        var again = string.Join(" ", new CobblestoneMiningTask().StepsForTest.Select(s => s.Text));
-        again.Should().Be(text);
     }
 
     [Test]

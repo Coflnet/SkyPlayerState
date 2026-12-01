@@ -58,11 +58,7 @@ public class EnderNodesTask : BaseMiningTask
     protected override HashSet<string> Locations => ["The End"];
     // Mite Gel, gauntlets, geodes, shulkers, Magical Runes and Shrimp only drop from nodes; Grand/Titanic exp bottles
     // have no other source in The End (Stonk miners get no Nest Endermites and so no Mite Gel, only the bottles)
-    protected override HashSet<string> DetectionItems =>
-    [
-        "MITE_GEL", "ENDER_GAUNTLET", "ENDSTONE_GEODE", "END_STONE_SHULKER", "RUNE_MAGIC", "SHRIMP_THE_FISH",
-        "GRAND_EXP_BOTTLE", "TITANIC_EXP_BOTTLE"
-    ];
+    protected override HashSet<string> DetectionItems => [.. NodeOnlyLoot, "MITE_GEL", "GRAND_EXP_BOTTLE"];
     protected override Dictionary<string, HashSet<string>> ZoneExcludedItems => new() { ["The End"] = [.. FightDrops] };
     protected override BulkItemRule BulkClaim => NodeBulk;
     // one Mite Gel is worth ~560 pearls, so without this a zealot period with a gel or two outvalued its pearls
