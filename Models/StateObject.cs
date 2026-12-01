@@ -104,6 +104,12 @@ public class StateObject
     [IgnoreMember]
     [System.Text.Json.Serialization.JsonIgnore]
     public DateTime LastAccess { get; internal set; }
+    /// <summary>
+    /// Updates that may have changed only part of this state. Only use while holding <see cref="Lock"/>.
+    /// </summary>
+    [IgnoreMember]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public readonly HashSet<UpdateMessage> UnfinishedUpdates = new();
 
     public StateObject()
     {

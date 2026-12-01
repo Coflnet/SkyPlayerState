@@ -187,4 +187,70 @@ public class PersistenceServiceTests
         var copy = new Inventory { Serialized = written! }.GetStateObject();
         Assert.That(copy.PurseHistory.Select(p => p.Amount), Is.EqualTo(new[] { 1d, 2d }));
     }
+
+    [Test]
+    public async System.Threading.Tasks.Task ForceSaveThatFinishesLateWritesTheStateItWasGiven()
+    {
+        var (service, connect, inserted, _) = ServiceWithPendingTable();
+        var state = new StateObject { PlayerId = "latePlayer" };
+        state.McInfo.Name = "given";
+
+        var save = service.ForceSave(state);
+        state.McInfo.Name = "newer";
+        connect();
+        await save.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.That(new Inventory { Serialized = inserted.Single() }.GetStateObject().McInfo.Name, Is.EqualTo("given"));
+    }
+
+    [TestCase(false, 1)]
+    [TestCase(true, 0)]
+    public async System.Threading.Tasks.Task BackgroundSavesSkipUnfinishedStatesOnlyDuringShutdown(bool stopping, int expectedWrites)
+    {
+        var (service, connect, inserted, redisWrites) = ServiceWithPendingTable();
+        connect();
+        var state = new StateObject { PlayerId = "unfinishedPlayer" };
+        // new members are used by name, so this file also compiles on the base version
+        var unfinished = (HashSet<UpdateMessage>)typeof(StateObject).GetField("UnfinishedUpdates")!.GetValue(state)!;
+        unfinished.Add(new UpdateMessage());
+        if (stopping)
+            typeof(PersistenceService).GetMethod("StopSavingUnfinishedStates")!.Invoke(service, null);
+
+        await service.SaveStateObject(state);
+
+        Assert.That(inserted, Has.Count.EqualTo(expectedWrites));
+        Assert.That(redisWrites(), Is.EqualTo(expectedWrites));
+    }
+
+    private static (PersistenceService Service, Action Connect, List<byte[]> Inserted, Func<int> RedisWrites) ServiceWithPendingTable()
+    {
+        var inserted = new List<byte[]>();
+        var prepared = new Mock<global::Cassandra.PreparedStatement>();
+        prepared.Setup(p => p.Bind(It.IsAny<object[]>()))
+            .Callback((object[] values) => inserted.Add(values.OfType<byte[]>().Single()))
+            .Returns(new Mock<global::Cassandra.BoundStatement>().Object);
+        var session = new Mock<global::Cassandra.ISession>();
+        session.Setup(s => s.PrepareAsync(It.IsAny<string>())).ReturnsAsync(prepared.Object);
+        session.Setup(s => s.ExecuteAsync(It.IsAny<global::Cassandra.IStatement>(), It.IsAny<string>()))
+            .ReturnsAsync(new global::Cassandra.RowSet());
+        session.SetupGet(s => s.Cluster).Returns(global::Cassandra.Cluster.Builder().AddContactPoint("127.0.0.1").Build());
+        var database = new Mock<StackExchange.Redis.IDatabase>();
+        var redis = new Mock<StackExchange.Redis.IConnectionMultiplexer>();
+        redis.Setup(r => r.GetDatabase(It.IsAny<int>(), It.IsAny<object>())).Returns(database.Object);
+        var service = new PersistenceService(new Mock<ICassandraService>().Object,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<PersistenceService>.Instance, redis.Object);
+
+        const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var tableLock = (System.Threading.SemaphoreSlim)typeof(PersistenceService).GetField("tableLock", hidden)!.GetValue(service)!;
+        tableLock.Wait();
+        void Connect()
+        {
+            var mapping = new global::Cassandra.Mapping.MappingConfiguration()
+                .Define(new global::Cassandra.Mapping.Map<Inventory>().PartitionKey(t => t.PlayerId));
+            typeof(PersistenceService).GetField("_table", hidden)!.SetValue(service,
+                new global::Cassandra.Data.Linq.Table<Inventory>(session.Object, mapping, "skyPlayerState"));
+            tableLock.Release();
+        }
+        return (service, Connect, inserted, () => database.Invocations.Count(i => i.Method.Name == "StringSetAsync"));
+    }
 }
