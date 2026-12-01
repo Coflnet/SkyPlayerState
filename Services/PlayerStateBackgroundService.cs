@@ -302,6 +302,9 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
     {
         // stop consuming first so no new updates land while we flush
         await base.StopAsync(cancellationToken);
+        // a stuck consumer uses up the host's 25s limit, so give the flush a few of the 5s left until SIGKILL
+        using var lateLimit = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        var flushToken = cancellationToken.IsCancellationRequested ? lateLimit.Token : cancellationToken;
         var total = States.Count;
         logger.LogInformation("Shutdown: flushing {count} in-memory player states to cassandra", total);
         var sw = Stopwatch.StartNew();
@@ -314,7 +317,7 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
             try
             {
                 // honour the per-player lock so we don't serialize a state mid-update
-                await state.Lock.WaitAsync(cancellationToken);
+                await state.Lock.WaitAsync(flushToken);
                 try
                 {
                     await persistenceService.ForceSave(state);
