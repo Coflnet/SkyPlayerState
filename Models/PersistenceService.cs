@@ -41,22 +41,23 @@ public class PersistenceService : IPersistenceService
     private static readonly Prometheus.Counter redisSyncCount = Prometheus.Metrics.CreateCounter(
         "sky_playerstate_redis_sync_total",
         "Total number of player states synced to redis for near-real-time reads.");
+    private static readonly Prometheus.Counter sharedSnapshotCount = Prometheus.Metrics.CreateCounter(
+        "sky_playerstate_shared_snapshot_total",
+        "Total number of player state snapshots reused for Redis sync and Cassandra persistence.");
     private static readonly Prometheus.Counter redisHitCount = Prometheus.Metrics.CreateCounter(
         "sky_playerstate_redis_read_total",
         "Player state reads served, labelled by source (redis hit vs cassandra fallback).",
         new Prometheus.CounterConfiguration { LabelNames = new[] { "source" } });
-    private ConcurrentDictionary<string, DateTime> lastSaveLock = new();
+    // A key reserves the Cassandra save slot. Its value is the latest state queued while the slot is held.
+    private readonly Dictionary<string, StateObject?> cassandraSaves = new();
     private ConcurrentDictionary<string, byte[]> savedHashList = new();
-    private ConcurrentDictionary<string, Task> saveTasks = new();
     // independent of the 8s cassandra throttle: bounds how often we (re)serialize and push to
     // redis per player. There are hundreds of updates/s overall, so without this we'd burn cpu
     // serializing and saturate redis network for no extra freshness.
-    private ConcurrentDictionary<string, DateTime> redisNextSync = new();
+    private readonly Dictionary<string, DateTime> redisNextSync = new();
     private static readonly TimeSpan redisSyncThrottle = TimeSpan.FromSeconds(1);
-    // A delete has to win against saves that were already queued for that player. QueueDelayedSave
-    // holds a reference to the live StateObject and fires up to saveThrottle later, which would
-    // write the deleted state straight back. Blocking saves for a while after the delete lets those
-    // in-flight tasks drain without resurrecting anything.
+    // A queued save holds the live state and could write it back after deletion.
+    // Blocking saves for a while lets queued work drain without resurrecting the state.
     private ConcurrentDictionary<string, DateTime> deletedUntil = new();
     private static readonly TimeSpan deleteBlockDuration = TimeSpan.FromMinutes(5);
     // kept short on purpose: cassandra is the durable store and catches up within saveThrottle (8s),
@@ -139,30 +140,18 @@ public class PersistenceService : IPersistenceService
         return result.GetStateObject();
     }
 
-    /// <summary>
-    /// Pushes the current state to redis for near-real-time reads, throttled to once per second
-    /// per player and independent of the (8s) cassandra throttle. Best-effort: any failure is
-    /// logged and swallowed so it can never fail or stall the update pipeline.
-    /// </summary>
-    private async Task SyncToRedis(StateObject stateObject)
+    private async Task SyncToRedis(Inventory snapshot)
     {
-        if (StateObject.IsAnonymous(stateObject.PlayerId))
+        if (IsBlockedByDelete(snapshot.PlayerId))
             return;
-        var now = DateTime.UtcNow;
-        if (redisNextSync.TryGetValue(stateObject.PlayerId, out var next) && now < next)
-            return;
-        // reserve the slot before doing the work so concurrent updates for the same player don't
-        // all serialize; on failure we still back off a second rather than hammering redis.
-        redisNextSync[stateObject.PlayerId] = now + redisSyncThrottle;
         try
         {
-            var serialized = (await Snapshot(stateObject)).Serialized;
-            await redis.GetDatabase().StringSetAsync(RedisKeyFor(stateObject.PlayerId), serialized, redisTtl);
+            await redis.GetDatabase().StringSetAsync(RedisKeyFor(snapshot.PlayerId), snapshot.Serialized, redisTtl);
             redisSyncCount.Inc();
         }
         catch (Exception e)
         {
-            logger.LogError(e, "failed to sync state to redis for {playerId}", stateObject.PlayerId);
+            logger.LogError(e, "failed to sync state to redis for {playerId}", snapshot.PlayerId);
         }
     }
 
@@ -183,67 +172,119 @@ public class PersistenceService : IPersistenceService
         }
     }
 
-    public async Task SaveStateObject(StateObject stateObject)
-    {
-        await SaveStateObject(stateObject, false);
-    }
-
     private static readonly TimeSpan saveThrottle = TimeSpan.FromSeconds(8);
 
-    public async Task SaveStateObject(StateObject stateObject, bool recursive)
+    public async Task SaveStateObject(StateObject stateObject)
     {
-        // Anonymous/unidentified states have no valid partition key (and would all collide on one
-        // shared bucket). Skip every persistence path for them, including the redis mirror below.
-        if (StateObject.IsAnonymous(stateObject.PlayerId))
+        var playerId = stateObject.PlayerId;
+        if (StateObject.IsAnonymous(playerId))
         {
             stateSaveSkippedAnonymousCount.Inc();
             return;
         }
-        if (IsBlockedByDelete(stateObject.PlayerId))
+        if (IsBlockedByDelete(playerId))
             return;
-        // Near-real-time mirror to redis (own 1s throttle), independent of the 8s cassandra save
-        // below. Driven off the same per-update call site so every processed update keeps redis warm.
-        if (!recursive)
-            await SyncToRedis(stateObject);
-        // Throttle BEFORE serializing. Building the Inventory deep-copies the whole state,
-        // MessagePack serializes + LZ4 compresses and SHA256-hashes it, which is expensive
-        // to run on every single update. An actual save happens at most once per
-        // saveThrottle per player, so if one ran recently (or is pending) just make sure a
-        // delayed save is queued (it serializes the latest state when it fires) and bail.
-        if (!recursive && lastSaveLock.ContainsKey(stateObject.PlayerId))
+
+        bool syncToRedis;
+        bool saveToCassandra;
+        // Choose both destinations together so concurrent updates cannot split the same snapshot work.
+        lock (cassandraSaves)
         {
-            QueueDelayedSave(stateObject);
-            return;
+            var now = DateTime.UtcNow;
+            syncToRedis = !redisNextSync.TryGetValue(playerId, out var nextSync) || now >= nextSync;
+            if (syncToRedis)
+                redisNextSync[playerId] = now + redisSyncThrottle;
+            saveToCassandra = cassandraSaves.TryAdd(playerId, null);
+            if (!saveToCassandra)
+                cassandraSaves[playerId] = stateObject;
         }
-        var table = await GetPlayerTable();
-        var inventory = await Snapshot(stateObject);
-        byte[] hash;
-        hash = GetHash(inventory);
-        if (DidNothingChange(stateObject, hash))
-        {
-            stateSaveSkippedUnchangedCount.Inc();
+        if (!syncToRedis && !saveToCassandra)
             return;
-        }
-        // allow only one save every saveThrottle
-        // start new thread to wait if necessary
-        // skip if more than one thread is waiting
-        if (!lastSaveLock.TryAdd(stateObject.PlayerId, (DateTime.Now + saveThrottle)))
-        {
-            if (recursive)
-                return;
-            QueueDelayedSave(stateObject);
-            return;
-        }
+
+        var redisSave = Task.CompletedTask;
+        var nextSave = DateTime.MinValue;
         try
         {
-            await table.Insert(inventory).ExecuteAsync().ConfigureAwait(false);
+            var snapshot = await Snapshot(stateObject);
+            if (syncToRedis && saveToCassandra)
+                sharedSnapshotCount.Inc();
+            if (syncToRedis)
+                redisSave = SyncToRedis(snapshot);
+            if (saveToCassandra)
+                nextSave = await SaveToCassandra(snapshot);
+        }
+        catch (Exception e) when (!saveToCassandra)
+        {
+            logger.LogError(e, "failed to snapshot state for redis for {playerId}", playerId);
+        }
+        finally
+        {
+            if (saveToCassandra)
+                _ = DrainCassandraSaves(playerId, nextSave);
+            await redisSave;
+        }
+    }
+
+    private async Task<DateTime> SaveToCassandra(Inventory snapshot)
+    {
+        var playerId = snapshot.PlayerId;
+        if (IsBlockedByDelete(playerId))
+            return default;
+        var table = await GetPlayerTable();
+        var hash = GetHash(snapshot);
+        if (DidNothingChange(playerId, hash))
+        {
+            stateSaveSkippedUnchangedCount.Inc();
+            return default;
+        }
+
+        if (IsBlockedByDelete(playerId))
+            return default;
+        var nextSave = DateTime.UtcNow + saveThrottle;
+        try
+        {
+            await table.Insert(snapshot).ExecuteAsync().ConfigureAwait(false);
             stateSaveCount.Inc();
-            logger.LogInformation("Saved state object for player {playerId}", stateObject.PlayerId);
-            savedHashList[stateObject.PlayerId] = hash;
+            logger.LogInformation("Saved state object for player {playerId}", playerId);
+            savedHashList[playerId] = hash;
         }
         catch (Exception e)
         {
-            logger.LogError(e, "Failed to save state object for {playerId}", stateObject.PlayerId);
+            logger.LogError(e, "Failed to save state object for {playerId}", playerId);
+        }
+        return nextSave;
+    }
+
+    private async Task DrainCassandraSaves(string playerId, DateTime nextSave)
+    {
+        while (true)
+        {
+            var delay = nextSave - DateTime.UtcNow;
+            if (delay > TimeSpan.Zero)
+                await Task.Delay(delay);
+
+            StateObject? pending;
+            lock (cassandraSaves)
+            {
+                pending = cassandraSaves[playerId];
+                if (pending == null)
+                {
+                    cassandraSaves.Remove(playerId);
+                    return;
+                }
+                cassandraSaves[playerId] = null;
+            }
+
+            nextSave = default;
+            try
+            {
+                if (!IsBlockedByDelete(playerId))
+                    nextSave = await SaveToCassandra(await Snapshot(pending));
+            }
+            catch (Exception e)
+            {
+                logger.LogError(e, "Failed to save queued state object for {playerId}", playerId);
+            }
         }
     }
 
@@ -264,11 +305,13 @@ public class PersistenceService : IPersistenceService
         var table = await GetPlayerTable();
         var inventory = new Inventory(stateObject);
         var hash = GetHash(inventory);
-        if (DidNothingChange(stateObject, hash))
+        if (DidNothingChange(stateObject.PlayerId, hash))
         {
             stateSaveSkippedUnchangedCount.Inc();
             return;
         }
+        if (IsBlockedByDelete(stateObject.PlayerId))
+            return;
         await table.Insert(inventory).ExecuteAsync().ConfigureAwait(false);
         stateSaveCount.Inc();
         savedHashList[stateObject.PlayerId] = hash;
@@ -295,7 +338,8 @@ public class PersistenceService : IPersistenceService
             logger.LogError(e, "failed to remove state from redis for {playerId}, it expires within {ttl}", playerId, redisTtl);
         }
         savedHashList.TryRemove(playerId, out _);
-        redisNextSync.TryRemove(playerId, out _);
+        lock (cassandraSaves)
+            redisNextSync.Remove(playerId);
         logger.LogInformation("Deleted state object for player {playerId}", playerId);
     }
 
@@ -307,22 +351,6 @@ public class PersistenceService : IPersistenceService
             return true;
         deletedUntil.TryRemove(playerId, out _);
         return false;
-    }
-
-    private void QueueDelayedSave(StateObject stateObject)
-    {
-        _ = saveTasks.AddOrUpdate(stateObject.PlayerId, (key) => Task.Run(async () =>
-        {
-            await Task.Delay(saveThrottle);
-            lastSaveLock.TryRemove(stateObject.PlayerId, out var _);
-            await SaveStateObject(stateObject, true);
-            saveTasks.TryRemove(stateObject.PlayerId, out var _);
-            await Task.Delay(saveThrottle);
-            if (lastSaveLock.TryRemove(stateObject.PlayerId, out var _))
-            {
-                logger.LogDebug("Removed lock for {playerId}", stateObject.PlayerId);
-            }
-        }), (key, value) => value);
     }
 
     private static byte[] GetHash(Inventory inventory)
@@ -337,9 +365,9 @@ public class PersistenceService : IPersistenceService
         return hash;
     }
 
-    private bool DidNothingChange(StateObject stateObject, byte[] hash)
+    private bool DidNothingChange(string playerId, byte[] hash)
     {
-        return savedHashList.TryGetValue(stateObject.PlayerId, out var lastHash) && Enumerable.SequenceEqual(lastHash, hash);
+        return savedHashList.TryGetValue(playerId, out var lastHash) && Enumerable.SequenceEqual(lastHash, hash);
     }
 }
 
