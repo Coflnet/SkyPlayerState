@@ -30,11 +30,11 @@ public class RecipeUpdate : UpdateListener
         if (IsAlphaNetwork(args))
             return;
 
-        if (args.msg.UserId != null && ReadRecipe(args.msg.Chest) is { } recipe)
+        if (!string.IsNullOrWhiteSpace(args.msg.UserId) && ReadRecipe(args.msg.Chest) is { } recipe)
             await SaveRecipe(args, recipe);
         if (args.msg.Chest?.Name == "Anvil")
             await CheckAnvilRecipe(args);
-        if (args.msg.Chest?.Items.Count < 9 * 10 || args.msg.UserId == null
+        if (args.msg.Chest?.Items.Count < 9 * 10 || string.IsNullOrWhiteSpace(args.msg.UserId)
             || !(args.msg.Chest?.Items[10]?.Description?.Contains("Cost") ?? false)
             || !args.msg.Chest.Items[10].Description.Contains("Click to trade")) // npc purchases have click to trade on items
             return; // not a selling npc

@@ -1,0 +1,123 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using Coflnet.Sky.PlayerState.Models;
+using Coflnet.Sky.PlayerState.Tasks;
+
+namespace Coflnet.Sky.PlayerState.Recommendations;
+
+/// <summary>Runs tasks for one player against its lazily built <see cref="TaskParams"/>.</summary>
+public interface IRecommendationTaskSource
+{
+    Task<TaskParams> Parameters();
+    Task<TaskResult> Execute(string registryName);
+    Task<IReadOnlyList<TaskResult>> ExecuteAll();
+}
+
+/// <summary>
+/// Everything a provider may look at, built once per evaluation and shared by all providers. Task access is lazy
+/// and memoised; in the focus scope there is no task source, so <see cref="TaskParams"/> and <see cref="Task"/>
+/// return null and <see cref="AllTasks"/> an empty list.
+/// </summary>
+public sealed class RecommendationContext
+{
+    private readonly TaskMemo memo;
+    private readonly bool taskListAllowed;
+
+    public RecommendationContext(string playerName, StateObject state, DateTime now, RecommendationPreferences preferences,
+        Dictionary<string, long> prices, IRecommendationTaskSource taskSource)
+        : this(playerName, state, now, preferences, prices, new TaskMemo(taskSource), true)
+    {
+    }
+
+    private RecommendationContext(string playerName, StateObject state, DateTime now, RecommendationPreferences preferences,
+        Dictionary<string, long> prices, TaskMemo memo, bool taskListAllowed)
+    {
+        PlayerName = playerName;
+        State = state;
+        Now = now;
+        Preferences = preferences ?? new RecommendationPreferences();
+        Prices = prices ?? new Dictionary<string, long>();
+        this.memo = memo;
+        this.taskListAllowed = taskListAllowed;
+    }
+
+    /// <summary>The state key (Minecraft name).</summary>
+    public string PlayerName { get; }
+    public Guid PlayerUuid => State?.McInfo?.Uuid ?? Guid.Empty;
+    public Guid ProfileId => State?.ExtractedInfo?.CurrentProfileId ?? Guid.Empty;
+    /// <summary>Read only, may be null.</summary>
+    public StateObject State { get; }
+    public ExtractedInfo Info => State?.ExtractedInfo;
+    public DateTime Now { get; }
+    /// <summary>Null when unknown (the task parameters would assume 1,000,000,000).</summary>
+    public long? Purse => PlayerTaskContext.PurseOf(State);
+    /// <summary>When a logged-in sender first wrote this state; input seen before it may come from anyone.</summary>
+    public DateTime? AuthenticatedSince => State?.AuthenticatedSince;
+    public RecommendationPreferences Preferences { get; }
+    /// <summary>Cached clean prices.</summary>
+    public Dictionary<string, long> Prices { get; }
+    /// <summary>False in the focus scope.</summary>
+    public bool HasTasks => memo.Source != null;
+    /// <summary>The preferences could not be read; <see cref="Preferences"/> is a last-known copy or empty.</summary>
+    public bool PreferencesDegraded { get; init; }
+
+    /// <summary>
+    /// State, uuid and preferences were all read. A plan built from anything less must not be cached: it would
+    /// keep showing hidden kinds or scans for data the player has.
+    /// </summary>
+    public bool IsComplete => State != null && PlayerUuid != Guid.Empty && !PreferencesDegraded;
+
+    /// <summary>Lazy: history, estimates, profile (seconds). Null in the focus scope.</summary>
+    public Task<TaskParams> TaskParams()
+        => memo.Source == null ? System.Threading.Tasks.Task.FromResult<TaskParams>(null) : memo.Source.Parameters();
+
+    /// <summary>One task's result, memoised. Null in the focus scope or for an unknown task.</summary>
+    public Task<TaskResult> Task(string registryName) => memo.Task(registryName);
+
+    /// <summary>Every public task's result, memoised. Only providers of a <see cref="RecommendationKindInfo.NeedsTaskList"/> kind may call it.</summary>
+    public Task<IReadOnlyList<TaskResult>> AllTasks()
+    {
+        if (!taskListAllowed)
+            throw new InvalidOperationException("Only providers with a NeedsTaskList kind may run every task");
+        return memo.AllTasks();
+    }
+
+    /// <summary>True when the input was seen before the first login, so an anonymous session may have written it.</summary>
+    public bool IsStale(DateTime seenAt) => AuthenticatedSince != null && seenAt < AuthenticatedSince;
+
+    /// <summary>The <see cref="DataStates"/> value of an input with a timestamp.</summary>
+    public string DataStateOf(DateTime seenAt) => IsStale(seenAt) ? DataStates.Stale : DataStates.Fresh;
+
+    /// <summary>The same context with <see cref="AllTasks"/> allowed or not; the memo is shared.</summary>
+    internal RecommendationContext WithTaskList(bool allowed)
+        => new(PlayerName, State, Now, Preferences, Prices, memo, allowed) { PreferencesDegraded = PreferencesDegraded };
+
+    /// <summary>
+    /// The focus scope of this context: same state, preferences and prices, but no task source, so nothing can
+    /// build <see cref="TaskParams"/>.
+    /// </summary>
+    public RecommendationContext WithoutTasks()
+        => new(PlayerName, State, Now, Preferences, Prices, new TaskMemo(null), true) { PreferencesDegraded = PreferencesDegraded };
+
+    /// <summary>Shares task results between all providers of one evaluation.</summary>
+    private sealed class TaskMemo(IRecommendationTaskSource source)
+    {
+        private readonly ConcurrentDictionary<string, Lazy<Task<TaskResult>>> single = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Lazy<Task<IReadOnlyList<TaskResult>>> all =
+            new(() => source?.ExecuteAll() ?? System.Threading.Tasks.Task.FromResult<IReadOnlyList<TaskResult>>([]), LazyThreadSafetyMode.ExecutionAndPublication);
+
+        public IRecommendationTaskSource Source => source;
+
+        public Task<TaskResult> Task(string name)
+        {
+            if (source == null)
+                return System.Threading.Tasks.Task.FromResult<TaskResult>(null);
+            return single.GetOrAdd(name, n => new Lazy<Task<TaskResult>>(() => source.Execute(n), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+        }
+
+        public Task<IReadOnlyList<TaskResult>> AllTasks() => all.Value;
+    }
+}

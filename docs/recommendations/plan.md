@@ -1,0 +1,412 @@
+# Guided profit optimization (prem+): gap breakdown, plug-in interface, work packages
+
+Approved 2026-12-05. This is the working plan for the feature: update it when a work package lands, a
+decision changes, or the code turns out to differ from what is written here. How the repositories involved
+fit together is in [repo-map.md](repo-map.md).
+
+## Status
+
+| WP | State | Notes |
+|---|---|---|
+| 0 State write guard | done (staged, reviewed) 2026-12-05 | `StateWriteGuard.Decide`; updates without `UserId` for a claimed player go to a per-name throw-away state (idle 5 min, cap 200) where only an allowlist of handlers runs (fail-closed); only `Achievement` is trusted without `UserId`; failed first load no longer leaves an empty state; claim re-read once after a partition revoke. SkyApi retries the account lookup before publishing an inventory without `UserId` (separate change) |
+| 1 Core | done (staged, reviewed twice) 2026-12-05 | Beyond the interface above: `Recommendation.Affordable`, `RecommendationPlan.ActiveTaskAlternatives`, `DataState` "undated" (input without timestamp: Kat, forge, composter, purse), `FocusSnapshot.Status` ok/done/idle/unavailable; preference PUT body `{ disabled, snoozeMinutes }` (1 min–90 d), item ids `kind:...` ≤ 128 chars; focus GET bounded (~8 s worst case, 4 s plan wait then fallback ≤ 10 min old filtered by current preferences); Kat/forge/composter have no one-cycle profit yet (WP12) |
+| 2 Guide display | not started | layout agreed against the click dummy (design canvas https://claude.ai/artifact/XHVExESWoMT6Wcm5QwqUyz, private to the owner); needs the published 0.26.0 client (SkyUserState change merged first); compare `FocusSnapshot.Revision` with `!=`, it restarts after the 6 h TTL |
+| 3 Push updates | not started | |
+| C Captures | not started | mod now sends the minion position (armor stand click, staged in SkyblockModFabric 2026-12-05); in-game check of the upload still open |
+| 4–16 | not started | |
+
+## Context
+
+Players get separate tools today (`/cofl task`, `forge`, `bz`, `minion`, `copper`, ...) but nothing tells one
+player what to do next across all of them. This feature adds a recommendation engine that checks the passive
+income slots first (bazaar, auction house, Kat, forge, composter, minions, garden, bank), then recommends an
+active task with a matching pet to level, and in stage 2 recommends upgrades and unlocks with a payback time.
+The user stays in control: every kind of recommendation can be snoozed or disabled. It is shown through the
+mod first and through SkyApi later.
+
+Most calculations exist. What is missing is the engine that combines them, user preferences, several pieces
+of player state, and a per-player payback model. The first target is the whole path working end to end with
+what already exists; each gap is then one independent work package.
+
+## Decisions
+
+1. **The engine lives in SkyUserState**, next to the task system, because both the mod and SkyApi must get
+   the same answer and it already holds the player state.
+2. **Preferences are stored in SkyUserState in their own Cassandra table**, keyed by player uuid, not per
+   profile. Writing them into the state blob over REST is unsafe: the live copy sits in another pod and
+   overwrites it on its next save (the reason `TaskClaimListener` goes through Kafka).
+3. **The default in-mod surface is the info display, not chat.** It shares HUD slot 3 with the goal guide,
+   shows one focused item at a time, and updates as the player progresses (see "In-mod surface"). No chat
+   reminders are built: an item that becomes due appears in the display's queue. `/cofl optimize` in chat
+   stays as the detail view and as the fallback for mod versions without the display.
+4. **Stage 2 does not use "personal rate × gear-score curve".** That curve is linear per stat and compares
+   different players. The existing mechanistic rate models are used instead (see Stage 2).
+5. **Placed-minion profit is evaluated by a new batch endpoint in SkyApi** (`MinionCalculator` lives in
+   SkyBackendForFrontend, which SkyUserState cannot reference without depending on its own client).
+6. **Command name `/cofl optimize` (alias `opt`)** is a placeholder; check it is free in the registry.
+7. **Player state is only written by a logged-in sender, or for a player nobody has logged in for yet.**
+   Enforced once in the update pipeline, not per listener (see "State write guard"). This comes first,
+   because recommendations built on state an anonymous session can overwrite are not trustworthy.
+
+## State write guard (WP0)
+
+Today "anonymous" in SkyUserState only means "no player name" (`StateObject.IsAnonymous`,
+`PlayerStateBackgroundService.StateKey`). An update that names a player but carries no `UserId` (a mod
+session that is not logged in) is applied to that player's real state. That is the reported override.
+
+- `StateObject` gets `AuthenticatedSince` (new key 18, in the copy constructor): set by the first update that
+  carries a `UserId`.
+- One check in `PlayerStateBackgroundService.Update`, before any handler runs: an update without `UserId`
+  for a state that has `AuthenticatedSince` set is re-keyed to the anonymous state, which is never persisted.
+  Community sampling (menu samples, NPC costs) keeps working; the player's state is untouched.
+- An update without `UserId` for a state that was never authenticated is applied as before (rule b).
+- The engine exposes `AuthenticatedSince` in the context; a provider treats input seen before it as stale and
+  emits a scan, so anything written anonymously before the first login cannot drive a recommendation.
+- Preference and focus writes from the mod are only sent for sessions with a verified Minecraft account
+  (`SessionInfo.VerifiedMc`), since they are keyed by player.
+- Regression test: an anonymous update after a logged-in one leaves the state unchanged; an anonymous update
+  on a never-authenticated state still applies.
+- Residual risk, not closed by this rule: a logged-in but unverified account that claims another player's
+  name still passes, because the update message carries no verification flag. Closing it means adding that
+  flag to `UpdateMessage` in both hand-mirrored copies and in SkyApi's inventory path.
+
+- **Observe or enforce: `StateWriteGuard:Enforce`** (bool, default `false`, read from `IConfiguration`, so the
+  env var `StateWriteGuard__Enforce` works). Observe mode (default) runs the same decision but applies every
+  update as before the guard existed and counts what it would have diverted in
+  `sky_playerstate_guard_would_divert{kind}`. `AuthenticatedSince` is stamped from updates with a `UserId` in
+  both modes, so claims are not lost when enforcement is switched on. The post-rebalance claim re-read
+  (`RefreshClaimIfStale`) runs only when enforcing, and there it fails open: a failing read is logged and the
+  state is treated as not claimed. In enforce mode diverted updates are counted in
+  `sky_playerstate_diverted_updates{kind}`.
+- **Why observe is the default:** the deployed SkyApi often publishes logged-in users' inventory updates
+  without `UserId` (settings lookup timeouts), so enforcing now would drop real data.
+- **Rollout order:** (1) ship the SkyApi user-id fix, (2) deploy this with observe mode and watch
+  `sky_playerstate_guard_would_divert` until it only shows forged or unlogged traffic, (3) set
+  `StateWriteGuard:Enforce=true`.
+- **Handlers that still run on diverted updates** (`StateWriteGuard.DivertedHandlers`): `ItemIdAssignUpdate`,
+  `MenuSamplerListener`, `ShensListener`, `MayorAuraListener`, `PlayerElectionListener` and, added after
+  checking that none writes player state: `BitListener` (bit shop prices keyed by item tag),
+  `MythologicalRitualListener` (ritual item tags, global; the player name it records is "unknown" on the
+  throwaway state) and `AhBrowserListener` (name cache warming and auction wipe reports, global data).
+- `AuthenticatedSince` is `[JsonIgnore]` so it stays out of the full-state REST response; Redis mirror and
+  Cassandra snapshot use MessagePack only.
+
+## What exists and what is missing
+
+| Requirement | Exists (reuse) | Missing |
+|---|---|---|
+| Engine, ranking | Task catalog, `TaskExecutionService`, `TaskRequirement` | Engine, common value model, plan output |
+| Snooze / disable | Nothing comparable | Preference store, API, buttons |
+| Bazaar slots ≥ half | `StateObject.BazaarOffers` | Slot limit; rule "sell own goods via sell offer before buy orders" |
+| Auction slots ≥ half | SkyApi `api/player/{uuid}/auctions` | Used-slot count in state, slot limit |
+| Kat | `KatTask`, `KatStatus`, SkyCrafts `/Kat/profit` | Machine-readable busy/due state |
+| Forge | `ForgeTask`, `ForgeItems`, `ForgeFlipService` | Due time per slot, slot count, HotM as a real requirement |
+| Composter | `ComposterTask`, `ComposterService.GetBestFlip` | `ExtractedInfo.Composter` is never written: needs a listener |
+| Greenhouse mutations | SkyBazaarFlipper `/copper`, discovered crops | Growth/yield data and player greenhouse state: research first |
+| Garden visitors | `CopperValue` (coins per copper), `GardenVisitorsTask` (realized only) | Offer parsing, per-offer profit |
+| Minions | `MinionData` + `minion_data.json`, `MinionCalculator`, `/api/minions/best` | Placed-minion tracking, guided scan, collect reminder, named fuel/upgrade items |
+| Pet leveling companion | SkyApi `/api/flip/pet/leveling` (level 0 → 100 per exp type) | Task → exp type map, exp per hour, intermediate levels |
+| Bank interest | Nothing | Balance source, interest table |
+| Upgrade payback | `Services/Tasks/Gear/` rate models, measured modifier effects, SkyApi `ResaleMath` | Per-player evaluation, stat resolver, item → stat delta, payback |
+| Unlock cost and time | `TaskRequirement` deficits, `MissingItemsCost` | Collection and garden-level data, skill XP (discarded today), rate table |
+| SkyApi exposure | `TasksController.CheckPremium`, no-store rules | Proxy controller, account → player mapping |
+
+## Plug-in interface (SkyUserState, `Services/Recommendations/`)
+
+Every source of advice implements one interface. The engine knows nothing about minions or forge.
+
+```csharp
+namespace Coflnet.Sky.PlayerState.Recommendations;
+
+public interface IRecommendationProvider
+{
+    IReadOnlyList<RecommendationKindInfo> Kinds { get; }   // a provider may own several kinds
+    Task<IReadOnlyList<Recommendation>> Evaluate(RecommendationContext ctx, CancellationToken ct);
+}
+
+public class RecommendationKindInfo
+{
+    public string Kind { get; set; }            // the unit a user snoozes or disables: "forge", "minion_collect"
+    public string DisplayName { get; set; }
+    public string Group { get; set; }           // "Garden", "Minions", "Trading", ...
+    public bool DefaultEnabled { get; set; } = true;
+    public double? DefaultActiveMinutesMin { get; set; }   // busy time of one cycle incl. travel; no task exposes this today
+    public double? DefaultActiveMinutesMax { get; set; }   // range shown as "1–2 min"; null for open-ended kinds
+    public double? OpenEndedActiveMinutes { get; set; }    // ranking-only expected minutes when there is no range (active task: 60)
+    public bool NeedsTaskList { get; set; }     // only these kinds pay for running all 242 tasks
+}
+
+public static class RecommendationTypes       // strings like RequirementKinds, not an enum
+{
+    public const string Slot = "slot", Collect = "collect", ActiveTask = "active_task", Companion = "companion",
+        Housekeeping = "housekeeping", Scan = "scan", Investment = "investment";
+}
+
+public class Recommendation
+{
+    public string Kind { get; set; }
+    public string Id { get; set; }              // stable within the kind: "forge:2", "active_task:Mithril"
+    public string Type { get; set; }
+    public string Title { get; set; }           // plain text, no colour codes (SkyApi consumers)
+    public string Summary { get; set; }
+    public string OnClick { get; set; }
+    public string TaskName { get; set; }        // registry name when backed by a ProfitTask
+    public ValueEstimate Value { get; set; }
+    public List<GuideStep> Steps { get; set; }              // status is recomputed from state on every evaluation
+    public string StartAsGoal { get; set; }     // "/cofl goal ..." when the goal guide can walk the player through it
+    public string LiveStatus { get; set; }      // one line while in progress: "1.2m/h now, 1.5m/h expected"
+    public List<TaskRequirement> Requirements { get; set; } // existing types, reused
+    public List<RequiredItem> RequiredItems { get; set; }
+    public string AttachTo { get; set; }        // companion: "kind:id" it accompanies
+    public DateTime? DueAt { get; set; }        // when it becomes actionable (drives reminders)
+    public DateTime? ExpiresAt { get; set; }
+    public string DataState { get; set; }       // "fresh" | "stale" | "missing"
+    public DateTime? DataSeenAt { get; set; }
+}
+
+public class GuideStep                         // TaskStep has no status, so it cannot show progress
+{
+    public string Text { get; set; }
+    public string OnClick { get; set; }
+    public string Status { get; set; }          // "todo" | "doing" | "done"
+    public int? Done { get; set; }              // "3 of 12 minions opened"
+    public int? Total { get; set; }
+}
+
+public class FocusSnapshot                     // what the display shows; also the push payload reference
+{
+    public long Revision { get; set; }
+    public Recommendation Focus { get; set; }
+    public bool Pinned { get; set; }            // user chose it; no auto-advance away from it
+    public List<Recommendation> Queue { get; set; }   // next few, title and value only
+    public DateTime GeneratedAt { get; set; }
+}
+
+public class ValueEstimate                     // unknown is null, never 0
+{
+    public double? OneOffProfit { get; set; }   // profit of one cycle (one Kat upgrade, one forge fill)
+    public double? CoinsPerHour { get; set; }
+    public string RateBasis { get; set; }       // "active_hour" | "wall_hour"
+    public double? ActiveMinutes { get; set; }      // expected value, used for ranking (midpoint of the range)
+    public double? ActiveMinutesMin { get; set; }   // filled from the kind defaults when a provider leaves it empty
+    public double? ActiveMinutesMax { get; set; }
+    public double? UpfrontCost { get; set; }
+    public double? ResaleValue { get; set; }
+    public double? PaybackHours { get; set; }       // (cost - resale) / delta
+    public double? PaybackHoursFull { get; set; }   // cost / delta
+    public string Confidence { get; set; }      // "high" | "medium" | "low"
+    public string Basis { get; set; }           // "personal" | "stat_bucket" | "global" | "formula" | "model:mining" | "measured-effect"
+}
+
+public sealed class RecommendationContext      // built once per request, shared by all providers
+{
+    public string PlayerName { get; }           // state key
+    public Guid PlayerUuid { get; }
+    public Guid ProfileId { get; }              // ExtractedInfo.CurrentProfileId
+    public StateObject State { get; }           // read-only, may be null; live state when re-evaluating the focus
+    public DateTime Now { get; }
+    public long? Purse { get; }                 // null when unknown (TaskParams silently assumes 1b)
+    public RecommendationPreferences Preferences { get; }
+    public Dictionary<string, long> Prices { get; }             // cached, cheap
+    public Task<TaskParams> TaskParams();                       // lazy: history, estimates, profile (seconds)
+    public Task<TaskResult> Task(string registryName);          // memoised single task
+    public Task<IReadOnlyList<TaskResult>> AllTasks();          // memoised, lazy
+}
+
+public interface IRecommendationPreferenceStore
+{
+    Task<RecommendationPreferences> Get(Guid playerUuid);
+    Task Set(Guid playerUuid, string kind, string itemId, bool disabled, DateTime? snoozedUntil);
+    Task Clear(Guid playerUuid, string kind, string itemId);
+    Task DeletePlayer(Guid playerUuid);
+}
+
+// Stage 2: one more plug-in point, feeding the "investment" kinds
+public interface IInvestmentSource
+{
+    Task<IReadOnlyList<InvestmentOption>> Find(RecommendationContext ctx, CancellationToken ct);
+}
+
+public class InvestmentOption
+{
+    public string Id { get; set; }
+    public string TaskName { get; set; }
+    public List<RequiredItem> Items { get; set; }
+    public Dictionary<string, double> StatDelta { get; set; }
+    public double Cost { get; set; }
+    public double? ResaleValue { get; set; }
+    public double? DeltaCoinsPerHour { get; set; }     // per active hour of TaskName
+    public double? ActiveHoursPerWeek { get; set; }    // turns active-hour payback into calendar time
+    public double? HoursToAcquire { get; set; }        // grind time for unlocks
+    public string Confidence { get; set; }
+    public string Basis { get; set; }
+}
+```
+
+**Engine rules**
+
+- Providers are DI singletons from one static type list used by both `Startup` and a pinning test (same idea as
+  `TaskCatalog.Registration.Tests.cs`).
+- Each provider runs with its own timeout and try/catch. A failed provider is listed in `ProviderStatus`, never
+  silently dropped. Providers whose kinds are all suppressed are not run.
+- A provider whose input is missing or stale emits a `scan` recommendation ("open your Composter",
+  "open each minion: 3 of 12 seen") instead of guessing. This is the guided data request.
+- Output `RecommendationPlan`: `Checklist` (slot, collect, housekeeping; sorted by profit of one cycle per
+  active minute), `ActiveTask` with its `Companions`, `Investments` (sorted by payback), `Scans`,
+  `Suppressed` (what snooze/disable is hiding, so nothing vanishes unnoticed), `NextEventAt`, `ProviderStatus`.
+- Items the purse cannot afford are marked, not hidden.
+- Short per-player plan cache (30–60 s).
+- Focus scope: re-evaluating only the focused recommendation runs one provider against state and cached
+  prices, without building `TaskParams`, so it is cheap enough to run after player actions.
+- Default focus when the user has not picked one: the top due checklist item, otherwise the active task.
+
+**Preferences and API**
+
+- Table `recommendation_prefs`: `player_uuid uuid, kind text, item_id text ('' = whole kind), disabled boolean,
+  snoozed_until timestamp, updated_at timestamp`. No enum or byte columns.
+- Snooze and disable work on a whole kind or on one item (`active_task:Mithril`).
+- Routes, all `NoStore`: `GET /Recommendation/player/{playerId}`, `GET /Recommendation/kinds`,
+  `GET|PUT|DELETE /Recommendation/player/{playerId}/preferences[/{kind}[/{itemId}]]`,
+  `GET|PUT|DELETE /Recommendation/player/{playerId}/focus` (`FocusSnapshot`; PUT pins a kind/item, DELETE
+  returns to automatic). (`/Recommendation/{playerId}` would collide with `kinds`, a valid Minecraft name.)
+- The focus is session state, kept in Redis with a TTL, not in the preference table.
+
+## In-mod surface: the guide display
+
+The goal guide already owns HUD slot 3: SkyApi `GoalService` builds it with `GoalHud.BuildDisplay` (header
+line for the focused goal, its steps, other goals as click-to-focus lines) and pushes it over the per-user
+mod channel, where `ModUserMessageHandler` forwards it to the mod as `infoDisplay`. Recommendations use the
+same slot and the same layout, so there is one guide on screen, not two.
+
+- **One writer for slot 3.** A session-level `GuideSlot` in SkyModCommands decides what is shown. It
+  intercepts the goal display at the single point where it arrives (`ModUserMessageHandler`, display kind,
+  id 3) and holds the latest `FocusSnapshot`. Without this, SkyApi and the advisor would overwrite each other.
+- **One thing at a time, five lines at most** (layout confirmed by the user on 2026-12-05 against the click
+  dummy, see the design canvas linked in the status section). The advisor view is:
+  1. task title, value and duration range, "Composter is full +410k · 1–2 min" (hover: value note and
+     "takes 1–2 minutes of your time, travel included"; click: `/cofl optimize`). The range comes from
+     `ValueEstimate.ActiveMinutesMin/Max`; scans scale with the items left; active tasks show no range,
+     their live rate is on line 2,
+  2. `Now:` the current action (click runs its command; the scan count goes here, "Open each minion (18/22)";
+     an active task shows its live rate here),
+  3. `Then:` the next action, left out when there is none,
+  4. `Next task:` exactly one line for the following task, with its value and range (click: do it first, i.e. pin),
+  5. a control row `[Skip] [Snooze 2h] [More]`: Skip snoozes the item for 30 min, More opens choices in chat
+     (until tomorrow, never suggest this kind, walk me through it = goal hand-off, show my goals, unpin,
+     list hidden, hide display).
+  The rest (all steps, other tasks, upgrades, hidden items) lives in `/cofl optimize`. The goal view keeps the
+  goal guide's format plus one "▸ Advisor: …" line. The chosen source is remembered per user.
+- **Several click targets on one line.** The control row needs a mod change: today a HUD line is one
+  component with one click (`InfoDisplayPayloadParser` reads `text/hover/onClick` per line,
+  `InfoDisplayRenderer.styleAt` returns the whole line's style). The mod must accept a line made of parts
+  (each with text, hover and onClick) and resolve a click to the part under the cursor
+  (`font.getSplitter().componentStyleAtWidth`). Wire format: the line object keeps `text` (the joined text)
+  and a line-level `onClick` (`/cofl optimize more <id>`), and adds `parts: [{text, hover, onClick}]`. Older
+  mods ignore `parts` and show the same row, where a click opens the More menu; no capability flag is needed.
+  `ChatPartDto` in SkyBackendForFrontend gets the optional `Parts` list in WP2.
+- **Duration ranges.** Every recommendation carries how long it takes, travel included, as a range. Kind
+  defaults (Kat 1–3, Forge 1–2, Composter 1–2 min) fill what a provider leaves empty; ranking uses the
+  midpoint. Follow-up (not scheduled): narrow the range per player from the time between focus and completion.
+- **Hand-off to the goal guide.** A recommendation that the goal guide can already walk through (craft,
+  forge, bazaar flip) carries `StartAsGoal`. Clicking it creates the goal and switches the slot to it, so the
+  existing step detection and in-chest highlights are reused. When that goal completes or is removed, the slot
+  returns to the advisor. This is the part of the goal display the advisor replaces: choosing what to do.
+- **Detect and update.** Providers recompute step status from state on every evaluation, so progress needs
+  no extra tracking: opening the composter, a minion or the bank changes state, the next evaluation shows the
+  step done. Active tasks show `LiveStatus` from the existing current-task tracking instead of steps.
+  When the focused item is finished the display advances to the next one, unless the user pinned a focus.
+- **Refresh, two levels.** WP2 pulls the focus snapshot when the mod service sees activity it already receives
+  (chat, tab, scoreboard, bazaar orders, purse), debounced, and at `NextEventAt`. WP3 adds a push from
+  SkyUserState after each processed update of a player with an active focus, because chest opens never pass
+  through SkyModCommands and are the main progress signal.
+- **Gating and control.** Shown only on mod versions with the display (`BazaarOrderDisplay.Supports`) and to
+  prem+; a `ModSettings` flag hides it, like `HideBazaarOrderDisplay` does for slot 2.
+
+## Stage 2 model: upgrades and unlocks
+
+- **Stat upgrades** ("+20 mining speed"): `delta = personalRate × (RawMultiplier(shares, Factors(stats + Δ),
+  Factors(stats)) − 1)`, using `MiningRateModel.TicksPerBlock` and the other models in
+  `Services/Tasks/Gear/GearRateModels.cs`, `GearSetupEstimator.RawMultiplier`, and the player's `personal`
+  `TaskEstimate`. Mining speed is a step function, so the output is "next breakpoint at +N is worth X/h";
+  +20 can be worth exactly 0.
+- **Discrete modifiers** (reforge, enchant, gem): `personalRate × (measuredRatio − 1)` from the hourly
+  within-player effects in `GearModifierEffects`.
+- **Unlocks**: coins = `MissingItemsCost`; time = requirement deficit ÷ rate from a refreshable table.
+  Payback counts the grind as opportunity cost:
+  `(cost + grindHours × currentBestRate) ÷ (unlockedRate − currentBestRate)`.
+- **Refresh**: prices every 2 min, measured effects hourly, personal rates continuously; investments are
+  computed on request, so they follow all three. Rate-model parameters are embedded JSON and need a deploy.
+- One shared `PaybackCalculator` produces both payback figures for every source.
+
+## Work packages
+
+Each package after WP1 plugs in one provider or one state source and can be built independently.
+
+| WP | Repo | Depends on | Delivers |
+|---|---|---|---|
+| **0 State write guard** | SkyUserState | — | `AuthenticatedSince`, the pipeline check, re-keying of anonymous updates, regression tests (see above) |
+| **1 Core** | SkyUserState | 0 | `BuildContext` refactor of `TaskExecutionService` (exposes state, lazy `TaskParams`); models, engine, plan cache, focus scope and Redis focus session; preference table + deletion hook; adapters `PassiveSlotProvider` (kat, forge, composter as scan) and `ActiveTaskProvider`; controller; pinning test; client `VERSION` 0.26.0 |
+| **2 Guide display** | SkyModCommands, SkyBackendForFrontend, SkyblockModFabric | 1 + published client | Client bump 0.24.0 → 0.26.0 in both; `RecommendationService`; `GuideSlot` arbiter and renderer for slot 3 (five-line layout, see "In-mod surface") incl. goal switch and hand-off; mod: HUD lines with several click targets (`parts`, backwards compatible); `ChatPartDto.Parts`; `/cofl optimize` (detail view, focus, snooze, disable, prefs) behind `ReguirePremPlus()`; pull refresh; hide flag in `ModSettings`; BFF pin bump in the Dockerfile |
+| **3 Push updates** | SkyUserState, SkyModCommands, SkyBackendForFrontend | 2 | Listener that queues a debounced focus re-evaluation off the per-player lock; "focus changed" message on the per-user mod channel (new kind, revision only), mod fetches the snapshot; SkyUserState needs a connection to the events Redis |
+| **C Captures** | — | — | Real title + lore samples for composter, bank, visitor, own auctions, bazaar orders and minion menus via `MenuSampleController`; check in game that minion menu uploads carry the position (the mod change that records armor-stand clicks is in place) |
+| **4 Composter** | SkyUserState | 1, C | Listener writing `ExtractedInfo.Composter`; scan becomes a real slot recommendation |
+| **5 Bazaar slots** | SkyUserState | 1, C | Slot limit; "at least half used"; sell-offer-before-buy-order rule for own goods |
+| **6 Auction slots** | SkyUserState | 1, C | Used slots and limit; "at least half used" with pointers to crafts/flips |
+| **7 Bank** | SkyUserState | 1, C | Balance source, interest table as data file, top-up reminder |
+| **8a Minion tracking** | SkyUserState | 1, C | Minion listener, per-profile placed-minion table (template `StorageService`), `minion_scan` |
+| **8b Minion collect** | SkyUserState | 8a | Deserialize `tierDelay`/`storage` in `MinionData`; fill-time estimate; `minion_collect` with `DueAt` |
+| **8c Minion setup** | SkyApi, SkyUserState | 8a | Batch evaluate endpoint + Api.Client bump; `minion_setup` advice; named fuel/upgrade data |
+| **8d Guided scan** | SkyModCommands | 8a, 3 | Scan shown in the display with live "n of m opened" (needs the push, minion menus are chest opens); highlight of already-known minion positions |
+| **9 Visitors** | SkyUserState | 1, C | Offer listener; profit = copper × coins-per-copper − bazaar cost of requested items |
+| **10 Greenhouse** | research, then SkyUserState | 1 | Dossier on mutation growth/yield, data file, provider on top of `/copper` and discovered crops |
+| **11 Pet companion** | SkyUserState | 1 | Task category → exp type map; best pet per type from `/api/flip/pet/leveling`; attaches to the active task |
+| **12 Kat/forge polish** | SkyUserState | 1 | `DueAt` per slot so finished upgrades enter the display queue, forge slot count, HotM as a requirement |
+| **13 Requirement data** | SkyPlayerInfo, SkyUserState | — | Generated client for SkyPlayerInfo; `collection_tier`, `garden_level`, non-purchasable `item_owned`; keep skill XP in the snapshot |
+| **14 Upgrade payback** | SkyUserState | 1 | Current-stat resolver, model evaluation at arbitrary stats, per-player revenue shares, `IInvestmentSource` for setups and modifiers, `PaybackCalculator` |
+| **15 Unlock payback** | SkyUserState | 13, 14 | Unlock investment source with the rate table |
+| **16 SkyApi** | SkyApi, later hypixel-react | 1 | Premium-plus, no-store proxy of plan and preferences; orval client; page |
+
+Suggested order: 0 → 1 → 2 → 3, with C in parallel; then 4, 5, 6, 7, 11, 12 in any order; 8a–8d; 9; 10; then 13 → 14 → 15; 16 any time after 1.
+
+## Pitfalls for implementers
+
+- State is keyed by Minecraft **name**, side tables by uuid. Calling with a uuid returns empty state without error.
+- New `ExtractedInfo`/`StateObject` fields must be added to both copy constructors or they are silently not
+  saved. Do not reuse the skipped MessagePack keys 33–39 and 75–78.
+- REST reads see a Redis mirror that can lag a just-opened menu by a few seconds.
+- Building `TaskParams` can take ~12 s worst case against the mod's 10 s timeout; hence lazy estimates,
+  the plan cache and the focus scope.
+- Every new per-player table needs a line in `PlayerDataDeletionService`.
+- Listeners that write state must skip the alpha network.
+- New listeners rely on the WP0 guard for anonymous senders and must not add their own `UserId` checks that
+  could drift from it. Listeners that write to side tables (minions, storage-style) run on the same re-keyed
+  state, so they must skip writes when the state is anonymous.
+- The goal display is pushed with a 600 s lifetime and only re-sent when its hash changes; `GuideSlot` must
+  re-send what it shows before that lapses.
+- The pod that receives the focus REST call is usually not the pod holding the player's live state, hence the
+  Redis focus session. The re-evaluation must not run inside the per-player update lock.
+- The per-user mod channel runs on the events Redis (`EVENTS_REDIS_HOST`) and its contract lives in
+  SkyBackendForFrontend, which SkyUserState cannot reference. WP3 mirrors the channel name and message kind by
+  hand; keep the payload to a revision number and cover it with a contract test.
+- The display refresh on the 59 s ping must be fire-and-forget (`SendReminders` blocks it with `.Wait()`).
+- Cross-service calls only through generated clients; WP2 and WP8c wait for a published package.
+- Per-user SkyApi responses must be `NoStore` (`ResponseCacheLeak.Tests.cs` enforces it).
+- Open: resale-adjusted payback needs `ResaleMath`, which lives in SkyApi. Until it is moved to the shared
+  core library in WP14, the mod shows full payback only.
+
+## Verification
+
+- Per package: `dotnet build` and `dotnet test` in each touched repo (SkyUserState from a clean worktree);
+  every provider and listener gets unit tests against captured fixtures, following `ComposterTask.Tests.cs`
+  and `AccessoryBagListener.Tests.cs`.
+- WP1: engine tests for provider failure isolation, snooze expiry, disable, suppressed listing, scan on
+  missing state, and the pinned kind list. Run the service locally (port 5025) and call
+  `GET /Recommendation/player/{name}` and the preference routes for a real player.
+- WP2/3: command tests with the `TestSocket` pattern from `TaskCommand.SessionId.Tests.cs` and renderer tests
+  on the display lines (as `TaskCommand.Tests.cs` does for chat). `GuideSlot` tests: goal and advisor never
+  overwrite each other, switching works both ways, a completed goal returns the slot to the advisor.
+  Then in game against the local SkyUserState: the display shows one focused item, a step flips to done after
+  the matching action, the focus advances when finished and stays when pinned, snooze hides a kind until it
+  expires, disable persists across reconnect, the hide flag clears the slot, an older mod version gets the
+  chat view, and a non-prem+ account gets the purchase prompt.
+- Each change gets an independent review of the diff before it is reported done; changes are staged, not committed.

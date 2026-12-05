@@ -27,6 +27,9 @@ public class PlayerDataDeletionService
     private readonly ITransactionService transactionService;
     private readonly PlayerStateBackgroundService backgroundService;
     private readonly Gear.IGearObservationSink gearObservations;
+    private readonly Recommendations.IRecommendationPreferenceStore recommendationPreferences;
+    private readonly Recommendations.IFocusSessionStore focusSessions;
+    private readonly Recommendations.RecommendationPreferenceReader recommendationPreferenceReader;
     private readonly ILogger<PlayerDataDeletionService> logger;
 
     public PlayerDataDeletionService(
@@ -41,9 +44,15 @@ public class PlayerDataDeletionService
         ITransactionService transactionService,
         PlayerStateBackgroundService backgroundService,
         Gear.IGearObservationSink gearObservations,
+        Recommendations.IRecommendationPreferenceStore recommendationPreferences,
+        Recommendations.IFocusSessionStore focusSessions,
+        Recommendations.RecommendationPreferenceReader recommendationPreferenceReader,
         ILogger<PlayerDataDeletionService> logger)
     {
+        this.recommendationPreferenceReader = recommendationPreferenceReader;
         this.gearObservations = gearObservations;
+        this.recommendationPreferences = recommendationPreferences;
+        this.focusSessions = focusSessions;
         this.persistenceService = persistenceService;
         this.storageService = storageService;
         this.accessoryBagService = accessoryBagService;
@@ -102,9 +111,35 @@ public class PlayerDataDeletionService
         await taskAggregateService.DeletePlayerStats(dashless);
         // gear observations, keyed by the dashless uuid
         await gearObservations.DeletePlayer(playerUuid);
+        await DeleteRecommendationData(focusSessions, recommendationPreferences, recommendationPreferenceReader, playerUuid, logger);
         summary.UuidDataDeleted = true;
         logger.LogInformation("Deleted all data of player {playerId} ({uuid})", playerId, playerUuid);
         return summary;
+    }
+
+    /// <summary>
+    /// The focus session in redis and this pod's last-known preference copy first, then the snoozes/disables
+    /// (recommendation_prefs), so a failing preference store does not leave the others behind.
+    /// </summary>
+    internal static async Task DeleteRecommendationData(Recommendations.IFocusSessionStore focusSessions,
+        Recommendations.IRecommendationPreferenceStore preferences, Recommendations.RecommendationPreferenceReader reader, Guid playerUuid, ILogger logger)
+    {
+        await DeleteFocusSessionBestEffort(focusSessions, playerUuid, logger);
+        reader.Forget(playerUuid);
+        await preferences.DeletePlayer(playerUuid);
+    }
+
+    /// <summary>The key expires after 6 h anyway, so a redis error must not fail the deletion (a retry would repeat everything).</summary>
+    private static async Task DeleteFocusSessionBestEffort(Recommendations.IFocusSessionStore focusSessions, Guid playerUuid, ILogger logger)
+    {
+        try
+        {
+            await focusSessions.Delete(playerUuid);
+        }
+        catch (Exception e)
+        {
+            logger.LogWarning(e, "Could not delete the focus session of {uuid}, it expires on its own", playerUuid);
+        }
     }
 
     /// <summary>
@@ -117,7 +152,8 @@ public class PlayerDataDeletionService
         /// </summary>
         public bool StateDeleted { get; set; }
         /// <summary>
-        /// True when the uuid keyed data (storage, accessory bag, skills, transactions, bazaar, profit, tasks, gear observations) was removed
+        /// True when the uuid keyed data (storage, accessory bag, skills, transactions, bazaar, profit, tasks, gear observations,
+        /// recommendation preferences and focus) was removed
         /// </summary>
         public bool UuidDataDeleted { get; set; }
         /// <summary>

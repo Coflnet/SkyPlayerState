@@ -95,6 +95,14 @@ public class StateObject
     /// </summary>
     [Key(16)]
     public Queue<long> KnownItemUuids = new();
+    /// <summary>
+    /// When the first update carrying a UserId (logged in sender) was applied. From then on updates without
+    /// a UserId must not write to this state (see <see cref="Services.StateWriteGuard"/>).
+    /// Null while nobody authenticated for this player.
+    /// </summary>
+    [Key(18)]
+    [System.Text.Json.Serialization.JsonIgnore] // internal bookkeeping, redis and cassandra use MessagePack, so REST must not expose it
+    public DateTime? AuthenticatedSince;
     // [IgnoreMember] only excludes these from MessagePack (cassandra/redis). The api also serializes
     // StateObject with System.Text.Json (IncludeFields = true), which chokes on the SemaphoreSlim's
     // native handle ("IntPtr ... not supported"), so GetFullState needs [JsonIgnore] too.
@@ -104,6 +112,12 @@ public class StateObject
     [IgnoreMember]
     [System.Text.Json.Serialization.JsonIgnore]
     public DateTime LastAccess { get; internal set; }
+    /// <summary>
+    /// When this in-memory copy was last read from persistence (or its claim re-checked). Not persisted.
+    /// </summary>
+    [IgnoreMember]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public DateTime LoadedAt { get; internal set; }
 
     public StateObject()
     {
@@ -146,6 +160,7 @@ public class StateObject
             UnlockedAchievements = new HashSet<Achievement>(other.UnlockedAchievements);
         if (other.KnownItemUuids != null)
             KnownItemUuids = new Queue<long>(other.KnownItemUuids);
+        AuthenticatedSince = other.AuthenticatedSince;
         BazaarUpdatedAt = other.BazaarUpdatedAt;
         BazaarObservedAt = other.BazaarObservedAt;
         Settings = other.Settings;

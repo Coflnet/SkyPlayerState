@@ -1,0 +1,223 @@
+using System;
+using System.Collections.Generic;
+using Coflnet.Sky.PlayerState.Tasks;
+
+namespace Coflnet.Sky.PlayerState.Recommendations;
+
+/// <summary>One kind of advice: the unit a user snoozes or disables.</summary>
+public class RecommendationKindInfo
+{
+    /// <summary>Stable key, for example "forge" or "active_task".</summary>
+    public string Kind { get; set; }
+    public string DisplayName { get; set; }
+    /// <summary>"Garden", "Mining", "Pets", "Tasks", ...</summary>
+    public string Group { get; set; }
+    public bool DefaultEnabled { get; set; } = true;
+    /// <summary>
+    /// Shortest time one cycle keeps the player busy, travel (warp and walk) included. Used when a recommendation
+    /// does not state its own range; null for open-ended kinds.
+    /// </summary>
+    public double? DefaultActiveMinutesMin { get; set; }
+    /// <summary>Longest time one cycle keeps the player busy, travel included; null for open-ended kinds.</summary>
+    public double? DefaultActiveMinutesMax { get; set; }
+    /// <summary>Expected minutes of an open-ended kind (no range), used only for ranking.</summary>
+    public double? OpenEndedActiveMinutes { get; set; }
+    /// <summary>Midpoint of the default range, else <see cref="OpenEndedActiveMinutes"/>; used for ranking, not part of the api.</summary>
+    [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
+    public double? DefaultActiveMinutesExpected
+        => DefaultActiveMinutesMin != null && DefaultActiveMinutesMax != null
+            ? (DefaultActiveMinutesMin + DefaultActiveMinutesMax) / 2
+            : OpenEndedActiveMinutes;
+    /// <summary>Only these kinds may run every task (<see cref="RecommendationContext.AllTasks"/>).</summary>
+    public bool NeedsTaskList { get; set; }
+}
+
+/// <summary>Values of <see cref="Recommendation.Type"/>. Strings, not an enum: the api has no string enum converter.</summary>
+public static class RecommendationTypes
+{
+    public const string Slot = "slot", Collect = "collect", ActiveTask = "active_task", Companion = "companion",
+        Housekeeping = "housekeeping", Scan = "scan", Investment = "investment";
+
+    /// <summary>Types that make up <see cref="RecommendationPlan.Checklist"/>.</summary>
+    public static bool IsChecklist(string type) => type is Slot or Collect or Housekeeping;
+}
+
+/// <summary>Values of <see cref="Recommendation.DataState"/>.</summary>
+public static class DataStates
+{
+    /// <summary>The input has a timestamp after the player's first login.</summary>
+    public const string Fresh = "fresh";
+    /// <summary>The input was seen before <see cref="RecommendationContext.AuthenticatedSince"/>.</summary>
+    public const string Stale = "stale";
+    /// <summary>The input was never seen.</summary>
+    public const string Missing = "missing";
+    /// <summary>The input exists, but the state keeps no timestamp for it, so its age is unknown.</summary>
+    public const string Undated = "undated";
+}
+
+/// <summary>Values of <see cref="GuideStep.Status"/>.</summary>
+public static class GuideStepStatus
+{
+    public const string Todo = "todo", Doing = "doing", Done = "done";
+}
+
+/// <summary>Values of <see cref="SuppressedRecommendation.Reason"/>.</summary>
+public static class SuppressionReasons
+{
+    public const string Disabled = "disabled", Snoozed = "snoozed", DefaultOff = "default_off";
+}
+
+/// <summary>Values of <see cref="FocusSnapshot.Status"/>.</summary>
+public static class FocusStatuses
+{
+    /// <summary>There is a focus.</summary>
+    public const string Ok = "ok";
+    /// <summary>The pinned item (or every item of the pinned kind) is finished.</summary>
+    public const string Done = "done";
+    /// <summary>The provider failed, or there is no data to focus on.</summary>
+    public const string Unavailable = "unavailable";
+    /// <summary>Every provider answered and there is nothing to do right now.</summary>
+    public const string Idle = "idle";
+}
+
+/// <summary>Values of <see cref="RecommendationProviderStatus.State"/>.</summary>
+public static class ProviderStates
+{
+    public const string Ok = "ok", Failed = "failed", Timeout = "timeout", Skipped = "skipped";
+}
+
+/// <summary>One piece of advice.</summary>
+public class Recommendation
+{
+    public string Kind { get; set; }
+    /// <summary>Stable within the kind and prefixed with it: "forge:collect", "active_task:Mithril".</summary>
+    public string Id { get; set; }
+    /// <summary>One of <see cref="RecommendationTypes"/>.</summary>
+    public string Type { get; set; }
+    /// <summary>Plain text, no colour codes.</summary>
+    public string Title { get; set; }
+    public string Summary { get; set; }
+    public string OnClick { get; set; }
+    /// <summary>Registry name of the task backing it, if any.</summary>
+    public string TaskName { get; set; }
+    public ValueEstimate Value { get; set; }
+    /// <summary>Status is recomputed from state on every evaluation.</summary>
+    public List<GuideStep> Steps { get; set; }
+    /// <summary>"/cofl goal ..." when the goal guide can walk the player through it.</summary>
+    public string StartAsGoal { get; set; }
+    /// <summary>One line while in progress.</summary>
+    public string LiveStatus { get; set; }
+    public List<TaskRequirement> Requirements { get; set; }
+    public List<RequiredItem> RequiredItems { get; set; }
+    /// <summary>Companion: "kind:id" it accompanies.</summary>
+    public string AttachTo { get; set; }
+    /// <summary>When it becomes actionable; null or past means now.</summary>
+    public DateTime? DueAt { get; set; }
+    public DateTime? ExpiresAt { get; set; }
+    /// <summary>One of <see cref="DataStates"/>.</summary>
+    public string DataState { get; set; }
+    public DateTime? DataSeenAt { get; set; }
+    /// <summary>
+    /// False when the known purse cannot pay for it (it is marked, not hidden), true when it can, null when the
+    /// purse or the cost is unknown.
+    /// </summary>
+    public bool? Affordable { get; set; }
+
+    /// <summary>Actionable at <paramref name="now"/>.</summary>
+    public bool IsDue(DateTime now) => DueAt == null || DueAt <= now;
+}
+
+/// <summary>A step with progress (TaskStep has no status, so it cannot show progress).</summary>
+public class GuideStep
+{
+    public string Text { get; set; }
+    public string OnClick { get; set; }
+    /// <summary>One of <see cref="GuideStepStatus"/>.</summary>
+    public string Status { get; set; }
+    public int? Done { get; set; }
+    public int? Total { get; set; }
+}
+
+/// <summary>What the guide display shows.</summary>
+public class FocusSnapshot
+{
+    /// <summary>Increases only when the content (focus, pin, queue) changes.</summary>
+    public long Revision { get; set; }
+    public Recommendation Focus { get; set; }
+    /// <summary>The user chose it; it does not advance on its own.</summary>
+    public bool Pinned { get; set; }
+    /// <summary>One of <see cref="FocusStatuses"/>: lets the display offer "unpin" for a finished pin.</summary>
+    public string Status { get; set; } = FocusStatuses.Ok;
+    /// <summary>The next few, title and value only.</summary>
+    public List<Recommendation> Queue { get; set; } = [];
+    public DateTime GeneratedAt { get; set; }
+}
+
+/// <summary>Value of a recommendation; unknown is null, never 0.</summary>
+public class ValueEstimate
+{
+    /// <summary>Profit of one cycle (one Kat upgrade, one forge fill).</summary>
+    public double? OneOffProfit { get; set; }
+    public double? CoinsPerHour { get; set; }
+    /// <summary>"active_hour" or "wall_hour".</summary>
+    public string RateBasis { get; set; }
+    /// <summary>Expected minutes the player is busy (travel included); ranking uses it.</summary>
+    public double? ActiveMinutes { get; set; }
+    /// <summary>Shortest busy time in minutes, travel included; null for open-ended recommendations.</summary>
+    public double? ActiveMinutesMin { get; set; }
+    /// <summary>Longest busy time in minutes, travel included; null for open-ended recommendations.</summary>
+    public double? ActiveMinutesMax { get; set; }
+    public double? UpfrontCost { get; set; }
+    public double? ResaleValue { get; set; }
+    public double? PaybackHours { get; set; }
+    public double? PaybackHoursFull { get; set; }
+    /// <summary>"high", "medium" or "low".</summary>
+    public string Confidence { get; set; }
+    /// <summary>"personal", "global", "formula", ...</summary>
+    public string Basis { get; set; }
+}
+
+/// <summary>Something a snooze or disable is hiding, listed so nothing vanishes unnoticed.</summary>
+public class SuppressedRecommendation
+{
+    public string Kind { get; set; }
+    /// <summary>"" when the whole kind is suppressed.</summary>
+    public string ItemId { get; set; }
+    /// <summary>The recommendation title, or the kind's display name for a whole kind.</summary>
+    public string Title { get; set; }
+    /// <summary>One of <see cref="SuppressionReasons"/>.</summary>
+    public string Reason { get; set; }
+    public DateTime? SnoozedUntil { get; set; }
+}
+
+/// <summary>How one provider fared in an evaluation.</summary>
+public class RecommendationProviderStatus
+{
+    public string Provider { get; set; }
+    public List<string> Kinds { get; set; }
+    /// <summary>One of <see cref="ProviderStates"/>.</summary>
+    public string State { get; set; }
+    public string Error { get; set; }
+    public long DurationMs { get; set; }
+}
+
+/// <summary>Everything the engine recommends to one player.</summary>
+public class RecommendationPlan
+{
+    /// <summary>Slot, collect and housekeeping items: due first, then by profit of one cycle per active minute.</summary>
+    public List<Recommendation> Checklist { get; set; } = [];
+    public Recommendation ActiveTask { get; set; }
+    /// <summary>The next best active tasks, best first.</summary>
+    public List<Recommendation> ActiveTaskAlternatives { get; set; } = [];
+    /// <summary>Companions attached to <see cref="ActiveTask"/>.</summary>
+    public List<Recommendation> Companions { get; set; } = [];
+    /// <summary>Sorted by payback.</summary>
+    public List<Recommendation> Investments { get; set; } = [];
+    /// <summary>Guided data requests: inputs that are missing or stale.</summary>
+    public List<Recommendation> Scans { get; set; } = [];
+    public List<SuppressedRecommendation> Suppressed { get; set; } = [];
+    /// <summary>The earliest future <see cref="Recommendation.DueAt"/>, when the plan changes on its own.</summary>
+    public DateTime? NextEventAt { get; set; }
+    public List<RecommendationProviderStatus> ProviderStatus { get; set; } = [];
+    public DateTime GeneratedAt { get; set; }
+}

@@ -133,7 +133,31 @@ public class TaskExecutionService
         }
     }
 
+    /// <summary>
+    /// Loads only the player state and defers everything slow (history, estimates, owned items, profile, prices,
+    /// mayor) to <see cref="PlayerTaskContext.Parameters"/>, which builds the <see cref="TaskParams"/> on first use
+    /// and memoises it. Callers that can answer from state alone (the recommendation focus scope) never pay for it.
+    /// </summary>
+    public async Task<PlayerTaskContext> BuildContext(string playerId, CancellationToken cancellationToken = default)
+        => ContextFor(playerId, await LoadState(playerId, cancellationToken), cancellationToken);
+
+    /// <summary>Like <see cref="BuildContext"/> for a state the caller already read; reads nothing itself.</summary>
+    public PlayerTaskContext ContextFor(string playerId, StateObject state, CancellationToken cancellationToken = default)
+        => new(playerId, state, () => BuildParameters(playerId, state, StartSharedReads(playerId, cancellationToken), cancellationToken));
+
     private async Task<TaskParams> BuildParameters(string playerId, CancellationToken cancellationToken)
+    {
+        // the shared reads start before the state read so they run in parallel with it, as before
+        var shared = StartSharedReads(playerId, cancellationToken);
+        var state = await LoadState(playerId, cancellationToken);
+        return await BuildParameters(playerId, state, shared, cancellationToken);
+    }
+
+    /// <summary>Reads that do not depend on the player: prices, bazaar prices, item names and the mayor.</summary>
+    private sealed record SharedReads(Task<Dictionary<string, double>> Prices, Task<List<Coflnet.Sky.Bazaar.Client.Model.ItemPrice>> BazaarPrices,
+        Task<Dictionary<string, string>> Names, Task<MayorSnapshot> Mayor);
+
+    private SharedReads StartSharedReads(string playerId, CancellationToken cancellationToken)
     {
         var pricesTask = priceService.GetPrices(cancellationToken);
         var bazaarPricesTask = priceService.GetBazaarPrices(cancellationToken);
@@ -144,19 +168,25 @@ public class TaskExecutionService
         // hang the whole request.
         var mayorTask = LoadOptional(() => mayorService.GetCurrentMayorSnapshot(), (MayorSnapshot)null,
             "current mayor", playerId, PlayerDataReadTimeout, cancellationToken);
+        return new SharedReads(pricesTask, bazaarPricesTask, namesTask, mayorTask);
+    }
 
+    private async Task<TaskParams> BuildParameters(string playerId, StateObject state, SharedReads shared,
+        CancellationToken cancellationToken)
+    {
         // State is keyed by name and history by uuid (see LoadStateAndHistory), so history can only
         // be requested once the state (and thus the uuid to resolve it from) has loaded - it cannot
-        // be kicked off eagerly alongside the tasks above the way it used to be.
-        var (state, history, resolvedId) = await LoadStateAndHistory(playerId, cancellationToken);
+        // be kicked off eagerly alongside the shared reads.
+        var resolvedId = ResolveId(state, playerId);
+        var history = await LoadHistory(resolvedId, cancellationToken);
 
         var (ownedTags, ownedIncomplete) = await LoadOwnedTags(state, cancellationToken);
         var snapshot = await LoadProfileSnapshot(resolvedId, cancellationToken);
 
-        var prices = await pricesTask;
-        var bazaarPrices = await bazaarPricesTask;
-        var names = await namesTask;
-        var mayor = await mayorTask;
+        var prices = await shared.Prices;
+        var bazaarPrices = await shared.BazaarPrices;
+        var names = await shared.Names;
+        var mayor = await shared.Mayor;
 
         var locationProfit = history
             .Where(p => p.EndTime - p.StartTime < TimeSpan.FromHours(1))
@@ -273,14 +303,24 @@ public class TaskExecutionService
         // LocationProfit (history) instead. The call itself (not just the await) has to happen
         // inside LoadOptional's try, so a mock (or a real dependency) that throws synchronously is
         // caught the same as one that returns a faulted/never-completing task.
-        var state = await LoadOptional(() => persistence.GetStateObject(playerId), (StateObject)null,
-            "player state", playerId, PlayerDataReadTimeout, cancellationToken);
-        var resolvedId = state?.McInfo?.Uuid != null && state.McInfo.Uuid != Guid.Empty
-            ? state.McInfo.Uuid.ToString("N") : playerId;
-        var history = await LoadOptional(() => profitService.GetHistoryForPlayer(resolvedId, DateTime.UtcNow, 300),
-            new List<TrackedProfitService.Period>(), "task history", resolvedId, PlayerDataReadTimeout, cancellationToken);
+        var state = await LoadState(playerId, cancellationToken);
+        var resolvedId = ResolveId(state, playerId);
+        var history = await LoadHistory(resolvedId, cancellationToken);
         return (state, history, resolvedId);
     }
+
+    private Task<StateObject> LoadState(string playerId, CancellationToken cancellationToken)
+        => LoadOptional(() => persistence.GetStateObject(playerId), (StateObject)null,
+            "player state", playerId, PlayerDataReadTimeout, cancellationToken);
+
+    private Task<List<TrackedProfitService.Period>> LoadHistory(string resolvedId, CancellationToken cancellationToken)
+        => LoadOptional(() => profitService.GetHistoryForPlayer(resolvedId, DateTime.UtcNow, 300),
+            new List<TrackedProfitService.Period>(), "task history", resolvedId, PlayerDataReadTimeout, cancellationToken);
+
+    /// <summary>The state's own uuid (dashless) when it has one, otherwise the id it was requested under.</summary>
+    private static string ResolveId(StateObject state, string playerId)
+        => state?.McInfo?.Uuid != null && state.McInfo.Uuid != Guid.Empty
+            ? state.McInfo.Uuid.ToString("N") : playerId;
 
     /// <summary>
     /// Runs <paramref name="operation"/> with a bounded timeout, falling back to

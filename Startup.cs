@@ -178,6 +178,8 @@ public class Startup
         services.AddSingleton<Tasks.TaskPriceService>();
         services.AddSingleton<Tasks.TaskBackfillService>();
         services.AddSingleton<Tasks.TaskExecutionService>();
+        // recommendation engine, providers (Recommendations/RecommendationProviderRegistry.cs), preferences and focus
+        Recommendations.RecommendationProviderRegistry.AddRecommendations(services);
         services.AddSingleton<Tasks.Gear.GearSetupService>();
         // measured gear model derived hourly from the observations (GET /Task/gear-model/{task})
         services.AddSingleton<Services.Gear.GearModelService>();

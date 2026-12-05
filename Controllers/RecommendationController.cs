@@ -1,0 +1,271 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Coflnet.Sky.PlayerState.Models;
+using Coflnet.Sky.PlayerState.Recommendations;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Coflnet.Sky.PlayerState.Controllers;
+
+/// <summary>
+/// What one player should do next for profit (prem+ feature; callers do the premium check). Every response is
+/// per player, so nothing may be cached (response caching is enabled in Startup).
+/// <c>playerId</c> is the Minecraft name: state is keyed by name, the uuid for preferences and focus comes from it.
+/// </summary>
+[ApiController]
+[Route("[controller]")]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+public class RecommendationController : ControllerBase
+{
+    public const int MaxItemIdLength = 128;
+    public static readonly TimeSpan MaxSnooze = TimeSpan.FromDays(90);
+    /// <summary>Preference rows per player; further item-level writes are rejected.</summary>
+    public const int MaxPreferenceRows = 200;
+    private static readonly TimeSpan StateReadTimeout = TimeSpan.FromSeconds(2);
+    private readonly RecommendationEngine engine;
+    private readonly RecommendationFocusService focus;
+    private readonly IRecommendationPreferenceStore preferences;
+    private readonly IPersistenceService persistence;
+    private readonly TimeProvider time;
+
+    public RecommendationController(RecommendationEngine engine, RecommendationFocusService focus,
+        IRecommendationPreferenceStore preferences, IPersistenceService persistence, TimeProvider time)
+    {
+        this.engine = engine;
+        this.focus = focus;
+        this.preferences = preferences;
+        this.persistence = persistence;
+        this.time = time;
+    }
+
+    /// <summary>The full plan: checklist, active task, scans, suppressed items and provider status.</summary>
+    [HttpGet("player/{playerId}")]
+    [ProducesResponseType(typeof(RecommendationPlan), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status504GatewayTimeout)]
+    public async Task<ActionResult<RecommendationPlan>> GetPlan(string playerId, CancellationToken cancellationToken)
+    {
+        var player = await ResolvePlayer(playerId);
+        if (player.Error != null)
+            return player.Error;
+        return await engine.GetPlan(playerId, player.State, cancellationToken);
+    }
+
+    /// <summary>Every kind that can be snoozed or disabled.</summary>
+    [HttpGet("kinds")]
+    [ProducesResponseType(typeof(IReadOnlyList<RecommendationKindInfo>), StatusCodes.Status200OK)]
+    public IReadOnlyList<RecommendationKindInfo> GetKinds() => engine.Kinds;
+
+    /// <summary>The player's snoozes and disables.</summary>
+    [HttpGet("player/{playerId}/preferences")]
+    [ProducesResponseType(typeof(RecommendationPreferences), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status504GatewayTimeout)]
+    public async Task<ActionResult<RecommendationPreferences>> GetPreferences(string playerId)
+    {
+        var player = await ResolvePlayer(playerId);
+        if (player.Error != null)
+            return player.Error;
+        return await preferences.Get(player.Uuid);
+    }
+
+    /// <summary>Snoozes, disables or explicitly enables a whole kind.</summary>
+    [HttpPut("player/{playerId}/preferences/{kind}")]
+    [ProducesResponseType(typeof(RecommendationPreferences), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status504GatewayTimeout)]
+    public Task<ActionResult<RecommendationPreferences>> SetKindPreference(string playerId, string kind, [FromBody] RecommendationPreferenceUpdate update)
+        => SetPreference(playerId, kind, "", update);
+
+    /// <summary>Snoozes, disables or explicitly enables one recommendation (its id, for example "active_task:Mithril").</summary>
+    [HttpPut("player/{playerId}/preferences/{kind}/{itemId}")]
+    [ProducesResponseType(typeof(RecommendationPreferences), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status504GatewayTimeout)]
+    public Task<ActionResult<RecommendationPreferences>> SetItemPreference(string playerId, string kind, string itemId,
+        [FromBody] RecommendationPreferenceUpdate update)
+        => SetPreference(playerId, kind, itemId, update);
+
+    /// <summary>Removes every preference of the player.</summary>
+    [HttpDelete("player/{playerId}/preferences")]
+    [ProducesResponseType(typeof(RecommendationPreferences), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status504GatewayTimeout)]
+    public async Task<ActionResult<RecommendationPreferences>> ClearPreferences(string playerId)
+    {
+        var player = await ResolvePlayer(playerId);
+        if (player.Error != null)
+            return player.Error;
+        await engine.ClearPreferences(playerId, player.Uuid);
+        return await preferences.Get(player.Uuid);
+    }
+
+    /// <summary>Removes the preference of a kind and of all its items.</summary>
+    [HttpDelete("player/{playerId}/preferences/{kind}")]
+    [ProducesResponseType(typeof(RecommendationPreferences), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status504GatewayTimeout)]
+    public Task<ActionResult<RecommendationPreferences>> ClearKindPreference(string playerId, string kind)
+        => ClearPreference(playerId, kind, null);
+
+    /// <summary>Removes the preference of one recommendation.</summary>
+    [HttpDelete("player/{playerId}/preferences/{kind}/{itemId}")]
+    [ProducesResponseType(typeof(RecommendationPreferences), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status504GatewayTimeout)]
+    public Task<ActionResult<RecommendationPreferences>> ClearItemPreference(string playerId, string kind, string itemId)
+        => ClearPreference(playerId, kind, itemId);
+
+    /// <summary>The one item the guide display shows, with a short queue.</summary>
+    [HttpGet("player/{playerId}/focus")]
+    [ProducesResponseType(typeof(FocusSnapshot), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status504GatewayTimeout)]
+    public async Task<ActionResult<FocusSnapshot>> GetFocus(string playerId, CancellationToken cancellationToken)
+    {
+        var player = await ResolvePlayer(playerId);
+        if (player.Error != null)
+            return player.Error;
+        return await focus.Get(playerId, player.State, cancellationToken);
+    }
+
+    /// <summary>Pins a kind or one of its recommendations; a pinned focus does not advance on its own.</summary>
+    [HttpPut("player/{playerId}/focus")]
+    [ProducesResponseType(typeof(FocusSnapshot), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status504GatewayTimeout)]
+    public async Task<ActionResult<FocusSnapshot>> PinFocus(string playerId, [FromBody] FocusPin pin, CancellationToken cancellationToken)
+    {
+        var invalid = pin == null ? BadRequest("body required") : ValidateTarget(pin.Kind, pin.ItemId);
+        if (invalid != null)
+            return invalid;
+        var player = await ResolvePlayer(playerId);
+        if (player.Error != null)
+            return player.Error;
+        return await focus.Pin(playerId, player.State, pin.Kind, pin.ItemId, cancellationToken);
+    }
+
+    /// <summary>Returns to the automatic focus.</summary>
+    [HttpDelete("player/{playerId}/focus")]
+    [ProducesResponseType(typeof(FocusSnapshot), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status504GatewayTimeout)]
+    public async Task<ActionResult<FocusSnapshot>> UnpinFocus(string playerId, CancellationToken cancellationToken)
+    {
+        var player = await ResolvePlayer(playerId);
+        if (player.Error != null)
+            return player.Error;
+        return await focus.Unpin(playerId, player.State, cancellationToken);
+    }
+
+    private async Task<ActionResult<RecommendationPreferences>> SetPreference(string playerId, string kind, string itemId,
+        RecommendationPreferenceUpdate update)
+    {
+        var invalid = ValidateTarget(kind, NullIfEmpty(itemId)) ?? ValidateUpdate(update);
+        if (invalid != null)
+            return invalid;
+        var player = await ResolvePlayer(playerId);
+        if (player.Error != null)
+            return player.Error;
+        var current = await preferences.Get(player.Uuid);
+        if (ExceedsRowCap(current, kind, itemId))
+            return BadRequest($"at most {MaxPreferenceRows} preferences per player, clear some first");
+        var until = update.SnoozeMinutes == null ? (DateTime?)null : time.GetUtcNow().UtcDateTime.AddMinutes(update.SnoozeMinutes.Value);
+        await engine.SetPreference(playerId, player.Uuid, kind, itemId, update.Disabled, until);
+        return await preferences.Get(player.Uuid);
+    }
+
+    /// <summary>A new item-level row when the player already has <see cref="MaxPreferenceRows"/>; kind rows and updates always pass.</summary>
+    internal static bool ExceedsRowCap(RecommendationPreferences current, string kind, string itemId)
+    {
+        if (string.IsNullOrEmpty(itemId) || current.Entries.Count < MaxPreferenceRows)
+            return false;
+        return !current.Entries.Any(e => e.Kind == kind && e.ItemId == itemId);
+    }
+
+    private async Task<ActionResult<RecommendationPreferences>> ClearPreference(string playerId, string kind, string itemId)
+    {
+        var invalid = ValidateTarget(kind, itemId);
+        if (invalid != null)
+            return invalid;
+        var player = await ResolvePlayer(playerId);
+        if (player.Error != null)
+            return player.Error;
+        await engine.ClearPreference(playerId, player.Uuid, kind, itemId);
+        return await preferences.Get(player.Uuid);
+    }
+
+    /// <summary>Unknown kind, or an item id that is too long or not of that kind.</summary>
+    private ActionResult ValidateTarget(string kind, string itemId)
+    {
+        if (engine.FindKind(kind) == null)
+            return BadRequest($"unknown kind '{kind}', see /Recommendation/kinds");
+        if (itemId == null)
+            return null;
+        if (itemId.Length > MaxItemIdLength)
+            return BadRequest($"item id longer than {MaxItemIdLength} characters");
+        if (!itemId.StartsWith(kind + ":", StringComparison.Ordinal))
+            return BadRequest($"item id must start with '{kind}:'");
+        return null;
+    }
+
+    private ActionResult ValidateUpdate(RecommendationPreferenceUpdate update)
+    {
+        if (update == null)
+            return BadRequest("body required");
+        if (update.SnoozeMinutes is <= 0 || update.SnoozeMinutes > MaxSnooze.TotalMinutes)
+            return BadRequest($"snoozeMinutes must be between 1 and {MaxSnooze.TotalMinutes}");
+        return null;
+    }
+
+    private static string NullIfEmpty(string value) => string.IsNullOrEmpty(value) ? null : value;
+
+    /// <summary>
+    /// The player's state and uuid, or the error to answer: 504 when the state read timed out, 404 without state or
+    /// uuid. The state is passed on, so a request reads it once.
+    /// </summary>
+    private async Task<PlayerLookup> ResolvePlayer(string playerId)
+    {
+        StateObject state;
+        try
+        {
+            state = await persistence.GetStateObject(playerId).WaitAsync(StateReadTimeout);
+        }
+        catch (TimeoutException)
+        {
+            return new PlayerLookup(null, StatusCode(StatusCodes.Status504GatewayTimeout, "player state read timed out, retry shortly"));
+        }
+        if ((state?.McInfo?.Uuid ?? Guid.Empty) == Guid.Empty)
+            return new PlayerLookup(null, NotFound("unknown player: no state with a uuid under this name"));
+        return new PlayerLookup(state, null);
+    }
+
+    private sealed record PlayerLookup(StateObject State, ActionResult Error)
+    {
+        public Guid Uuid => State.McInfo.Uuid;
+    }
+}
+
+/// <summary>Body of a preference write. Disabled false without a snooze turns a kind or item explicitly on.</summary>
+public class RecommendationPreferenceUpdate
+{
+    public bool Disabled { get; set; }
+    /// <summary>Hide for this many minutes (1 to 90 days); null for no snooze.</summary>
+    public int? SnoozeMinutes { get; set; }
+}
+
+/// <summary>Body of a focus pin.</summary>
+public class FocusPin
+{
+    public string Kind { get; set; }
+    /// <summary>A recommendation id of <see cref="Kind"/>; null pins the whole kind.</summary>
+    public string ItemId { get; set; }
+}

@@ -1,0 +1,71 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Coflnet.Sky.PlayerState.Recommendations;
+
+/// <summary>Sorts the recommendations of one evaluation into a <see cref="RecommendationPlan"/>.</summary>
+internal static class RecommendationPlanBuilder
+{
+    public static RecommendationPlan Build(IEnumerable<Recommendation> items, IReadOnlyDictionary<string, RecommendationKindInfo> kinds,
+        RecommendationPreferences preferences, IEnumerable<SuppressedRecommendation> hiddenKinds,
+        IEnumerable<RecommendationProviderStatus> status, DateTime now)
+    {
+        var plan = new RecommendationPlan { GeneratedAt = now, ProviderStatus = status.ToList(), Suppressed = hiddenKinds.ToList() };
+        var visible = new List<Recommendation>();
+        foreach (var item in items)
+            AddVisibleOrSuppressed(item, preferences, now, visible, plan.Suppressed);
+        Fill(plan, visible, kinds, now);
+        return plan;
+    }
+
+    private static void AddVisibleOrSuppressed(Recommendation item, RecommendationPreferences preferences, DateTime now,
+        List<Recommendation> visible, List<SuppressedRecommendation> suppressed)
+    {
+        var entry = preferences.ItemSuppression(item.Kind, item.Id, now);
+        if (entry == null)
+        {
+            visible.Add(item);
+            return;
+        }
+        suppressed.Add(new SuppressedRecommendation
+        {
+            Kind = item.Kind, ItemId = item.Id, Title = item.Title, Reason = entry.Reason, SnoozedUntil = entry.SnoozedUntil
+        });
+    }
+
+    private static void Fill(RecommendationPlan plan, List<Recommendation> visible, IReadOnlyDictionary<string, RecommendationKindInfo> kinds, DateTime now)
+    {
+        plan.Scans = visible.Where(i => i.Type == RecommendationTypes.Scan).ToList();
+        var activeTasks = visible.Where(i => i.Type == RecommendationTypes.ActiveTask).ToList();
+        plan.ActiveTask = activeTasks.FirstOrDefault();
+        plan.ActiveTaskAlternatives = activeTasks.Skip(1).ToList();
+        plan.Companions = plan.ActiveTask == null ? []
+            : visible.Where(i => i.Type == RecommendationTypes.Companion && i.AttachTo == plan.ActiveTask.Id).ToList();
+        plan.Investments = visible.Where(i => i.Type == RecommendationTypes.Investment)
+            .OrderBy(i => i.Value?.PaybackHours ?? double.MaxValue).ToList();
+        plan.Checklist = SortChecklist(visible.Where(i => RecommendationTypes.IsChecklist(i.Type)), kinds, now);
+        plan.NextEventAt = plan.Checklist.Concat(plan.Scans)
+            .Where(i => i.DueAt > now).Select(i => i.DueAt).Min();
+    }
+
+    /// <summary>Due first, then by profit of one cycle per active minute (unknown last), then by coins per hour.</summary>
+    internal static List<Recommendation> SortChecklist(IEnumerable<Recommendation> items, IReadOnlyDictionary<string, RecommendationKindInfo> kinds, DateTime now)
+        => items
+            .OrderByDescending(i => i.IsDue(now))
+            .ThenByDescending(i => ProfitPerActiveMinute(i, kinds.GetValueOrDefault(i.Kind)) ?? double.MinValue)
+            .ThenByDescending(i => i.Value?.CoinsPerHour ?? double.MinValue)
+            .ThenBy(i => i.DueAt ?? DateTime.MinValue)
+            .ThenBy(i => i.Id, StringComparer.Ordinal)
+            .ToList();
+
+    /// <summary>One-cycle profit divided by the attention it costs; null when either is unknown.</summary>
+    internal static double? ProfitPerActiveMinute(Recommendation item, RecommendationKindInfo kind)
+    {
+        var profit = item.Value?.OneOffProfit;
+        var minutes = item.Value?.ActiveMinutes ?? kind?.DefaultActiveMinutesExpected;
+        if (profit == null || minutes is not > 0 || !double.IsFinite(minutes.Value) || !double.IsFinite(profit.Value))
+            return null;
+        return profit / minutes;
+    }
+}

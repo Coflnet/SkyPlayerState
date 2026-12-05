@@ -183,6 +183,67 @@ public class TaskExecutionServiceIdResolutionTests
         profitService.Verify(p => p.GetHistoryForPlayer(uuidStr, It.IsAny<DateTime?>(), It.IsAny<int>()), Times.Once);
     }
 
+    [Test]
+    public async Task BuildContext_LoadsOnlyTheState_AndDefersEverythingElse()
+    {
+        var uuid = Guid.NewGuid();
+        var state = new StateObject { PlayerId = "Ekwav", McInfo = new McInfo { Uuid = uuid } };
+        state.ExtractedInfo.Purse = 0;
+        var persistence = new Mock<IPersistenceService>();
+        persistence.Setup(p => p.GetStateObject("Ekwav")).ReturnsAsync(state);
+        var profitService = MakeProfitServiceMock();
+
+        // prices/estimator/mayor are null: touching any of them would throw
+        var context = await MakeService(persistence, profitService).BuildContext("Ekwav");
+
+        context.State.Should().BeSameAs(state);
+        context.PlayerUuid.Should().Be(uuid);
+        context.Purse.Should().BeNull("an unseen purse is unknown, not the 1b TaskParams assumes");
+        context.ParametersRequested.Should().BeFalse();
+        profitService.Verify(p => p.GetHistoryForPlayer(It.IsAny<string>(), It.IsAny<DateTime?>(), It.IsAny<int>()), Times.Never,
+            "history belongs to the lazy TaskParams build");
+    }
+
+    [Test]
+    public void ContextFor_UsesTheGivenState_WithoutReadingItAgain()
+    {
+        var state = new StateObject { PlayerId = "Ekwav", McInfo = new McInfo { Uuid = Guid.NewGuid() } };
+        var persistence = new Mock<IPersistenceService>();
+
+        var context = MakeService(persistence, MakeProfitServiceMock()).ContextFor("Ekwav", state);
+
+        context.State.Should().BeSameAs(state);
+        persistence.Verify(p => p.GetStateObject(It.IsAny<string>()), Times.Never);
+    }
+
+    [Test]
+    public async Task PlayerTaskContext_BuildsParametersOnce()
+    {
+        var builds = 0;
+        var context = new PlayerTaskContext("Ekwav", null, () =>
+        {
+            builds++;
+            return Task.FromResult(new TaskParams());
+        });
+
+        var first = await context.Parameters();
+        var second = await context.Parameters();
+
+        builds.Should().Be(1);
+        second.Should().BeSameAs(first);
+        context.Purse.Should().BeNull();
+    }
+
+    [TestCase(-1L, null)]
+    [TestCase(0L, null)]
+    [TestCase(1_234L, 1_234L)]
+    public void PurseOf_TreatsUnseenAndOutsideSkyblockAsUnknown(long purse, long? expected)
+    {
+        var state = new StateObject();
+        state.ExtractedInfo.Purse = purse;
+        PlayerTaskContext.PurseOf(state).Should().Be(expected);
+    }
+
     // ── Read guards: a thrown or hanging state/history read must not fail or hang the whole
     // /results request - GetResults/GetResult (via ExecuteAll/ExecuteOne -> BuildParameters ->
     // LoadStateAndHistory) must degrade to an empty ExtractedInfo/LocationProfit instead, the same
