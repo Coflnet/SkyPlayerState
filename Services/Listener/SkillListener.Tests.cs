@@ -24,4 +24,17 @@ public class SkillListenerTest
         result.Should().ContainSingle(x => x.Name == "Dungeoneering" && x.Level == 0);
 
     }
+
+    [Test]
+    public void SkillWithoutRomanLevelKeepsWholeNameAtLevelZero()
+    {
+        var items = Enumerable.Range(0, 18).Select(_ => new Models.Item() { ItemName = " " }).ToList();
+        items.Add(new Models.Item() { ItemName = "§aCooking Locked" });
+        items.Add(new Models.Item() { ItemName = "§aMining L" });
+
+        var result = new SkillListener().ParseSkills(items);
+
+        result.Should().ContainSingle(x => x.Name == "Cooking Locked" && x.Level == 0);
+        result.Should().ContainSingle(x => x.Name == "Mining" && x.Level == 50);
+    }
 }
