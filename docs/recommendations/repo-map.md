@@ -72,6 +72,14 @@ mod ──HTTP──────> SkyApi ───────────┘  c
 - Listeners derive from `Services/Listener/UpdateListener.cs` and recognise a menu by `args.msg.Chest?.Name`.
   They write into `StateObject` / `ExtractedInfo`, or into their own Cassandra table through a service
   (`AccessoryBagService`, `StorageService`, `SkillService`).
+- Update order: SkyApi may defer an inventory update by up to ~6 s (waiting for the user id), so an older update can
+  reach Kafka after a newer one. `UpdateMessage.ReceivedAt` (when the mod's request started) is the real order.
+  **A listener that overwrites stored data last-write-wins must compare `ReceivedAt`** and skip the write when the
+  update is older (a default `ReceivedAt` is unknown and applies). Use `ReceivedAtGuard.TryClaim(args, key)`
+  (`StateObject.DataReceivedAt`, MessagePack key 19), or an existing timestamp (`BazaarUpdatedAt`, `PowderSeenAt`,
+  the `GearSnapshot` `*At` fields). Listeners that diff against the previous view read `args.OutOfOrderView`
+  (set by `RecentViewsUpdate`, which does not queue an older view) and skip. Additive listeners (samples,
+  counters, set unions, max merges) need no guard.
 - The live state is held in memory by the pod that owns the player's Kafka partition. It is saved whole to
   Cassandra (`skyPlayerState`, throttled) and mirrored to Redis (`pstate:<name>`, short TTL).
   **REST requests are usually served by another pod and read the mirror, which can lag by seconds. A REST

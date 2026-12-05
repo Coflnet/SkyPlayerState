@@ -33,6 +33,8 @@ public class AccessoryBagListener : UpdateListener
         var page = ParsePageName(chest?.Name);
         if (!ShouldStore(page, chest?.Items, args.currentState.McInfo?.Uuid))
             return;
+        if (!ReceivedAtGuard.TryClaim(args, ReceivedAtGuard.AccessoryBagPrefix + page.Value.page))
+            return; // an older view of this page must not replace the newer saved one
         var accessories = ExtractAccessories(chest.Items, page.Value.page);
         // Guid.Empty while the profile is unknown (see ProfileSwitchListener)
         await args.GetService<AccessoryBagService>().SavePage(

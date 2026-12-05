@@ -42,7 +42,7 @@ public class GearSnapshotListener : UpdateListener
         if (!changed)
             return Task.CompletedTask;
         info.CurrentGear = gear;
-        if (IsStatsMenu(chest))
+        if (IsStatsMenu(chest) && now >= (info.BaseStats?.At ?? default))
             StoreBaseStats(info, chest.Items, chest.HeldSlot, now);
         return Task.CompletedTask;
     }
@@ -52,22 +52,34 @@ public class GearSnapshotListener : UpdateListener
     private static bool ReadMenus(GearSnapshot gear, ChestView chest, ExtractedInfo info, DateTime now)
     {
         if (WornGearListener.WornGearPetSlot(chest.Name) is { } petSlot)
-        {
-            ReadWornMenu(gear, chest.Items, petSlot, now);
-            return true;
-        }
+            return ReadWornMenu(gear, chest.Items, petSlot, now);
         if (MenuTitleNormalizer.StripColors(chest.Name ?? "").Trim() != "Pets")
             return false;
         return ReadActivePet(gear, chest.Items, info, now);
     }
 
-    internal static void ReadWornMenu(GearSnapshot gear, IReadOnlyList<Item> items, int petSlot, DateTime now)
+    /// <summary>Each part is only replaced by a read that is not older than the one stored (a deferred upload can arrive late).</summary>
+    internal static bool ReadWornMenu(GearSnapshot gear, IReadOnlyList<Item> items, int petSlot, DateTime now)
     {
-        SetSlots(gear, items, WornGearListener.EquipmentMenuSlots, GearSnapshot.EquipmentSlots);
-        SetSlots(gear, items, WornGearListener.ArmorMenuSlots, GearSnapshot.ArmorSlots);
-        gear.EquipmentAt = now;
-        gear.ArmorAt = now;
-        ReadWornPet(gear, petSlot < items.Count ? items[petSlot] : null, now);
+        var changed = false;
+        if (now >= gear.EquipmentAt)
+        {
+            SetSlots(gear, items, WornGearListener.EquipmentMenuSlots, GearSnapshot.EquipmentSlots);
+            gear.EquipmentAt = now;
+            changed = true;
+        }
+        if (now >= gear.ArmorAt)
+        {
+            SetSlots(gear, items, WornGearListener.ArmorMenuSlots, GearSnapshot.ArmorSlots);
+            gear.ArmorAt = now;
+            changed = true;
+        }
+        if (now >= gear.PetAt)
+        {
+            ReadWornPet(gear, petSlot < items.Count ? items[petSlot] : null, now);
+            changed = true;
+        }
+        return changed;
     }
 
     /// <summary>The pet slot holds the active pet; no pet item there means no pet is summoned.</summary>
@@ -100,6 +112,8 @@ public class GearSnapshotListener : UpdateListener
     /// <summary>The summoned pet of the Pets page (petInfo.active, with its lore stats), else the one ActivePetListener found.</summary>
     private static bool ReadActivePet(GearSnapshot gear, IReadOnlyList<Item> items, ExtractedInfo info, DateTime now)
     {
+        if (now < gear.PetAt)
+            return false;
         var pet = GearNormalizer.NormalizePet(items.FirstOrDefault(GearNormalizer.IsActivePet))
             ?? GearNormalizer.FromPetState(info.Pets?.FirstOrDefault(p => p.IsActive));
         if (pet == null)
@@ -111,7 +125,7 @@ public class GearSnapshotListener : UpdateListener
 
     private static bool ReadPlayerInventory(GearSnapshot gear, ExtractedInfo info, ChestView chest, DateTime now)
     {
-        if (chest.Items.Count < InventoryLayout.PlayerSlots)
+        if (chest.Items.Count < InventoryLayout.PlayerSlots || now < gear.ToolAt)
             return false;
         ReadBareArmor(gear, chest.Items, now);
         gear.HeldKey = HeldKey(chest);
@@ -141,7 +155,7 @@ public class GearSnapshotListener : UpdateListener
     internal static void ReadBareArmor(GearSnapshot gear, IReadOnlyList<Item> items, DateTime now)
     {
         var armor = InventoryLayout.Armor(items);
-        if (armor.Count != 4 || !LooksLikeArmor(armor))
+        if (now < gear.ArmorAt || armor.Count != 4 || !LooksLikeArmor(armor))
             return;
         for (var i = 0; i < 4; i++)
             SetSlot(gear, GearSnapshot.ArmorSlots[i], armor[i]);

@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Coflnet.Sky.PlayerState.Services;
@@ -15,6 +16,9 @@ public class KatChatListener : UpdateListener
     */
     public override async Task Process(UpdateArgs args)
     {
+        if (!(args.msg.ChatBatch?.Any(l => l.StartsWith("[NPC] Kat:")) ?? false)
+            || !ReceivedAtGuard.TryClaim(args, ReceivedAtGuard.KatStatus))
+            return;
 
         foreach (var line in args.msg.ChatBatch)
         {

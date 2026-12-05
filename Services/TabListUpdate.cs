@@ -26,7 +26,8 @@ public class TabListUpdate : UpdateListener
             // header/footer entries are multi-line blobs, keep them out of the player-name based tab logic
             var tabEntries = args.msg.Tab.Where(t => t == null || (!t.StartsWith(HeaderPrefix) && !t.StartsWith(FooterPrefix))).ToArray();
             args.currentState.LastTab = tabEntries;
-            ApplyFooter(args.msg.Tab, args.currentState.ExtractedInfo);
+            ApplyFooter(args.msg.Tab, args.currentState.ExtractedInfo,
+                !args.msg.Tab.Any(t => t != null && t.StartsWith(FooterPrefix)) || ReceivedAtGuard.TryClaim(args, ReceivedAtGuard.BoosterCookie));
             var island = ExtractIsland(tabEntries);
             if (island != null)
             {
@@ -47,8 +48,10 @@ public class TabListUpdate : UpdateListener
     /// Inactive cookies are stored as a past timestamp (now - 1 day) so "known expired" differs from
     /// the unknown default value.
     /// </summary>
-    internal static void ApplyFooter(IEnumerable<string> tab, Models.ExtractedInfo info)
+    internal static void ApplyFooter(IEnumerable<string> tab, Models.ExtractedInfo info, bool newest = true)
     {
+        if (!newest)
+            return; // a newer menu or footer already set the expiry
         foreach (var entry in tab)
         {
             if (entry == null || !entry.StartsWith(FooterPrefix))

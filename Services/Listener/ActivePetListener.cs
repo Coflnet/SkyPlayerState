@@ -20,6 +20,9 @@ public class ActivePetListener : UpdateListener
         if (args.msg.Chest?.Name != "Pets")
             return Task.CompletedTask;
 
+        if (!ReceivedAtGuard.TryClaim(args, ReceivedAtGuard.Pets))
+            return Task.CompletedTask;
+
         var items = args.msg.Chest.Items ?? new();
         var pets = new List<PetState>();
         PetState? activePet = null;

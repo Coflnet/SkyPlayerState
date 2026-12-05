@@ -24,6 +24,8 @@ public class TradeInfoListener : UpdateListener
     {
         if (args.msg.ReceivedAt < DateTime.UtcNow.AddSeconds(-30))
             return; // ignore old messages
+        if (args.OutOfOrderView)
+            return; // the previous trade window is not the one before this view
         var chest = args.msg.Chest;
         if (chest.Name == null || !chest.Name.StartsWith("You                  "))
             return; // not a trade

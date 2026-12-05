@@ -13,6 +13,9 @@ public class ForgeListener : UpdateListener
         if (args.msg.Chest?.Name != "The Forge")
             return;
 
+        if (!ReceivedAtGuard.TryClaim(args, ReceivedAtGuard.Forge))
+            return;
+
         var inprocess = args.msg.Chest.Items.Take(17)
             .Where(i => i.Tag != null || (i.Description?.Contains("Click to select") ?? false))
             .ToList();
@@ -20,13 +23,14 @@ public class ForgeListener : UpdateListener
         args.currentState.ExtractedInfo.ForgeItems = inprocess.Select(i => i == null ? null : new ForgeItem
         {
             ItemName = i.ItemName!,
-            ForgeEnd = ParseTimeFromDescription(i), // Placeholder, replace with actual end time
+            ForgeEnd = ParseTimeFromDescription(i, ReceivedAtGuard.BaseTime(args)), // Placeholder, replace with actual end time
             Tag = i.Tag
         }).ToList();
     }
 
-    public DateTime ParseTimeFromDescription(Item i)
+    public DateTime ParseTimeFromDescription(Item i, DateTime? baseTime = null)
     {
+        var now = baseTime ?? DateTime.UtcNow;
         // example: §7Time Remaining: §a55m 6s
         // optional hours: §7Time Remaining: §a4h 11m for item §5Refined Mithril
         var timeMatch = System.Text.RegularExpressions.Regex.Match(i.Description!, @"§7Time Remaining: §a(?:(\d+)d\s*)?(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s)?");
@@ -36,7 +40,7 @@ public class ForgeListener : UpdateListener
             int hours = timeMatch.Groups[2].Success ? int.Parse(timeMatch.Groups[2].Value) : 0;
             int minutes = timeMatch.Groups[3].Success ? int.Parse(timeMatch.Groups[3].Value) : 0;
             int seconds = timeMatch.Groups[4].Success ? int.Parse(timeMatch.Groups[4].Value) : 0;
-            var parsed = DateTime.UtcNow.AddDays(days).AddHours(hours).AddMinutes(minutes).AddSeconds(seconds);
+            var parsed = now.AddDays(days).AddHours(hours).AddMinutes(minutes).AddSeconds(seconds);
             Logger.LogDebug("Parsed forge item time: {time} for item {item}", parsed, i.ItemName);
             return parsed;
         }
@@ -44,13 +48,13 @@ public class ForgeListener : UpdateListener
             return default;
         else if (i.Description?.Contains("Completed") ?? false)
         {
-            return DateTime.UtcNow.AddMinutes(-1);
+            return now.AddMinutes(-1);
         }
         else
         {
             Logger.LogWarning("Failed to parse time from description: {description} for item {item}", i.Description, i.ItemName);
             // Fallback if no time is found, could be an error or a default value
-            return DateTime.UtcNow.AddMinutes(30);
+            return now.AddMinutes(30);
         }
 
     }

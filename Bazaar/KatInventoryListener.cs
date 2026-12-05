@@ -11,6 +11,9 @@ public class KatInventoryListener : UpdateListener
         if (args.msg.Chest?.Name != "Pet Sitter")
             return;
 
+        if (!ReceivedAtGuard.TryClaim(args, ReceivedAtGuard.KatStatus))
+            return;
+
         if (!(args.msg.Chest.Items[13].ItemName?.Contains("Lvl") ?? false))
         {
             args.GetService<ILogger<KatInventoryListener>>()

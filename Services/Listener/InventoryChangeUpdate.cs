@@ -12,6 +12,8 @@ public class InventoryChangeUpdate : UpdateListener
     /// <inheritdoc/>
     public override Task Process(UpdateArgs args)
     {
+        if (!ReceivedAtGuard.TryClaim(args, ReceivedAtGuard.Inventory))
+            return Task.CompletedTask; // a deferred older upload must not replace the newer inventory
         args.currentState.Inventory = InventoryLayout.PlayerInventory(args.msg.Chest.Items);
         return Task.CompletedTask;
     }

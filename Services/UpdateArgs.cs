@@ -10,6 +10,11 @@ public class UpdateArgs : IDisposable
     public UpdateMessage msg;
     public StateObject currentState;
     public IPlayerStateService stateService;
+    /// <summary>
+    /// Set by <see cref="RecentViewsUpdate"/> when this view is older than one already seen (a deferred upload arriving late).
+    /// Listeners that compare this view to the previous one (item diffs, trades) must skip it, the views would be out of order.
+    /// </summary>
+    public bool OutOfOrderView { get; set; }
     private AsyncServiceScope? scope;
 
 

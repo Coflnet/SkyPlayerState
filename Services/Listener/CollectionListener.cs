@@ -53,6 +53,12 @@ public class CollectionListener : UpdateListener
                 HandleTab(args);
             return;
         }
+        if (args.msg.Kind == Models.UpdateMessage.UpdateKind.INVENTORY && args.OutOfOrderView)
+        {
+            // the diff against the previous view would book items that moved between the views as gained or lost
+            Logger.LogDebug("Skipping item diff of out of order view {chest} for {playerId}", args.msg.Chest?.Name, args.currentState.PlayerId);
+            return;
+        }
         if (args.msg.Kind == Models.UpdateMessage.UpdateKind.INVENTORY)
         {
             var collectedBefore = new Dictionary<string, int>(args.currentState.ItemsCollectedRecently);

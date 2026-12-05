@@ -11,6 +11,8 @@ public class SkillListener : UpdateListener
     {
         if (args.msg.Chest.Name == null || args.msg.Chest.Name != "Your Skills")
             return;
+        if (!ReceivedAtGuard.TryClaim(args, ReceivedAtGuard.Skills))
+            return;
         var items = args.msg.Chest.Items;
         System.Collections.Generic.List<SkillService.Skill> skills = ParseSkills(items);
         foreach (var skill in skills)

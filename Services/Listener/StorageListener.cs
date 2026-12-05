@@ -29,6 +29,8 @@ public class StorageListener : UpdateListener
         {
             return; // Only process Ender Chest or Storage chests
         }
+        if (!ReceivedAtGuard.TryClaim(args, StorageKey(chestView)))
+            return; // an older view of this chest must not replace the newer saved one
         // there can be smaller backpacks or only partial enderchets
         var itemsToStore = (chestView.Items.Count / 9 - 4) * 9;
         await args.GetService<StorageService>().SaveStorageItem(new()
@@ -41,6 +43,9 @@ public class StorageListener : UpdateListener
         });
         Logger.LogInformation("Saved storage item for player {playerId} in chest {chestName}, items: {itemCount} at position {position}", args.currentState.PlayerId, chestView.Name, itemsToStore, chestView.Position);
     }
+
+    private static string StorageKey(Models.ChestView chest)
+        => ReceivedAtGuard.StoragePrefix + chest.Name + "@" + chest.Position;
 
     public static bool IsNotStorage(Models.ChestView chestView)
     {

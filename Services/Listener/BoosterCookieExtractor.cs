@@ -9,6 +9,8 @@ public class BoosterCookieExtractor : UpdateListener
     {
         if (args.msg.Chest.Name != "SkyBlock Menu")
             return Task.CompletedTask;
+        if (!ReceivedAtGuard.TryClaim(args, ReceivedAtGuard.BoosterCookie))
+            return Task.CompletedTask;
         var state = args.currentState;
         var items = args.msg.Chest.Items;
         var time = default(DateTime);
@@ -20,7 +22,7 @@ public class BoosterCookieExtractor : UpdateListener
                 if (matchGroup.Success)
                 {
                     var withoutLetters = Regex.Replace(matchGroup.Groups[1].Value.Replace(" ", ":"), "[a-z]", "");
-                    time = DateTime.UtcNow + TimeSpan.Parse(withoutLetters);
+                    time = ReceivedAtGuard.BaseTime(args) + TimeSpan.Parse(withoutLetters);
                     state.ExtractedInfo.BoosterCookieExpires = time;
                 }
             }

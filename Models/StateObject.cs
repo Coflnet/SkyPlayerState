@@ -103,6 +103,14 @@ public class StateObject
     [Key(18)]
     [System.Text.Json.Serialization.JsonIgnore] // internal bookkeeping, redis and cassandra use MessagePack, so REST must not expose it
     public DateTime? AuthenticatedSince;
+    /// <summary>
+    /// When (<see cref="UpdateMessage.ReceivedAt"/>) the data of each last-write-wins listener was last written, by data key
+    /// (see <see cref="Services.ReceivedAtGuard"/>). An update older than the stored time must not overwrite the data.
+    /// Older serialized states deserialize this as null, so go through the guard.
+    /// </summary>
+    [Key(19)]
+    [System.Text.Json.Serialization.JsonIgnore] // internal bookkeeping, redis and cassandra use MessagePack, so REST must not expose it
+    public Dictionary<string, DateTime> DataReceivedAt = new();
     // [IgnoreMember] only excludes these from MessagePack (cassandra/redis). The api also serializes
     // StateObject with System.Text.Json (IncludeFields = true), which chokes on the SemaphoreSlim's
     // native handle ("IntPtr ... not supported"), so GetFullState needs [JsonIgnore] too.
@@ -164,6 +172,8 @@ public class StateObject
         BazaarUpdatedAt = other.BazaarUpdatedAt;
         BazaarObservedAt = other.BazaarObservedAt;
         Settings = other.Settings;
+        if (other.DataReceivedAt != null)
+            DataReceivedAt = new Dictionary<string, DateTime>(other.DataReceivedAt);
     }
 }
 
