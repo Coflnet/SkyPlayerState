@@ -279,24 +279,30 @@ public class RecommendationFocusService
         {
             Focus = focus,
             Pinned = true,
-            Status = PinnedStatus(evaluation.Ok, focus),
+            Status = PinnedStatus(evaluation.Ok, focus, evaluation.Items.Any(i => i.IsSlim)),
             Queue = view.Plan == null ? [] : Queue(view.Plan, focus, refresher, ctx.Now)
         };
     }
 
-    private static string PinnedStatus(bool providerOk, Recommendation focus)
+    /// <summary>Without a pinned item: done, unless the provider failed or only slim queue entries of a push are left (the next GET shows them).</summary>
+    internal static string PinnedStatus(bool providerOk, Recommendation focus, bool slimLeft)
     {
-        if (!providerOk)
-            return FocusStatuses.Unavailable;
-        return focus == null ? FocusStatuses.Done : FocusStatuses.Ok;
+        if (focus != null)
+            return providerOk ? FocusStatuses.Ok : FocusStatuses.Unavailable;
+        return providerOk && !slimLeft ? FocusStatuses.Done : FocusStatuses.Unavailable;
     }
 
-    /// <summary>The pinned item by id, or for a whole kind its best due item (the active task before its alternatives).</summary>
-    private static Recommendation PickPinned(List<Recommendation> ranked, string itemId, DateTime now)
+    /// <summary>
+    /// The pinned item by id, or for a whole kind its best due item (the active task before its alternatives), else
+    /// its first one. Slim queue entries of a push are never picked: a waiting pinned task stays rather than giving way
+    /// to one.
+    /// </summary>
+    internal static Recommendation PickPinned(List<Recommendation> ranked, string itemId, DateTime now)
     {
+        var full = ranked.Where(i => !i.IsSlim).ToList();
         if (itemId != null)
-            return ranked.FirstOrDefault(i => i.Id == itemId);
-        return ranked.FirstOrDefault(i => i.IsDue(now)) ?? ranked.FirstOrDefault();
+            return full.FirstOrDefault(i => i.Id == itemId);
+        return full.FirstOrDefault(i => i.IsDue(now)) ?? full.FirstOrDefault();
     }
 
     /// <summary>

@@ -41,19 +41,40 @@ internal sealed class OrderPools
     /// A waiting step against the current orders: what filled since it was counted (claimed or not, closed orders too)
     /// is credited, shared out like the orders over the waiting steps of the item; the rest still on order keeps it
     /// waiting, and what no order covers any more is to buy again. A step still waiting afterwards has used up every
-    /// fill, so its new baseline is the current filled count.
+    /// fill, so its new baseline is the current filled count, never lower than the old one (a filled count that drops
+    /// for a moment must not credit the same fills again).
     /// </summary>
     public IEnumerable<GuideStep> Rechecked(GuideStep waiting)
     {
         var purchase = waiting.Purchase;
         var pool = PoolOf(purchase);
-        var countedAt = purchase.OrderCountedAt ?? ctx.Now;
+        var countedAt = purchase.OrderCountedAt ?? CountedAt(ctx);
         var filled = BuyOrderTotals.FilledSince(ctx.State, pool.Tag, pool.Name, countedAt);
-        pool.FillsLeft ??= Math.Max(0, filled - (purchase.OrderFilledBaseline ?? filled));
-        var credit = pool.TakeFills(purchase.OnOrder.Value);
+        var credit = Credit(purchase, pool, filled);
         var claim = pool.TakeClaimStep(purchase, ctx);
-        var main = StillNeeded(waiting, purchase.OnOrder.Value - credit, pool, new OrderMark(filled, countedAt));
+        var mark = new OrderMark(Math.Max(purchase.OrderFilledBaseline ?? filled, filled), countedAt);
+        var main = StillNeeded(waiting, purchase.OnOrder.Value - credit, pool, mark);
         return Present(claim, main);
+    }
+
+    /// <summary>
+    /// How long before the evaluation a wait counts as counted: an order closed within this time (a claim the lagging
+    /// state did not show yet, or another pod's clock) is in the baseline and in every later reading alike.
+    /// </summary>
+    internal static readonly TimeSpan CountSlack = TimeSpan.FromMinutes(10);
+
+    private static DateTime CountedAt(RecommendationContext ctx) => ctx.Now - CountSlack;
+
+    /// <summary>
+    /// Fills since the baseline, shared over the item's waiting steps. A step stored without a baseline (before it
+    /// existed) is credited the unclaimed items instead, as it was then.
+    /// </summary>
+    private static int Credit(StepPurchase purchase, Pool pool, long filled)
+    {
+        if (purchase.OrderFilledBaseline is not long baseline)
+            return pool.TakeClaimed(purchase.OnOrder.Value);
+        pool.FillsLeft ??= Math.Max(0, filled - baseline);
+        return pool.TakeFills(purchase.OnOrder.Value);
     }
 
     /// <summary>A claim step against the current orders: shown for what is unclaimed now, dropped when nothing is.</summary>
@@ -81,7 +102,8 @@ internal sealed class OrderPools
             return OpenBuyOrders.Reduced(step, need, toBuy, onOrder);
         if (onOrder == 0)
             return null;
-        var mark = new OrderMark(BuyOrderTotals.FilledSince(ctx.State, pool.Tag, pool.Name, ctx.Now), ctx.Now);
+        var countedAt = CountedAt(ctx);
+        var mark = new OrderMark(BuyOrderTotals.FilledSince(ctx.State, pool.Tag, pool.Name, countedAt), countedAt);
         return OpenBuyOrders.Waiting(step, need, onOrder, mark);
     }
 
@@ -116,6 +138,13 @@ internal sealed class OrderPools
         /// <summary>Fills since the waiting steps were counted that no step took yet; null before the first recheck.</summary>
         public long? FillsLeft { get; set; }
         private bool claimShown;
+
+        public int TakeClaimed(int wanted)
+        {
+            var taken = Math.Min(ClaimLeft, wanted);
+            ClaimLeft -= taken;
+            return taken;
+        }
 
         public int TakeFills(int wanted)
         {

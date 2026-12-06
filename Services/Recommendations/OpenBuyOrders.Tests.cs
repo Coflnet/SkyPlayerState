@@ -371,6 +371,57 @@ public class OpenBuyOrdersTests
     }
 
     [Test]
+    public void Recheck_AClaimThatClosedJustBeforeTheCount_IsCredited()
+    {
+        // regression: the plan was counted from a lagging state that still listed the order, while the claim had closed
+        // it 5 s earlier; the order was then neither listed nor closed after the count, and the step was to buy again
+        var lagging = WithOrders(BuyOrder(64));
+        var waiting = Applied(lagging, BuyStep(64));
+        var live = WithOrders(BuyOrder(64));
+        Close(live, filled: 64, claimed: 64);
+        live.ClosedBazaarOffers[0].ClosedAt = Now.AddSeconds(-5);
+
+        var now = OpenBuyOrders.Recheck(waiting, Context(live, now: Now.AddMinutes(1)));
+
+        Texts(now).Should().Equal("Start it");
+    }
+
+    [Test]
+    public void Recheck_AFilledCountThatDropsForAMoment_IsNotCreditedTwice()
+    {
+        var state = WithOrders(BuyOrder(64));
+        var waiting = Applied(state, BuyStep(64));
+        SetFilled(state, 30);
+        var first = OpenBuyOrders.Recheck(waiting, Context(state));
+        SetFilled(state, 0); // a stale upload
+        var dropped = OpenBuyOrders.Recheck(first, Context(state));
+        SetFilled(state, 30);
+
+        var back = OpenBuyOrders.Recheck(dropped, Context(state));
+
+        back.Steps[0].Purchase.OnOrder.Should().Be(34, "the 30 were credited once already");
+    }
+
+    private static void SetFilled(StateObject state, long filledAndClaimed)
+    {
+        state.BazaarOffers[0].FilledAmount = filledAndClaimed;
+        state.BazaarOffers[0].ClaimedAmount = filledAndClaimed;
+    }
+
+    [Test]
+    public void Recheck_AStepStoredWithoutABaseline_IsCreditedTheUnclaimedItems()
+    {
+        // regression: waiting steps stored before the baseline existed got no credit: "Claim 64× X" plus "Buy 64× X"
+        var state = WithOrders(BuyOrder(64));
+        var waiting = Applied(state, BuyStep(64));
+        waiting.Steps[0].Purchase.OrderFilledBaseline = null;
+        waiting.Steps[0].Purchase.OrderCountedAt = null;
+        state.BazaarOffers[0].FilledAmount = 64;
+
+        Texts(OpenBuyOrders.Recheck(waiting, Context(state))).Should().Equal("Claim 64× Moondew from your Bazaar orders", "Start it");
+    }
+
+    [Test]
     public void Recheck_FillsAreSharedOut_OverTheWaitingStepsOfTheItem()
     {
         var state = WithOrders(BuyOrder(64));

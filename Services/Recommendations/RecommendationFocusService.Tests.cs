@@ -809,6 +809,23 @@ public class RecommendationFocusServiceTests
     }
 
     [Test]
+    public void PinnedKind_NeverPicksASlimQueueEntry_AndWithOnlySlimOnesIsUnavailable()
+    {
+        // regression: a pinned task kind could pick a slim queue entry that the order recheck made due first
+        var slim = Item("task", "mithril", RecommendationTypes.ActiveTask);
+        slim.IsSlim = true;
+        var waiting = Item("task", "gold", RecommendationTypes.ActiveTask);
+        waiting.DueAt = Now.AddMinutes(3);
+
+        RecommendationFocusService.PickPinned([slim, waiting], null, Now).Id.Should().Be("task:gold", "the waiting pinned task stays");
+        RecommendationFocusService.PickPinned([slim], "task:mithril", Now).Should().BeNull();
+        var none = RecommendationFocusService.PickPinned([slim], null, Now);
+        none.Should().BeNull();
+        RecommendationFocusService.PinnedStatus(true, none, slimLeft: true).Should().Be(FocusStatuses.Unavailable);
+        RecommendationFocusService.PinnedStatus(true, none, slimLeft: false).Should().Be(FocusStatuses.Done);
+    }
+
+    [Test]
     public async Task PinnedWaitingItem_StaysPinned_AndSaysItWaits()
     {
         var state = State();

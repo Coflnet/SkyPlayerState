@@ -379,7 +379,10 @@ same slot and the same layout, so there is one guide on screen, not two.
   → `OpenBuyOrders.Recheck`), so a filled order makes the item due at once. A waiting step stores the item's filled count
   when it was counted (`StepPurchase.OrderFilledBaseline`, `OrderCountedAt`); the recheck credits what filled since,
   claimed or not, over the listed orders and those closed since (`BuyOrderTotals.FilledSince`, a fully claimed or
-  cancelled order moves to `ClosedBazaarOffers`), shared out over the item's waiting steps. The rest keeps waiting while
+  cancelled order moves to `ClosedBazaarOffers`), shared out over the item's waiting steps. The count time is set
+  `OrderPools.CountSlack` (10 min) back, so a claim that closed an order just before a count from a lagging state (or on a
+  pod with a skewed clock) is in both readings; the new baseline never drops below the old one, and a step stored
+  without a baseline is credited the unclaimed items instead. The rest keeps waiting while
   orders cover it and is to buy again when they no longer do (cancelled or vanished without fills). Claim steps follow
   what is unclaimed now (shrink, or drop once claimed). An item with a claim step to do comes first in the queue and the
   checklist but never replaces the current focus by itself. Queue entries keep their buy and claim steps
