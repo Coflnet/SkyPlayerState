@@ -69,6 +69,53 @@ public class ProfileForgeClientTests
         Duration = 3600, RequiredHotMLevel = requiredHotM, ProfitPerHour = 1_000
     };
 
+    private static async Task<ForgeFlip> Served(Func<ForgeFlip> flip, float quickForgeSpeed)
+    {
+        var client = new FakeProfileClient(_ => Task.FromResult(new ProfileForgeClient.ForgeData { HotMLevel = 7, QuickForgeSpeed = quickForgeSpeed }));
+        var forgeApi = new Mock<IForgeApi>();
+        forgeApi.Setup(a => a.GetAllForgeAsync(It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => new List<ForgeFlip> { flip() });
+        var service = new ForgeFlipService(forgeApi.Object, client);
+        await service.GetForgeFlips("uuid", new ExtractedInfo());
+        await Task.Delay(50); // the lookup runs in the background on a cold cache
+        return (await service.GetForgeFlips("uuid", new ExtractedInfo())).Single();
+    }
+
+    [Test]
+    public async Task PerCraftProfit_IsTakenFromTheDurationBeforeQuickForge()
+    {
+        // SkyCrafts: rate = per craft / max(duration + 100, 300) * 3600; quick forge shortens Duration but not the rate
+        var served = await Served(() => Flip("QUICK", 1), quickForgeSpeed: 0.5f);
+
+        served.Duration.Should().Be(1800);
+        ForgeFlipProfit.PerCraft(served).Should().BeApproximately(1_000.0 * 3700 / 3600, 0.001);
+        ForgeTask.ToPick(served, null).ProfitPerCraft.Should().BeApproximately(1_000.0 * 3700 / 3600, 0.001);
+    }
+
+    [Test]
+    public async Task PerCraftProfit_WithoutQuickForge_IsTheRateOverTheFullCycle()
+    {
+        var served = await Served(() => Flip("PLAIN", 1), quickForgeSpeed: 0);
+
+        ForgeFlipProfit.PerCraft(served).Should().BeApproximately(1_000.0 * 3700 / 3600, 0.001);
+    }
+
+    [Test]
+    public async Task PerCraftProfit_IsUnknown_WhenTheRateWasReplacedByTheVolumeFallback()
+    {
+        ForgeFlip Absurd()
+        {
+            var flip = Flip("ABSURD", 1);
+            flip.ProfitPerHour = 5_000_000_000;
+            return flip;
+        }
+
+        var served = await Served(Absurd, quickForgeSpeed: 0.5f);
+
+        served.ProfitPerHour.Should().BeLessThan(1_000_000_000, "the service replaced the rate by the daily volume");
+        ForgeFlipProfit.PerCraft(served).Should().BeNull();
+        ForgeTask.ToPick(served, null).ProfitPerCraft.Should().BeNull();
+    }
+
     [Test]
     public async Task ALiveHotMTier_DoesNotLeakIntoTheCachedForgeData_OfTheNextCall()
     {

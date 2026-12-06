@@ -47,6 +47,12 @@ public class ForgePick
     /// <summary>Seconds one craft takes (quick forge applied).</summary>
     public int DurationSeconds { get; set; }
     public double ProfitPerHour { get; set; }
+    /// <summary>
+    /// Coins one craft earns before sell fees, as SkyCrafts counts it (rate times its duration of base seconds plus the
+    /// 100 s overhead, at least 300 s), from the duration before quick forge shortened it. Null when unknown or when the
+    /// rate was replaced by the daily volume fallback.
+    /// </summary>
+    public double? ProfitPerCraft { get; set; }
     /// <summary>Items the market sells per day; bounds how many units are worth crafting at once.</summary>
     public double VolumePerDay { get; set; }
     /// <summary>Coins one craft costs (all ingredients); 0 when unknown.</summary>

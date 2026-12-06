@@ -60,6 +60,8 @@ internal static class RecommendationPlanBuilder
     internal static List<Recommendation> OrderActiveTasks(IEnumerable<Recommendation> tasks, DateTime now)
         => tasks.OrderByDescending(i => i.IsDue(now)).ToList();
 
+    private const string PassiveRateBasis = "wall_hour";
+
     /// <summary>
     /// Due first; among them an item with a filled buy order to claim (<see cref="OpenBuyOrders.IsResumable"/>), then by
     /// profit of one cycle per active minute (unknown last), then by coins per hour.
@@ -74,9 +76,15 @@ internal static class RecommendationPlanBuilder
             .ThenBy(i => i.Id, StringComparer.Ordinal)
             .ToList();
 
-    /// <summary>One-cycle profit divided by the attention it costs; null when either is unknown.</summary>
+    /// <summary>
+    /// One-cycle profit divided by the attention it costs; null when either is unknown. Passive slots (Kat, forge) carry
+    /// their cycle profit for display only: ranking them by it would put them above every item without one regardless of
+    /// the amount, so they rank by their rate like before.
+    /// </summary>
     internal static double? ProfitPerActiveMinute(Recommendation item, RecommendationKindInfo kind)
     {
+        if (item.Value?.RateBasis == PassiveRateBasis)
+            return null;
         var profit = item.Value?.OneOffProfit;
         var minutes = item.Value?.ActiveMinutes ?? kind?.DefaultActiveMinutesExpected;
         if (profit == null || minutes is not > 0 || !double.IsFinite(minutes.Value) || !double.IsFinite(profit.Value))

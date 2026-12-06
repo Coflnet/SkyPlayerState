@@ -119,6 +119,7 @@ public class AreaRequirementsTests
     {
         SkyblockZones.IslandDisplayName("Jerry").Should().Be("Jerry's Workshop");
         SkyblockZones.IslandDisplayName("Hub").Should().Be("Hub");
+        SkyblockZones.IslandDisplayName("Torrhus").Should().Be("Torrhus Canyon");
         SkyblockZones.IslandDisplayName(null).Should().BeNull();
     }
 

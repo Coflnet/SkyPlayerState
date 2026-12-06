@@ -131,7 +131,9 @@ public class ActiveTaskProvider : IRecommendationProvider
         return prep.Contains(first) ? first.OnClick : TravelStep.NextClick(steps, onClick);
     }
 
-    private static bool HasTravel(TaskResult task) => !string.IsNullOrEmpty(task.Breakdown?.Warp);
+    private static bool HasTravel(TaskResult task) => HasTravel(task.Breakdown);
+
+    private static bool HasTravel(MethodBreakdown breakdown) => !string.IsNullOrEmpty(breakdown?.Warp);
 
     /// <summary>
     /// The steps in order: what this player still has to get (<see cref="PrepSteps"/>), the travel step, then the task's own
@@ -145,10 +147,31 @@ public class ActiveTaskProvider : IRecommendationProvider
         var warp = task.Breakdown?.Warp;
         var steps = new List<GuideStep>(prep);
         if (HasTravel(task))
-            steps.Add(TravelStep.Step(TravelStep.For(task.Breakdown.Island, warp), ctx));
-        steps.AddRange((task.Breakdown?.Steps ?? [])
-            .Where(s => !s.FromRequiredItem && (string.IsNullOrEmpty(warp) || s.OnClick != warp))
-            .Select(s => new GuideStep { Text = s.Text, OnClick = s.OnClick, Status = status, Purchase = ClickPurchases.For(s.OnClick, tags) }));
+            steps.Add(WarpStep(TravelStep.For(task.Breakdown.Island, warp), ctx));
+        var own = (task.Breakdown?.Steps ?? [])
+            .Where(s => !s.FromRequiredItem && (string.IsNullOrEmpty(warp) || s.OnClick != warp));
+        if (HasTravel(task))
+            own = TravelCoverage.WithoutRepeatedTravel(own, task.Breakdown);
+        steps.AddRange(own.Select(s => OwnStep(s, task.Breakdown, status, tags, ctx)));
         return steps;
+    }
+
+    /// <summary>The warp step, remembering where it leads so the focus can recheck it against the player's location.</summary>
+    private static GuideStep WarpStep(TravelDestination destination, RecommendationContext ctx)
+    {
+        var step = TravelStep.Step(destination, ctx);
+        step.Travel = new StepTravel { Island = destination.Island, Zones = destination.Zones?.ToList() };
+        return step;
+    }
+
+    private static GuideStep OwnStep(TaskStep step, MethodBreakdown breakdown, string status, IReadOnlyDictionary<string, string> tags,
+        RecommendationContext ctx)
+    {
+        var travel = HasTravel(breakdown) ? TravelCoverage.GoToTravel(step, breakdown) : null;
+        return new GuideStep
+        {
+            Text = step.Text, OnClick = step.OnClick, Purchase = ClickPurchases.For(step.OnClick, tags), Travel = travel,
+            Status = travel != null && TravelCoverage.IsInAnyZone(travel.Zones, ctx) ? GuideStepStatus.Done : status
+        };
     }
 }

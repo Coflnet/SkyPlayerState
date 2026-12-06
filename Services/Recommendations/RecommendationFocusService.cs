@@ -167,12 +167,28 @@ public class RecommendationFocusService
         return (await Snapshot(ctx, pin, null, deadline, ReadMode.Request, ct)).Snapshot;
     }
 
-    /// <summary>Returns to the automatic focus; stored first, answered from cached or focus-scope data without waiting for a build.</summary>
+    /// <summary>
+    /// Returns to the automatic focus; stored first, answered from cached or focus-scope data without waiting for a
+    /// build. With a recent or full plan the plan's top item is the focus. A replica without a usable plan would answer
+    /// from the focus-scope providers, which cannot see active tasks: there the pinned focus (when the mod read it
+    /// within <see cref="FocusSessionRules.ActiveWindow"/>) stays as the automatic one while it is visible and due.
+    /// </summary>
     public async Task<FocusSnapshot> Unpin(string playerName, StateObject state, CancellationToken ct)
     {
-        await sessions.SetPin(state.McInfo.Uuid, null);
+        var uuid = state.McInfo.Uuid;
+        var shown = await ShownFocus(uuid);
+        await sessions.SetPin(uuid, null);
         var ctx = await CreateContext(playerName, state, ct);
-        return (await Snapshot(ctx, null, null, Deadline.After(TimeSpan.Zero), ReadMode.Request, ct)).Snapshot;
+        return (await Snapshot(ctx, null, null, Deadline.After(TimeSpan.Zero), ReadMode.Request, ct, keptWithoutPlan: shown)).Snapshot;
+    }
+
+    /// <summary>The focus of the stored snapshot, null when the mod did not read it within the active window or it has none.</summary>
+    private async Task<Recommendation> ShownFocus(Guid uuid)
+    {
+        var stored = await sessions.GetStored(uuid);
+        if (stored?.ReadAt == null || time.GetUtcNow().UtcDateTime - stored.ReadAt.Value > FocusSessionRules.ActiveWindow)
+            return null;
+        return StoredSnapshot(stored.SnapshotJson)?.Focus;
     }
 
     /// <summary>Not under the request token: the context also feeds the shared plan build, which outlives the request.</summary>
@@ -180,9 +196,9 @@ public class RecommendationFocusService
         => contexts.Create(playerName, state, CancellationToken.None).WaitAsync(ct);
 
     private async Task<FocusPublication> Snapshot(RecommendationContext ctx, FocusPinState pin, FocusSnapshot shown, Deadline deadline,
-        ReadMode mode, CancellationToken ct)
+        ReadMode mode, CancellationToken ct, Recommendation keptWithoutPlan = null)
     {
-        var snapshot = await Build(ctx, pin, shown, deadline, mode, ct);
+        var snapshot = await Build(ctx, pin, shown, deadline, mode, ct, keptWithoutPlan);
         if (ctx.PlayerUuid == Guid.Empty)
             return new FocusPublication(snapshot, false);
         return await Stamp(ctx, snapshot, mode);
@@ -190,14 +206,15 @@ public class RecommendationFocusService
 
     /// <summary><paramref name="shown"/> is the last stored snapshot: its automatic focus stays until it is done or hidden.</summary>
     private async Task<FocusSnapshot> Build(RecommendationContext ctx, FocusPinState pin, FocusSnapshot shown, Deadline deadline, ReadMode mode,
-        CancellationToken ct)
+        CancellationToken ct, Recommendation keptWithoutPlan = null)
     {
         // a pin of a kind that no longer exists is ignored, not cleared: only pin and unpin write it
         var pinnedKind = engine.FindKind(pin?.Kind);
         var current = shown == null || shown.Pinned ? null : shown.Focus;
         var snapshot = pinnedKind == null
-            ? await Automatic(ctx, current, deadline, mode, ct)
+            ? await Automatic(ctx, current, deadline, mode, ct, keptWithoutPlan)
             : await Pinned(ctx, pinnedKind, pin.ItemId, deadline, mode, ct);
+        snapshot.Focus = TravelRefresh.Refresh(snapshot.Focus, ctx);
         snapshot.GeneratedAt = ctx.Now;
         return snapshot;
     }
@@ -227,19 +244,32 @@ public class RecommendationFocusService
         }
     }
 
+    /// <param name="keptWithoutPlan">Stays as the shown focus when only the focus-scope providers could answer (no usable plan).</param>
     private async Task<FocusSnapshot> Automatic(RecommendationContext ctx, Recommendation current, Deadline deadline, ReadMode mode,
-        CancellationToken ct)
+        CancellationToken ct, Recommendation keptWithoutPlan = null)
     {
         var view = await LoadPlan(ctx, deadline, mode, ct);
         var refresher = new KindRefresher(engine, ctx.WithoutTasks(), view, ct);
         var focus = await StillCurrent(current, refresher, ctx)
-            ?? await FirstStillDue(view.Plan, refresher, ctx.Now) ?? FullActiveTask(view.Plan);
+            ?? await FirstStillDue(view.Plan, refresher, ctx.Now) ?? FullActiveTask(view.Plan)
+            ?? await KeptWithoutPlan(keptWithoutPlan, view, refresher, ctx);
         return new FocusSnapshot
         {
             Focus = focus,
             Status = AutomaticStatus(ctx, view, focus),
             Queue = Queue(view.Plan, focus, refresher, ctx.Now)
         };
+    }
+
+    /// <summary>
+    /// The unpinned focus as a last resort: only without a usable plan, and only for kinds that need the task list (the
+    /// focus scope cannot see them, so nothing else would answer for the task the player is doing).
+    /// </summary>
+    private async Task<Recommendation> KeptWithoutPlan(Recommendation kept, PlanView view, KindRefresher refresher, RecommendationContext ctx)
+    {
+        if (kept == null || !view.FocusScope || engine.FindKind(kept.Kind)?.NeedsTaskList != true)
+            return null;
+        return await StillCurrent(kept, refresher, ctx);
     }
 
     /// <summary>

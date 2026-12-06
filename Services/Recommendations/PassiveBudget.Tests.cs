@@ -19,7 +19,7 @@ public class PassiveBudgetTests
     private static ForgePick Pick(string name, double craftCost, double margin = 0.15, double volume = 500, string ingredient = "GLOSSY_GEMSTONE", int count = 32) => new()
     {
         ItemId = name.ToUpperInvariant().Replace(' ', '_'), ItemName = name, DurationSeconds = 3 * 3600, VolumePerDay = volume,
-        CraftCost = craftCost, SellPrice = GrossFor(craftCost, margin), MedianPrice = GrossFor(craftCost, margin), SellsOn = "bazaar", ProfitPerHour = 1_000_000,
+        CraftCost = craftCost, SellPrice = GrossFor(craftCost, margin), MedianPrice = GrossFor(craftCost, margin), SellsOn = "bazaar", ProfitPerHour = 1_000_000, ProfitPerCraft = 3_000_000,
         Ingredients = [new MaterialNeed { ItemId = ingredient, Name = "Glossy Gemstone", Count = count, Cost = craftCost }]
     };
 
@@ -48,6 +48,73 @@ public class PassiveBudgetTests
     }
 
     // ── budget ──
+
+    [Test]
+    public async Task ForgeFill_CarriesCycleProfitOfAllSlots_AndTheCraftDuration()
+    {
+        var fill = await Fill(ForgeState(6, Purse), null, Pick("Cheap Thing", 10_000_000));
+
+        var pick = Pick("Cheap Thing", 10_000_000);
+        var fee = pick.SellPrice - PassiveBudget.NetSellPrice(pick);
+        fill.Value.OneOffProfit.Should().BeApproximately(3 * (3_000_000 - fee), 0.01, "3 slots, 3M per craft each, minus the Bazaar sell tax");
+        fill.Value.RunsAloneMinutes.Should().Be(180);
+        fill.Value.ActiveMinutesMin.Should().BeGreaterThan(0);
+    }
+
+    [Test]
+    public async Task ForgeFill_CycleProfit_UsesThePerCraftProfit_NotTheRateOfTheShortenedDuration()
+    {
+        // quick forge halves DurationSeconds but not the per-craft profit SkyCrafts computed from the full duration
+        var quick = Pick("Cheap Thing", 10_000_000);
+        quick.DurationSeconds = 90 * 60;
+        quick.ProfitPerCraft = 3_000_000;
+
+        var fill = await Fill(ForgeState(6, Purse), null, quick);
+
+        var fee = quick.SellPrice - PassiveBudget.NetSellPrice(quick);
+        fill.Value.OneOffProfit.Should().BeApproximately(3 * (3_000_000 - fee), 0.01);
+        fill.Value.RunsAloneMinutes.Should().Be(90);
+    }
+
+    [Test]
+    public async Task ForgeFill_WithoutAPerCraftProfit_ClaimsNoCycleProfit()
+    {
+        var fallback = Pick("Cheap Thing", 10_000_000);
+        fallback.ProfitPerCraft = null; // SkyCrafts' rate was replaced by the daily volume fallback
+
+        var fill = await Fill(ForgeState(6, Purse), null, fallback);
+
+        fill.Value.OneOffProfit.Should().BeNull();
+        fill.Value.CoinsPerHour.Should().NotBeNull();
+    }
+
+    [Test]
+    public async Task ForgeFill_Minutes_CoverStartingAndCollecting()
+    {
+        var fill = await Fill(ForgeState(6, Purse), null, Pick("Cheap Thing", 10_000_000));
+
+        fill.Value.ActiveMinutesMin.Should().BeGreaterThanOrEqualTo(3, "one visit to start plus one to collect");
+        fill.Value.ActiveMinutes.Should().Be((fill.Value.ActiveMinutesMin + fill.Value.ActiveMinutesMax) / 2);
+    }
+
+    [Test]
+    public void PassiveSlots_RankByTheirRate_NotByTheirDisplayOnlyCycleProfit()
+    {
+        var forge = new Recommendation
+        {
+            Kind = "forge", Id = "forge:fill", Type = RecommendationTypes.Slot,
+            Value = new ValueEstimate { OneOffProfit = 1_000, CoinsPerHour = 100_000, RateBasis = "wall_hour", ActiveMinutes = 1 }
+        };
+        var composter = new Recommendation
+        {
+            Kind = "composter", Id = "composter:fill", Type = RecommendationTypes.Slot,
+            Value = new ValueEstimate { CoinsPerHour = 500_000, RateBasis = "wall_hour" }
+        };
+
+        var order = RecommendationPlanBuilder.SortChecklist([forge, composter], new Dictionary<string, RecommendationKindInfo>(), Now);
+
+        order.Select(i => i.Id).Should().Equal("composter:fill", "forge:fill");
+    }
 
     [Test]
     public async Task Budget_HalfThePurse_CapsTheSlots_OfAnAffordablePick()
@@ -326,6 +393,20 @@ public class PassiveBudgetTests
             "Upgraded pet is worth ~30M",
             "Profit 5M (20.0%), ready in 2 h",
             "Plan: you spend 25M of your 76.8M purse (cap: 50%)");
+    }
+
+    [Test]
+    public async Task Kat_Start_CarriesCycleProfit_ActiveMinutes_AndTimeItRunsAlone()
+    {
+        var start = await KatStart(Kat(), Purse);
+
+        start.Value.OneOffProfit.Should().Be(5_000_000);
+        start.Value.RateBasis.Should().Be("wall_hour");
+        start.Value.CoinsPerHour.Should().Be(1);
+        start.Value.ActiveMinutesMin.Should().BeLessThanOrEqualTo(start.Value.ActiveMinutesMax.Value);
+        start.Value.ActiveMinutes.Should().BeGreaterThan(0);
+        start.Value.RunsAloneMinutes.Should().Be(120);
+        RecommendationPlanBuilder.ProfitPerActiveMinute(start, null).Should().BeNull("a passive slot's cycle profit is for display, its rank is its rate");
     }
 
     [Test]

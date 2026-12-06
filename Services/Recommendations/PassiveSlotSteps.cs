@@ -220,7 +220,51 @@ public static class PassiveSlotSteps
         OpenBuyOrders.Apply(item, ctx);
         item.OnClick = NextClickOrNone(item.Steps);
         AlignValue(item, shares[0].Pick);
+        SetCycleValue(item, ForgeCycleProfit(shares), shares.Max(s => s.Pick.DurationSeconds) / 60.0,
+            CycleMinutes(TravelStep.IsThere(TravelStep.Forge, ctx, RecentMenu.Forge) ? ForgeVisitHere : ForgeCollectVisit, ForgeCollectVisit));
         return true;
+    }
+
+    /// <summary>Attention minutes (min, max) of one visit to the slot, travel included.</summary>
+    private static readonly (double Min, double Max) ForgeVisitHere = (1, 2), ForgeCollectVisit = (2, 3), KatVisitHere = (1, 3), KatCollectVisit = (2, 4);
+
+    /// <summary>
+    /// The player's minutes for one cycle: the visit that starts it and the one that collects it (two visits, the second
+    /// always with the trip back), so profit per hour of the player's time counts both.
+    /// </summary>
+    private static (double Min, double Max) CycleMinutes((double Min, double Max) start, (double Min, double Max) collect)
+        => (start.Min + collect.Min, start.Max + collect.Max);
+
+    /// <summary>
+    /// What the cycle earns after sell fees: per craft the profit SkyCrafts counts (see <see cref="ForgePick.ProfitPerCraft"/>)
+    /// minus the fee on the sell price, as <see cref="PassiveBudget.NetSellPrice(ForgePick)"/> counts it for the budget
+    /// (the Bazaar tax or the auction fee of the venue the output sells on, where Kat's flat 0.97 factor does not know the
+    /// venue), times the slots. Null when any pick lacks the figure (rate replaced by the volume fallback), so no
+    /// cycle profit is claimed.
+    /// </summary>
+    internal static double? ForgeCycleProfit(List<SlotShare> shares)
+    {
+        if (shares.Any(s => s.Pick.ProfitPerCraft == null))
+            return null;
+        return shares.Sum(s => s.Slots * (s.Pick.ProfitPerCraft.Value - SellFee(s.Pick)));
+    }
+
+    private static double SellFee(ForgePick pick) => pick.SellPrice - PassiveBudget.NetSellPrice(pick);
+
+    /// <summary>
+    /// What one start of a slot is worth: the profit of the cycle, the attention it costs (travel included, see
+    /// <paramref name="minutes"/>) and how long it then runs alone. The rate stays the one of the pick (wall hour), so
+    /// ranking by profit per active minute and by rate never count the same coins twice.
+    /// </summary>
+    private static void SetCycleValue(Recommendation item, double? profit, double runsAloneMinutes, (double Min, double Max) minutes)
+    {
+        if (item.Value == null || profit is not > 0 || !double.IsFinite(profit.Value))
+            return;
+        item.Value.OneOffProfit = profit;
+        item.Value.RunsAloneMinutes = runsAloneMinutes > 0 ? runsAloneMinutes : null;
+        item.Value.ActiveMinutesMin = minutes.Min;
+        item.Value.ActiveMinutesMax = minutes.Max;
+        item.Value.ActiveMinutes = (minutes.Min + minutes.Max) / 2;
     }
 
     /// <summary>The slot's value is the rate of the pick it now recommends (the task's best one or not).</summary>
@@ -270,6 +314,8 @@ public static class PassiveSlotSteps
         item.Summary = WithSacksHint(PassiveSummary.Kat(kat, KatSpend(kat, ctx), PetOwned(kat, ctx.State), ctx, RiskyAllowed(ctx)), materials);
         OpenBuyOrders.Apply(item, ctx);
         item.OnClick = NextClickOrNone(item.Steps);
+        SetCycleValue(item, kat.Profit, kat.Hours * 60,
+            CycleMinutes(TravelStep.IsThere(TravelStep.Hub, ctx, RecentMenu.Kat) ? KatVisitHere : KatCollectVisit, KatCollectVisit));
         return true;
     }
 

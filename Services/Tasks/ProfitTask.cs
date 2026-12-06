@@ -169,6 +169,7 @@ public abstract class ProfitTask
         breakdown.Island = Island;
         breakdown.WhereWikiUrl = WhereWikiUrl;
         breakdown.Warp = EffectiveWarpCommand;
+        breakdown.Zones = AreaZones.ToList();
         breakdown.Steps = Steps;
     }
 

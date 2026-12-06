@@ -143,6 +143,11 @@ public class MethodBreakdown
     /// </summary>
     public string Warp { get; set; }
     /// <summary>
+    /// Every zone the task can be done in (its Locations, else <see cref="Where"/>); a travel step is done when the
+    /// player is in any of them.
+    /// </summary>
+    public List<string> Zones { get; set; } = [];
+    /// <summary>
     /// Ordered, followable steps a total beginner can click through - see MethodTask.Steps.
     /// </summary>
     public List<TaskStep> Steps { get; set; } = [];

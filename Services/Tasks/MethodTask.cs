@@ -440,7 +440,8 @@ public abstract class MethodTask : ProfitTask
 
         if (Where != null)
         {
-            var islandLabel = Island != null && Island != Where ? $" in {Island}" : "";
+            var island = SkyblockZones.IslandDisplayName(Island);
+            var islandLabel = island != null && island != Where && Island != Where ? $" in {island}" : "";
             Add($"Go to {Where}{islandLabel}.", WhereWikiUrl);
         }
 

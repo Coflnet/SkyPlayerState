@@ -53,6 +53,7 @@ public class ForgeFlipService : IForgeFlipService
                 continue;
             if (item.ProfitPerHour <= 0)
                 continue;
+            ForgeFlipProfit.Record(item);
             if (unlocked.QuickForgeSpeed != 0)
             {
                 item.Duration = (int)((float)item.Duration * unlocked.QuickForgeSpeed);
@@ -62,6 +63,33 @@ public class ForgeFlipService : IForgeFlipService
             result.Add(item);
         }
         return result.OrderByDescending(r => r.ProfitPerHour);
+    }
+}
+
+/// <summary>
+/// The profit of one craft of a flip, taken before <see cref="ForgeFlipService"/> shortens its duration for quick forge
+/// or replaces its rate by the daily volume fallback: both leave SkyCrafts' profit per hour out of step with the
+/// duration, so the per-craft profit cannot be derived from the adjusted flip.
+/// </summary>
+public static class ForgeFlipProfit
+{
+    /// <summary>SkyCrafts' rate is per this many seconds at least (a craft takes its duration plus <see cref="OverheadSeconds"/>).</summary>
+    private const double MinCycleSeconds = 300, OverheadSeconds = 100, MaxPlausibleRate = 1_000_000_000;
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ForgeFlip, System.Runtime.CompilerServices.StrongBox<double?>> recorded = new();
+
+    /// <summary>Remembers the per-craft profit of a flip as it came from SkyCrafts (the first record wins); call before changing the flip.</summary>
+    public static void Record(ForgeFlip flip) => recorded.TryAdd(flip, new System.Runtime.CompilerServices.StrongBox<double?>(FromRate(flip)));
+
+    /// <summary>The recorded per-craft profit, else the one of the flip as it is (right for a flip nobody adjusted); null when implausible.</summary>
+    public static double? PerCraft(ForgeFlip flip)
+        => recorded.TryGetValue(flip, out var known) ? known.Value : FromRate(flip);
+
+    internal static double? FromRate(ForgeFlip flip)
+    {
+        if (!(flip.ProfitPerHour > 0) || flip.ProfitPerHour > MaxPlausibleRate)
+            return null;
+        var cycleSeconds = Math.Max(flip.Duration + OverheadSeconds, MinCycleSeconds);
+        return flip.ProfitPerHour * cycleSeconds / 3600;
     }
 }
 

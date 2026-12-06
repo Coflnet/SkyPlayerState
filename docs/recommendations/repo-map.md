@@ -103,7 +103,9 @@ mod ──HTTP──────> SkyApi ───────────┘  c
   task-list providers are `pending` (`skipped` for a degraded context, which is never built). Preferences: REST
   requests always read the store; only focus push runs may reuse a copy read in the last 5 s.
   `RecommendationFocusService` serves the one focused item (evaluated in the focus scope against live state,
-  never waiting for the plan; a shown focus stays while it is due and visible) with its pin, revision and the
+  never waiting for the plan; a shown focus stays while it is due and visible; travel steps of an active task
+  (`GuideStep.Travel`) are rechecked against the player's location on every read by `TravelRefresh`; unpin keeps
+  the pinned focus only when this replica has no usable plan) with its pin, revision and the
   last snapshot in the Redis hash `recfocus:{uuid:N}` (fields `pinKind`, `pinId`, `rev`, `hash`, `snap`, `src`,
   `at`, `read`; written by Lua, 6 h TTL). `src` is the `StateObject.AppliedAt` (MessagePack key 20, strictly
   increasing per update) of the state the snapshot came from: a snapshot of an older state (the 60 s Redis
@@ -180,7 +182,8 @@ advisor (old mod, `ModSettings.HideAdvisorDisplay`, not prem+) the goal display 
 scoreboard, purse and bazaar order uploads (hook in `MinecraftSocket.InvokeCommand`, debounced to 45 s), at
 the plan's `NextEventAt` (checked on the ping, never blocking), right away on a `focusChanged` push (skips the
 revision already shown, respects the backoff, a burst during a run gives one follow-up), and a few seconds
-later while the plan is `pending`; `GuideSlot.Tick` re-sends after 420 s. The chat
+later while the plan is `pending`, and while the focus is `unavailable` (own retry budget, reset by every
+available snapshot; once spent the display says "No advice right now"); `GuideSlot.Tick` re-sends after 420 s. The chat
 view and all controls are `/cofl optimize` (alias `op`, `Commands/Guide/`), opt-in via `/cofl op` while `GuideGate.DefaultOn` is false; reads and writes need `SessionInfo.VerifiedMc`.
 
 ### Settings

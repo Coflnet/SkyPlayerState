@@ -45,6 +45,7 @@ internal static class TaskValues
         to.OneOffProfit = from.OneOffProfit;
         to.CoinsPerHour = from.CoinsPerHour;
         to.RateBasis = from.RateBasis;
+        to.RunsAloneMinutes = from.RunsAloneMinutes;
         to.UpfrontCost = from.UpfrontCost;
         to.ResaleValue = from.ResaleValue;
         to.PaybackHours = from.PaybackHours;

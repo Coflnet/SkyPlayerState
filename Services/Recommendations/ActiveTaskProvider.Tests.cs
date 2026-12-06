@@ -240,4 +240,226 @@ public class ActiveTaskProviderTests
 
         item.Steps.Select(s => s.Text).Should().NotContain(t => t.StartsWith("Get "));
     }
+
+    private static TaskResult TorrhusTask(string where, params string[] steps)
+    {
+        var task = Result("Torrhus", 2_000_000);
+        task.Breakdown.Where = where;
+        task.Breakdown.Island = "Torrhus";
+        task.Breakdown.Warp = "/warp torrhus";
+        task.Breakdown.Steps = steps.Select((t, n) => new TaskStep { Number = n + 1, Text = t }).ToList();
+        task.Breakdown.Steps.Insert(0, new TaskStep { Number = 0, Text = "Type /warp torrhus to get close.", OnClick = "/warp torrhus" });
+        return task;
+    }
+
+    private static TaskResult HoneycombTask() => TorrhusTask("Torrhus Canyon", "Go to Torrhus Canyon.",
+        "Warp to Torrhus (needs Foraging XII and Heart of the Forest tier 4), then collect Honeycomb from Honeyhives scattered around Torrhus Canyon.");
+
+    private static async Task<Recommendation> Evaluate(TaskResult task, string zone)
+    {
+        var state = State();
+        state.ExtractedInfo.CurrentLocation = zone;
+        state.ExtractedInfo.CurrentLocationSeenAt = Now.AddMinutes(-1);
+        return (await new ActiveTaskProvider().Evaluate(Context(state, Source(task)), default)).Single();
+    }
+
+    [Test]
+    public async Task ArrivalZoneTask_OnTheIsland_HasNoGoToAndNoWarpSentence()
+    {
+        var item = await Evaluate(HoneycombTask(), "Torrhus Canyon");
+
+        item.Steps.Select(s => (s.Text, s.Status)).Should().Equal(
+            ("Warp to Torrhus Canyon", GuideStepStatus.Done),
+            ("Collect Honeycomb from Honeyhives scattered around Torrhus Canyon.", GuideStepStatus.Todo));
+    }
+
+    [Test]
+    public async Task ArrivalZoneTask_OffTheIsland_WarpsFirstThenCollects()
+    {
+        var item = await Evaluate(HoneycombTask(), "Village");
+
+        item.Steps.Select(s => s.Text).Should().Equal(
+            "Warp to Torrhus Canyon", "Collect Honeycomb from Honeyhives scattered around Torrhus Canyon.");
+        item.Steps[0].OnClick.Should().Be("/warp torrhus");
+        item.OnClick.Should().Be("/warp torrhus");
+    }
+
+    [TestCase("Torrhus Springs", true)]
+    [TestCase("Torrhus Canyon", false)]
+    public async Task SubAreaTask_KeepsGoTo_DoneOnlyInThatZone(string zone, bool done)
+    {
+        var task = TorrhusTask("Torrhus Springs", "Go to Torrhus Springs in Torrhus Canyon.", "Warp to Torrhus and go to the Torrhus Springs.");
+
+        var item = await Evaluate(task, zone);
+
+        item.Steps.Select(s => s.Text).Should().Equal("Warp to Torrhus Canyon", "Go to Torrhus Springs.");
+        item.Steps[1].Status.Should().Be(done ? GuideStepStatus.Done : GuideStepStatus.Todo);
+    }
+
+    [Test]
+    public async Task HuntingSentence_LosesItsWarpClause_AndKeepsTheRest()
+    {
+        var task = TorrhusTask("Torrhus Heights", "Warp to Torrhus Canyon and look for Hideonsuns.", "Warp to Torrhus Canyon.");
+
+        var item = await Evaluate(task, "Village");
+
+        item.Steps.Select(s => s.Text).Should().Equal("Warp to Torrhus Canyon", "Look for Hideonsuns.");
+    }
+
+    [Test]
+    public void TrailingWarpClause_IsStripped_AndForeignWarpsStay()
+    {
+        var breakdown = HoneycombTask().Breakdown;
+
+        TravelCoverage.WithoutWarpClause("Buy Pots of Honeycomb on the bazaar and warp to Torrhus.", breakdown)
+            .Should().Be("Buy Pots of Honeycomb on the bazaar.");
+        TravelCoverage.WithoutWarpClause("Warp to the Hub and sell.", breakdown).Should().Be("Warp to the Hub and sell.");
+    }
+
+    private static TaskResult TorrhusSpringsTask()
+    {
+        var real = new TorrhusSpringsHuntingTask();
+        var task = Result("Spring Critters", 2_000_000);
+        task.Breakdown.Where = real.WhereForTest;
+        task.Breakdown.Island = real.IslandForTest;
+        task.Breakdown.Warp = real.EffectiveWarpCommandForTest;
+        task.Breakdown.Zones = ["Spring Shallows", "Spring Depths", "Torrhus Springs", "Spring Path"];
+        task.Breakdown.Steps = real.StepsForTest;
+        return task;
+    }
+
+    [Test]
+    public async Task MultiZoneTask_HasOneGoTo_NotADuplicateFromTheHowTo()
+    {
+        var item = await Evaluate(TorrhusSpringsTask(), "Village");
+
+        item.Steps.Select(s => s.Text).Where(t => t.StartsWith("Warp") || t.StartsWith("Go to", StringComparison.OrdinalIgnoreCase))
+            .Should().Equal("Warp to Torrhus Canyon", "Go to Spring Shallows.");
+    }
+
+    [TestCase("Spring Shallows")]
+    [TestCase("Spring Depths")]
+    [TestCase("Torrhus Springs")]
+    public async Task MultiZoneTask_GoTo_IsDoneInAnyOfItsZones(string zone)
+    {
+        var item = await Evaluate(TorrhusSpringsTask(), zone);
+
+        item.Steps.Single(s => s.Text == "Go to Spring Shallows.").Status.Should().Be(GuideStepStatus.Done);
+    }
+
+    [Test]
+    public async Task MultiZoneTask_GoTo_IsTodoOutsideItsZones()
+    {
+        var item = await Evaluate(TorrhusSpringsTask(), "Torrhus Canyon");
+
+        item.Steps.Single(s => s.Text == "Go to Spring Shallows.").Status.Should().Be(GuideStepStatus.Todo);
+    }
+
+    [Test]
+    public async Task TravelSteps_FollowThePlayersLocationAtReadTime_NotThePlanBuildTime()
+    {
+        var away = await Evaluate(TorrhusSpringsTask(), "Village");
+        away.Steps.Where(s => s.Travel != null).Select(s => s.Status).Should().OnlyContain(s => s == GuideStepStatus.Todo);
+
+        var arrived = State();
+        arrived.ExtractedInfo.CurrentLocation = "Spring Depths";
+        arrived.ExtractedInfo.CurrentLocationSeenAt = Now.AddSeconds(-5);
+        var refreshed = TravelRefresh.Refresh(away, Context(arrived));
+
+        refreshed.Steps.Where(s => s.Travel != null).Select(s => s.Status).Should().OnlyContain(s => s == GuideStepStatus.Done);
+        refreshed.OnClick.Should().Be((await Evaluate(TorrhusSpringsTask(), "Spring Depths")).OnClick, "as if the plan was built there");
+        away.Steps.First(s => s.Travel != null).Status.Should().Be(GuideStepStatus.Todo, "the plan's own item is not modified");
+    }
+
+    private static Recommendation Refreshed(Recommendation item, string zone)
+    {
+        var state = State();
+        state.ExtractedInfo.CurrentLocation = zone;
+        state.ExtractedInfo.CurrentLocationSeenAt = Now.AddSeconds(-5);
+        return TravelRefresh.Refresh(item, Context(state));
+    }
+
+    [Test]
+    public async Task TravelSteps_ReopenWhenThePlayerIsOnAnotherIsland()
+    {
+        var there = await Evaluate(TorrhusSpringsTask(), "Spring Depths");
+
+        var refreshed = Refreshed(there, "Jungle");
+
+        refreshed.Steps.Where(s => s.Travel != null).Select(s => s.Status).Should().OnlyContain(s => s == GuideStepStatus.Todo);
+    }
+
+    [Test]
+    public async Task DoneTravelSteps_StayDone_WhileThePlayerWalksOverAZoneEdgeOnTheSameIsland()
+    {
+        var there = await Evaluate(TorrhusSpringsTask(), "Spring Depths");
+
+        var refreshed = Refreshed(there, "Torrhus Heights");
+
+        refreshed.Should().BeSameAs(there, "a zone edge must not flip the hashed status back and forth");
+        refreshed.Steps.Where(s => s.Travel != null).Select(s => s.Status).Should().OnlyContain(s => s == GuideStepStatus.Done);
+    }
+
+    [Test]
+    public async Task HandWrittenGoToSentence_IsKept_AndTracked_WhenNoGoToStepCoversIt()
+    {
+        var task = Result("Flint", 1_000_000);
+        task.Breakdown.Where = "Gravel Mines";
+        task.Breakdown.Island = "Spider's Den";
+        task.Breakdown.Warp = "/warp spider";
+        task.Breakdown.Zones = ["Gravel Mines"];
+        task.Breakdown.Steps =
+        [
+            new TaskStep { Number = 1, Text = "Type /warp spider to get close.", OnClick = "/warp spider" },
+            new TaskStep { Number = 2, Text = "Go to the Gravel Mines." },
+            new TaskStep { Number = 3, Text = "Craft a Flint Shovel and dig up the Gravel." }
+        ];
+
+        var away = await Evaluate(task, "Village");
+        var there = await Evaluate(task, "Gravel Mines");
+
+        away.Steps.Select(s => s.Text).Should().Equal("Warp to Spider's Den", "Go to the Gravel Mines.", "Craft a Flint Shovel and dig up the Gravel.");
+        away.Steps[1].Status.Should().Be(GuideStepStatus.Todo);
+        there.Steps[1].Status.Should().Be(GuideStepStatus.Done);
+    }
+
+    [Test]
+    public void TravelRefresh_ReturnsTheSameItem_WhenNothingChanged()
+    {
+        var item = new Recommendation { Steps = [new GuideStep { Text = "Plain", Status = GuideStepStatus.Todo }] };
+
+        TravelRefresh.Refresh(item, Context(State())).Should().BeSameAs(item);
+    }
+
+    [Test]
+    public async Task GalateaTask_WarpsToItsArrivalZone_AndNeedsNoGoToThere()
+    {
+        var task = TorrhusTask("Moonglade Marsh", "Go to Moonglade Marsh.", "Warp to Moonglade Marsh, then chop the trees.");
+        task.Breakdown.Island = "Moonglade";
+        task.Breakdown.Warp = "/warp galatea";
+        task.Breakdown.Steps[0] = new TaskStep { Number = 0, Text = "Type /warp galatea to get close.", OnClick = "/warp galatea" };
+
+        var item = await Evaluate(task, "Village");
+
+        item.Steps.Select(s => s.Text).Should().Equal("Warp to Moonglade Marsh", "Chop the trees.");
+    }
+
+    [TestCase("Warp to the Hub, then sell the loot.", "Hub", "/warp hub", "Sell the loot.")]
+    [TestCase("Warp to the Hub and sell the loot.", "Hub", "/warp hub", "Sell the loot.")]
+    [TestCase("Warp to Moonglade Marsh, and then chop the trees.", "Moonglade", "/warp galatea", "Chop the trees.")]
+    [TestCase("Warp to Hub, then sell the loot.", "Hub", "/warp hub", "Sell the loot.")]
+    public void WarpClause_IsStripped_ForTheIslandTheWarpLeadsTo(string text, string island, string warp, string expected)
+    {
+        var breakdown = new MethodBreakdown { Island = island, Warp = warp, Where = island };
+
+        TravelCoverage.WithoutWarpClause(text, breakdown).Should().Be(expected);
+    }
+
+    [Test]
+    public void WarpClause_StaysWhenItNamesOnlyTheWhereOfATaskWithADifferentWarp()
+    {
+        var breakdown = new MethodBreakdown { Island = "Dwarven Mines", Warp = "/warp mines", Where = "Dwarven Village" };
+
+        TravelCoverage.WithoutWarpClause("Warp to Dwarven Village, then mine.", breakdown).Should().Be("Warp to Dwarven Village, then mine.");
+    }
 }

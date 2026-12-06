@@ -130,11 +130,33 @@ public static class SkyblockZones
     {
         ["Jerry"] = "Jerry's Workshop",
         ["Kuudra"] = "Kuudra's Hollow",
+        ["Torrhus"] = "Torrhus Canyon", // the island itself is called that on the wiki
     };
+
+    /// <summary>
+    /// The zone a warp to the island lands in, for islands whose players know them by that zone (wiki: Galatea starts at
+    /// Moonglade Marsh, then Torrhus Canyon; the island keys are internal). Only warps confirmed in <see cref="IslandInfo"/>.
+    /// </summary>
+    private static readonly Dictionary<string, string> ArrivalZones = new(StringComparer.Ordinal)
+    {
+        ["Moonglade"] = "Moonglade Marsh", // /warp galatea
+        ["Torrhus"] = "Torrhus Canyon",    // /warp torrhus
+    };
+
+    /// <summary>The zone the island's warp lands in, null when the island has no such table entry. For travel labels only, not as the island's name.</summary>
+    public static string ArrivalZone(string island) =>
+        island != null && ArrivalZones.TryGetValue(island, out var zone) ? zone : null;
 
     /// <summary>The name to show players for an island, the island itself when it reads fine. Null stays null.</summary>
     public static string IslandDisplayName(string island) =>
         island != null && IslandDisplayNames.TryGetValue(island, out var display) ? display : island;
+
+    /// <summary>Where a "Warp to ..." step says the player lands: the arrival zone when known, else the island's display name.</summary>
+    public static string TravelLabel(string island) => ArrivalZone(island) ?? IslandDisplayName(island);
+
+    /// <summary>The island a known warp command leads to (reverse of <see cref="IslandInfo"/>), null for any other command.</summary>
+    public static string IslandOfWarp(string warp) =>
+        string.IsNullOrEmpty(warp) ? null : IslandInfo.FirstOrDefault(kv => kv.Value.WarpCommand == warp).Key;
 
     /// <summary>
     /// All zones known to belong to <paramref name="island"/> (does not include the island name

@@ -155,6 +155,29 @@ public class GuideStep
     public int? Total { get; set; }
     /// <summary>What the step tells the player to buy; null for every other step. Kept on done steps, consumers filter by <see cref="Status"/>.</summary>
     public StepPurchase Purchase { get; set; }
+    /// <summary>
+    /// Set on a "Warp to" or "Go to" step of an active task: where the player must be for it to be done, so the focus
+    /// can recompute its status from the player's current location instead of the one at plan build time.
+    /// </summary>
+    public StepTravel Travel { get; set; }
+
+    internal GuideStep WithStatus(string status)
+    {
+        var copy = (GuideStep)MemberwiseClone();
+        copy.Status = status;
+        return copy;
+    }
+}
+
+/// <summary>Where a travel step takes the player (see <see cref="GuideStep.Travel"/>).</summary>
+public class StepTravel
+{
+    /// <summary>The island the step leads to; a done step only reopens when the player is known to be on another island.</summary>
+    public string Island { get; set; }
+    /// <summary>The scoreboard zones that count; a warp step without zones is done anywhere on <see cref="Island"/>.</summary>
+    public List<string> Zones { get; set; }
+    /// <summary>A "Go to" step: done by being in one of <see cref="Zones"/>, the island alone does not count.</summary>
+    public bool ZoneOnly { get; set; }
 }
 
 /// <summary>The item a buy step names, structured so a display can offer "click to search".</summary>
@@ -226,6 +249,11 @@ public class ValueEstimate
     public double? ActiveMinutesMin { get; set; }
     /// <summary>Longest busy time in minutes, travel included; null for open-ended recommendations.</summary>
     public double? ActiveMinutesMax { get; set; }
+    /// <summary>
+    /// Passive slots only: minutes the slot keeps working on its own after the player started it (Kat upgrade or craft
+    /// duration), in parallel with other tasks. Null when unknown or not a passive slot.
+    /// </summary>
+    public double? RunsAloneMinutes { get; set; }
     public double? UpfrontCost { get; set; }
     public double? ResaleValue { get; set; }
     public double? PaybackHours { get; set; }

@@ -47,7 +47,7 @@ public class RecommendationFocusServiceTests
     {
         (engine, contexts, prefs, time) = Engine(providers);
         sessions = new InMemoryFocusSessionStore();
-        focus = new RecommendationFocusService(engine, contexts, sessions);
+        focus = new RecommendationFocusService(engine, contexts, sessions, time: time);
     }
 
     [Test]
@@ -213,6 +213,88 @@ public class RecommendationFocusServiceTests
         watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(2));
         (await sessions.GetPin(Uuid)).Should().BeNull();
         snapshot.Focus.Id.Should().Be("a:first", "the focus-scope providers answer while the full build runs");
+    }
+
+    [Test]
+    public async Task Unpin_KeepsThePinnedActiveTask_WhenThisReplicaHasNoRecentPlan()
+    {
+        slotsA.Returning();
+        slotsB.Returning();
+        await engine.GetPlan(Player, default);
+        (await focus.Pin(Player, State(), "task", "task:gold", default)).Focus.Id.Should().Be("task:gold");
+        focus.MaxFallbackAge = TimeSpan.FromSeconds(30);
+        engine.PartialFallbackAge = TimeSpan.FromSeconds(30);
+        time.Advance(TimeSpan.FromMinutes(3)); // another replica built the last plan; here it is too old
+        tasks.Body = (_, _) => new TaskCompletionSource<IReadOnlyList<Recommendation>>().Task; // the rebuild does not finish in time
+        engine.ProviderTimeout = TimeSpan.FromMilliseconds(200);
+
+        var snapshot = await focus.Unpin(Player, State(), default);
+
+        snapshot.Pinned.Should().BeFalse();
+        snapshot.Status.Should().Be(FocusStatuses.Ok);
+        snapshot.Focus.Id.Should().Be("task:gold");
+    }
+
+    [Test]
+    public async Task Get_ShowsTravelStepsAsDone_WhenThePlayerArrivedAfterThePlanWasBuilt()
+    {
+        slotsA.Returning();
+        slotsB.Returning();
+        var item = Item("task", "springs", RecommendationTypes.ActiveTask, coinsPerHour: 2_000_000);
+        item.Steps =
+        [
+            new GuideStep { Text = "Warp to Torrhus Canyon", OnClick = "/warp torrhus", Status = GuideStepStatus.Todo, Travel = new StepTravel { Island = "Torrhus" } },
+            new GuideStep { Text = "Go to Spring Depths.", Status = GuideStepStatus.Todo, Travel = new StepTravel { Island = "Torrhus", Zones = ["Spring Depths"], ZoneOnly = true } },
+            new GuideStep { Text = "Net the critters.", Status = GuideStepStatus.Todo }
+        ];
+        item.OnClick = "/warp torrhus";
+        tasks.Returning(item);
+        await engine.GetPlan(Player, default);
+        var arrived = State();
+        arrived.ExtractedInfo.CurrentLocation = "Spring Depths";
+        arrived.ExtractedInfo.CurrentLocationSeenAt = time.Now.AddSeconds(-5);
+
+        var snapshot = await focus.Get(Player, arrived, default);
+
+        snapshot.Focus.Id.Should().Be("task:springs");
+        snapshot.Focus.Steps.Select(s => s.Status).Should().Equal(GuideStepStatus.Done, GuideStepStatus.Done, GuideStepStatus.Todo);
+        item.Steps[0].Status.Should().Be(GuideStepStatus.Todo, "the cached plan item is not modified");
+    }
+
+    [Test]
+    public void ContentHash_IgnoresPriceDriftOfAPassiveCycleProfit()
+    {
+        FocusSnapshot Snapshot(double oneOff) => new()
+        {
+            Status = FocusStatuses.Ok, Queue = [],
+            Focus = new Recommendation
+            {
+                Kind = "forge", Id = "forge:fill", Title = "Forge", Steps = [],
+                Value = new ValueEstimate { OneOffProfit = oneOff, CoinsPerHour = 1_000_000, ActiveMinutesMin = 3, ActiveMinutesMax = 5 }
+            }
+        };
+
+        RecommendationFocusService.ContentHash(Snapshot(3_012_345)).Should().Be(RecommendationFocusService.ContentHash(Snapshot(3_041_000)));
+        RecommendationFocusService.ContentHash(Snapshot(3_012_345)).Should().NotBe(RecommendationFocusService.ContentHash(Snapshot(4_500_000)));
+    }
+
+    [Test]
+    public async Task Unpin_IgnoresAPinnedSnapshotTheModStoppedReading()
+    {
+        slotsA.Returning();
+        slotsB.Returning();
+        await engine.GetPlan(Player, default);
+        (await focus.Pin(Player, State(), "task", "task:gold", default)).Focus.Id.Should().Be("task:gold");
+        focus.MaxFallbackAge = TimeSpan.FromSeconds(30);
+        engine.PartialFallbackAge = TimeSpan.FromSeconds(30);
+        time.Advance(FocusSessionRules.ActiveWindow + TimeSpan.FromMinutes(1)); // the mod has not read since
+        tasks.Body = (_, _) => new TaskCompletionSource<IReadOnlyList<Recommendation>>().Task;
+        engine.ProviderTimeout = TimeSpan.FromMilliseconds(200);
+
+        var snapshot = await focus.Unpin(Player, State(), default);
+
+        snapshot.Pinned.Should().BeFalse();
+        snapshot.Focus?.Id.Should().NotBe("task:gold", "a snapshot nobody read for a long time is not what the player does now");
     }
 
     [Test]

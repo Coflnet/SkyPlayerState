@@ -40,7 +40,7 @@ public static class TravelStep
         var known = new[] { Hub, Forge, Garden, PrivateIsland }.FirstOrDefault(d => d.WarpCommand == warp && d.Zones == null);
         if (known != null)
             return known;
-        var label = island == null ? "the task location" : SkyblockZones.IslandDisplayName(island);
+        var label = island == null ? "the task location" : SkyblockZones.TravelLabel(island);
         return new TravelDestination(island, label, warp);
     }
 
@@ -58,6 +58,28 @@ public static class TravelStep
     /// <summary>True when the player was recently seen at the destination, or recently opened <paramref name="menu"/>.</summary>
     public static bool IsThere(TravelDestination destination, RecommendationContext ctx, DestinationMenu menu = null)
         => RecentMenu.SeenRecently(menu, ctx) || LocatedAt(destination, ctx);
+
+    /// <summary>True when the latest fresh scoreboard zone of the player is <paramref name="zone"/>.</summary>
+    public static bool IsInZone(string zone, RecommendationContext ctx)
+    {
+        var location = LocationOf(ctx.Info);
+        if (location?.Zone == null || string.IsNullOrEmpty(zone))
+            return false;
+        if (ctx.Now - location.SeenAt > FreshnessWindow || ctx.IsStale(location.SeenAt))
+            return false;
+        return string.Equals(location.Zone, SkyblockZones.Canonical(zone), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>True when the player was recently seen on a known island other than <paramref name="island"/>.</summary>
+    public static bool IsOnOtherIsland(string island, RecommendationContext ctx)
+    {
+        var location = LocationOf(ctx.Info);
+        if (location?.Island == null || island == null)
+            return false;
+        if (ctx.Now - location.SeenAt > FreshnessWindow || ctx.IsStale(location.SeenAt))
+            return false;
+        return location.Island != island;
+    }
 
     private static bool LocatedAt(TravelDestination destination, RecommendationContext ctx)
     {

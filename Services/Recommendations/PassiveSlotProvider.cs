@@ -271,7 +271,12 @@ public class PassiveSlotProvider : IRecommendationProvider
     {
         if (task == null || task.ProfitPerHour <= 0)
             return null;
-        return new ValueEstimate { CoinsPerHour = task.ProfitPerHour, RateBasis = "wall_hour", Confidence = "medium", Basis = "formula" };
+        return new ValueEstimate
+        {
+            CoinsPerHour = task.ProfitPerHour, RateBasis = "wall_hour", Confidence = "medium", Basis = "formula",
+            OneOffProfit = task.KatPick?.Profit > 0 ? task.KatPick.Profit : null,
+            RunsAloneMinutes = task.KatPick?.Hours > 0 ? task.KatPick.Hours * 60 : null
+        };
     }
 
     /// <summary>The task result, or null in the focus scope, after <see cref="ValueBudget"/>, or when the task source fails.</summary>
