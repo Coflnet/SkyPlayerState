@@ -24,6 +24,11 @@ public class TaskResult
     public string OnClick { get; set; }
     public string PrimaryAction { get; set; }
     /// <summary>
+    /// Advisor command that buys what the task needs (<c>/cofl op buy &lt;ITEM_TAG&gt; &lt;RARITY&gt;</c>), the
+    /// mod opens the cheapest matching auction for it. Null when the task has nothing to buy.
+    /// </summary>
+    public string BuyCommand { get; set; }
+    /// <summary>
     /// Indicates if the task is mostly passive, meaning it can be done in parallel to others (requiring mostly waiting)
     /// </summary>
     public bool MostlyPassive { get; set; }

@@ -302,6 +302,28 @@ public class PassiveSlotProviderTests
     }
 
     [Test]
+    public void Kat_BuyStep_UsesTheTasksBuyCommand_OverTheOriginAuction()
+    {
+        var tasks = new FakeTaskSource();
+        tasks.Results["Kat"] = new TaskResult { Name = "Kat", ProfitPerHour = 1, OnClick = "/viewauction abc", BuyCommand = "/cofl op buy PET_BEE COMMON" };
+        var start = WithSteps(InZone(new ExtractedInfo { KatStatus = new KatStatus { IsKatActive = false } }, "Pet Care"), PassiveSlotProvider.Kat, tasks);
+
+        start.Steps.Single(s => s.Text == "Buy the pet for the upgrade").OnClick.Should().Be("/cofl op buy PET_BEE COMMON");
+        start.OnClick.Should().Be("/cofl op buy PET_BEE COMMON");
+    }
+
+    [TestCase("PET_BEE", "COMMON", "/cofl op buy PET_BEE COMMON")]
+    [TestCase("PET_BEE", "", null)]
+    [TestCase(null, "COMMON", null)]
+    [TestCase("PET BEE\n/op", "COMMON", null)]
+    public void KatTask_BuyPetCommand_IsASingleSafeLine(string tag, string rarity, string expected)
+        => KatTask.BuyPetCommand(tag, rarity).Should().Be(expected);
+
+    [Test]
+    public void KatTask_BuyPetCommand_StaysWithinTheClickLimit()
+        => KatTask.BuyPetCommand(new string('A', 300), "COMMON").Should().BeNull();
+
+    [Test]
     public void Kat_Sequences_TravelFirstThenInPlaceActions()
     {
         var tasks = new FakeTaskSource();

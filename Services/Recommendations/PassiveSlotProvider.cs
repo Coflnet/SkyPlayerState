@@ -65,7 +65,7 @@ public class PassiveSlotProvider : IRecommendationProvider
         return WithSteps(item,
         [
             TravelStep.Step(TravelStep.Hub, ctx, RecentMenu.Kat),
-            Step("Buy the pet for the upgrade", BuyClick(task, "/ah"), GuideStepStatus.Todo),
+            Step("Buy the pet for the upgrade", task?.BuyCommand ?? BuyClick(task, "/ah"), GuideStepStatus.Todo),
             Step("Give it to Kat at Pet Care", null, GuideStepStatus.Todo),
         ]);
     }

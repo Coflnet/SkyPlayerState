@@ -113,9 +113,23 @@ public class KatTask : ProfitTask
             Message = $"Upgrade {coreData.Name} with kat starting with {coreData.BaseRarity}, click to get cheapest purchase, if its already sold try again in a minute.",
             Details = explanation,
             OnClick = $"/viewauction {best.katData.OriginAuction}",
+            BuyCommand = BuyPetCommand(coreData.ItemTag, coreData.BaseRarity.ToString()),
             Breakdown = NewGuidanceBreakdown("Pets", "formula")
         };
     }
+
+    /// <summary>The advisor command opening the cheapest auction of the pet; null when tag or rarity would make the line unusable.</summary>
+    public static string BuyPetCommand(string itemTag, string rarity)
+    {
+        if (!IsToken(itemTag) || !IsToken(rarity))
+            return null;
+        var command = $"/cofl op buy {itemTag} {rarity}";
+        return command.Length <= MaxClickLength ? command : null;
+    }
+
+    private const int MaxClickLength = 256;
+
+    private static bool IsToken(string value) => !string.IsNullOrEmpty(value) && value.All(c => char.IsLetterOrDigit(c) || c == '_');
 
     public override string Description => "Buy a cheap pet on the Auction House, have Kat at Pet Care in the Hub (/warp hub) upgrade it to the next rarity for coins and materials, then sell the upgraded pet. The upgrade takes hours or days, so it is mostly passive.";
 }
