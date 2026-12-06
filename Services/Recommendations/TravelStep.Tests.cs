@@ -86,4 +86,44 @@ public class TravelStepTests
         TravelStep.For("Crimson Isle", "/warp isle").Label.Should().Be("Crimson Isle");
         TravelStep.For("Crimson Isle", null).Should().BeNull();
     }
+
+    [Test]
+    public void NewerTabReadingOfTheSameIsland_KeepsTheScoreboardZone()
+    {
+        // regression: the tab list (island only) arriving after the scoreboard ("The Forge") dropped the zone,
+        // so "Warp to the Forge" stayed todo while the player stood in the Forge
+        var step = StepFor(TravelStep.Forge, i =>
+        {
+            i.CurrentLocation = "\uE067 The Forge";
+            i.CurrentLocationSeenAt = Now.AddSeconds(-30);
+            i.CurrentIsland = "Dwarven Mines";
+            i.CurrentIslandAt = Now.AddSeconds(-5);
+        });
+
+        step.Status.Should().Be(GuideStepStatus.Done);
+    }
+
+    [Test]
+    public void NewerTabReadingOfAnotherIsland_StillWins()
+    {
+        var step = StepFor(TravelStep.Forge, i =>
+        {
+            i.CurrentLocation = "The Forge";
+            i.CurrentLocationSeenAt = Now.AddSeconds(-30);
+            i.CurrentIsland = "Hub";
+            i.CurrentIslandAt = Now.AddSeconds(-5);
+        });
+
+        step.Status.Should().Be(GuideStepStatus.Todo);
+    }
+
+    [Test]
+    public void RecentDestinationMenu_IsDone_EvenWithoutALocation()
+    {
+        var state = State();
+        state.RecentViews.Enqueue(new ChestView { Name = "The Forge", OpenedAt = Now.AddMinutes(-1) });
+
+        TravelStep.Step(TravelStep.Forge, Context(state), RecentMenu.Forge).Status.Should().Be(GuideStepStatus.Done);
+        TravelStep.Step(TravelStep.Forge, Context(state)).Status.Should().Be(GuideStepStatus.Todo, "only the named menu counts");
+    }
 }

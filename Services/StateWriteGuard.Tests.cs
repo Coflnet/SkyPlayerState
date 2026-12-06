@@ -135,11 +135,15 @@ public class StateWriteGuardTests
         => CreateService(true, chat, registered);
 
     private static (PlayerStateBackgroundService service, RecordingPersistence persistence) CreateService(bool enforce, Recorder chat, params object[] registered)
+        => CreateService(enforce, chat, null, registered);
+
+    private static (PlayerStateBackgroundService service, RecordingPersistence persistence) CreateService(bool enforce, Recorder chat,
+        Recommendations.Push.FocusPushService? push, params object[] registered)
     {
         var persistence = new RecordingPersistence();
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["StateWriteGuard:Enforce"] = enforce ? "true" : "false" }).Build();
         var service = new PlayerStateBackgroundService(new MockingServices(registered), config,
-            NullLogger<PlayerStateBackgroundService>.Instance, persistence, new ActivitySource("test"), NullLoggerFactory.Instance);
+            NullLogger<PlayerStateBackgroundService>.Instance, persistence, new ActivitySource("test"), NullLoggerFactory.Instance, focusPush: push);
         var handlers = (ConcurrentDictionary<UpdateMessage.UpdateKind, List<UpdateListener>>)typeof(PlayerStateBackgroundService)
             .GetField("Handlers", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(service)!;
         handlers[UpdateMessage.UpdateKind.CHAT] = new List<UpdateListener> { chat };
@@ -416,5 +420,29 @@ public class StateWriteGuardTests
         var json = System.Text.Json.JsonSerializer.Serialize(new StateObject { PlayerId = "p", AuthenticatedSince = Now }, options);
 
         json.Should().NotContain("AuthenticatedSince");
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task OnlyLoggedInUpdatesOfTheRealState_ScheduleAFocusPush(bool enforce)
+    {
+        var (engine, contexts, _, time) = Recommendations.RecommendationFixtures.Engine();
+        var sessions = new Recommendations.Push.CountingSessionStore(new Recommendations.InMemoryFocusSessionStore());
+        var push = new Recommendations.Push.FocusPushService(new Recommendations.RecommendationFocusService(engine, contexts, sessions), sessions,
+            new Recommendations.Push.RecordingPublisher(), time, NullLogger<Recommendations.Push.FocusPushService>.Instance)
+        {
+            DebounceDelay = TimeSpan.FromMilliseconds(10), InactiveCacheFor = TimeSpan.Zero
+        };
+        var (service, persistence) = CreateService(enforce, new Recorder(), push);
+        persistence.Load = () => new StateObject { McInfo = new McInfo { Uuid = Guid.NewGuid(), Name = "Victim" } };
+
+        await Update(service, Chat("Victim", "user-1", "real"));
+        await push.Drain();
+        await Update(service, Chat("Victim", null, "forged"));
+        await Update(service, Chat(null!, "user-1", "no player"));
+        await push.Drain();
+
+        sessions.LastReads.Should().Be(1, "only the logged-in update of the real state is evaluated");
+        service.States["Victim"].AppliedAt.Should().NotBe(default);
     }
 }

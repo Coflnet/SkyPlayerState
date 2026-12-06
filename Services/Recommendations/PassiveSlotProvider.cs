@@ -56,7 +56,7 @@ public class PassiveSlotProvider : IRecommendationProvider
     }
 
     private static Recommendation KatScan(RecommendationContext ctx, string title, string summary)
-        => Scan(ctx, Kat, title, summary, TravelStep.Hub, "Talk to Kat at Pet Care");
+        => Scan(ctx, Kat, title, summary, TravelStep.Hub, "Talk to Kat at Pet Care", RecentMenu.Kat);
 
     private static async Task<Recommendation> KatStart(RecommendationContext ctx, CancellationToken ct)
     {
@@ -64,7 +64,7 @@ public class PassiveSlotProvider : IRecommendationProvider
         var item = Slot(Kat, "kat:start", RecommendationTypes.Slot, "Start a Kat pet upgrade", task, TravelStep.Hub.WarpCommand);
         return WithSteps(item,
         [
-            TravelStep.Step(TravelStep.Hub, ctx),
+            TravelStep.Step(TravelStep.Hub, ctx, RecentMenu.Kat),
             Step("Buy the pet for the upgrade", BuyClick(task, "/ah"), GuideStepStatus.Todo),
             Step("Give it to Kat at Pet Care", null, GuideStepStatus.Todo),
         ]);
@@ -84,8 +84,8 @@ public class PassiveSlotProvider : IRecommendationProvider
         item.DueAt = status.KatEnd;
         return WithSteps(item,
         [
-            TravelStep.Step(TravelStep.Hub, ctx),
-            Step("Talk to Kat at Pet Care", null, GuideStepStatus.Todo),
+            TravelStep.Step(TravelStep.Hub, ctx, RecentMenu.Kat),
+            InPlaceStep("Talk to Kat at Pet Care", RecentMenu.Kat, ctx),
             Step("Pick up the upgraded pet", null, GuideStepStatus.Todo),
         ]);
     }
@@ -96,7 +96,7 @@ public class PassiveSlotProvider : IRecommendationProvider
     {
         var slots = ctx.Info?.ForgeItems?.Where(s => s != null).ToList();
         if (slots == null || slots.Count == 0)
-            return [Scan(ctx, Forge, "Check your Forge", "Open the Forge in the Dwarven Mines so the advisor sees your slots.", TravelStep.Forge, "Open the Forge")];
+            return [Scan(ctx, Forge, "Check your Forge", "Open the Forge in the Dwarven Mines so the advisor sees your slots.", TravelStep.Forge, "Open the Forge", RecentMenu.Forge)];
         var finished = slots.Count(s => IsUsed(s) && s.ForgeEnd != default && s.ForgeEnd <= ctx.Now);
         var running = slots.Where(s => IsUsed(s) && s.ForgeEnd > ctx.Now).ToList();
         var free = slots.Count(s => !IsUsed(s));
@@ -117,8 +117,8 @@ public class PassiveSlotProvider : IRecommendationProvider
         var item = Slot(Forge, "forge:collect", RecommendationTypes.Collect, $"Collect {finished} finished forge item(s)", null, "/warp forge");
         return WithSteps(item,
         [
-            TravelStep.Step(TravelStep.Forge, ctx),
-            Step("Open the Forge", null, GuideStepStatus.Todo),
+            TravelStep.Step(TravelStep.Forge, ctx, RecentMenu.Forge),
+            InPlaceStep("Open the Forge", RecentMenu.Forge, ctx),
             new GuideStep { Text = "Claim the finished items", Status = GuideStepStatus.Todo, Done = 0, Total = finished },
         ]);
     }
@@ -129,8 +129,8 @@ public class PassiveSlotProvider : IRecommendationProvider
         var item = Slot(Forge, "forge:fill", RecommendationTypes.Slot, $"Start {total - used} free forge slot(s)", task, "/warp forge");
         return WithSteps(item,
         [
-            TravelStep.Step(TravelStep.Forge, ctx),
-            Step("Open the Forge", null, GuideStepStatus.Todo),
+            TravelStep.Step(TravelStep.Forge, ctx, RecentMenu.Forge),
+            InPlaceStep("Open the Forge", RecentMenu.Forge, ctx),
             new GuideStep
             {
                 Text = "Start a craft in every free slot", Done = used, Total = total,
@@ -156,7 +156,7 @@ public class PassiveSlotProvider : IRecommendationProvider
     private static async Task<List<Recommendation>> EvaluateComposter(RecommendationContext ctx, CancellationToken ct)
     {
         if (ctx.Info?.Composter == null)
-            return [Scan(ctx, Composter, "Open your Composter", "Open the Composter in your Garden once so its upgrades and fill level are known.", TravelStep.Garden, "Open the Composter")];
+            return [Scan(ctx, Composter, "Open your Composter", "Open the Composter in your Garden once so its upgrades and fill level are known.", TravelStep.Garden, "Open the Composter", RecentMenu.Composter)];
         var task = await TaskOrNull(ctx, "Composter", ct);
         var item = Slot(Composter, "composter:fill", RecommendationTypes.Slot, "Keep your Composter filled", task, "/warp garden");
         return [WithSteps(item, ComposterSteps(ctx, task))];
@@ -164,7 +164,11 @@ public class PassiveSlotProvider : IRecommendationProvider
 
     private static List<GuideStep> ComposterSteps(RecommendationContext ctx, TaskResult task)
     {
-        var steps = new List<GuideStep> { TravelStep.Step(TravelStep.Garden, ctx), Step("Open the Composter", null, GuideStepStatus.Todo) };
+        var steps = new List<GuideStep>
+        {
+            TravelStep.Step(TravelStep.Garden, ctx, RecentMenu.Composter),
+            InPlaceStep("Open the Composter", RecentMenu.Composter, ctx)
+        };
         var purchases = BazaarClicks(task).ToList();
         if (purchases.Count == 0)
         {
@@ -202,14 +206,15 @@ public class PassiveSlotProvider : IRecommendationProvider
         return item;
     }
 
-    private static Recommendation Scan(RecommendationContext ctx, string kind, string title, string summary, TravelDestination destination, string inPlaceStep)
+    private static Recommendation Scan(RecommendationContext ctx, string kind, string title, string summary, TravelDestination destination,
+        string inPlaceStep, DestinationMenu menu)
     {
         var item = new Recommendation
         {
             Kind = kind, Id = $"{kind}:scan", Type = RecommendationTypes.Scan, Title = title, Summary = summary,
             OnClick = destination.WarpCommand, DataState = DataStates.Missing
         };
-        return WithSteps(item, [TravelStep.Step(destination, ctx), Step(inPlaceStep, null, GuideStepStatus.Todo)]);
+        return WithSteps(item, [TravelStep.Step(destination, ctx, menu), InPlaceStep(inPlaceStep, menu, ctx)]);
     }
 
     private static Recommendation Slot(string kind, string id, string type, string title, TaskResult task, string fallbackClick) => new()
@@ -223,6 +228,10 @@ public class PassiveSlotProvider : IRecommendationProvider
     };
 
     private static GuideStep Step(string text, string onClick, string status) => new() { Text = text, OnClick = onClick, Status = status };
+
+    /// <summary>"Open the Forge": done once the menu was seen within <see cref="TravelStep.FreshnessWindow"/>.</summary>
+    private static GuideStep InPlaceStep(string text, DestinationMenu menu, RecommendationContext ctx)
+        => Step(text, null, RecentMenu.SeenRecently(menu, ctx) ? GuideStepStatus.Done : GuideStepStatus.Todo);
 
     /// <summary>Coins per wall-clock hour of the slot; null (unknown) when the task has no positive rate.</summary>
     internal static ValueEstimate PassiveValue(TaskResult task)

@@ -72,6 +72,68 @@ public class RecommendationEngine
         return await GetPlan(ctx, ct);
     }
 
+    /// <summary>A finished plan at most this old fills the parts of a partial plan that are still being computed.</summary>
+    public TimeSpan PartialFallbackAge { get; set; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// The full plan if it is ready within <paramref name="budget"/> (counted from the call; the controller passes
+    /// zero), otherwise a partial plan right away. The full build is started (or joined) and keeps running in the
+    /// background, so asking again a few seconds later returns it. A cold build runs ~1,700 task estimates and took
+    /// 7–9 s; requests must answer in under 1 s (user decision 2026-12-06), so it never runs inside one. A context that
+    /// is not complete (preference outage, no state) is never cached, so no build would finish for it: its missing
+    /// sections are <see cref="ProviderStates.Skipped"/>, never pending.
+    /// </summary>
+    public async Task<RecommendationPlan> GetPlanWithin(string playerName, StateObject state, TimeSpan budget, CancellationToken ct)
+    {
+        var watch = Stopwatch.StartNew();
+        var ctx = await contexts.Create(playerName, state, CancellationToken.None).WaitAsync(ct);
+        if (!ctx.IsComplete)
+            return await PartialPlan(ctx, ProviderStates.Skipped, ct); // never cached, so no build would finish it
+        var build = GetPlan(ctx, CancellationToken.None);
+        var left = budget - watch.Elapsed;
+        if (left > TimeSpan.Zero && !build.IsCompleted)
+            await Task.WhenAny(build, Task.Delay(left, ct));
+        ct.ThrowIfCancellationRequested();
+        if (build.IsCompletedSuccessfully)
+            return build.Result;
+        return await PartialPlan(ctx, ProviderStates.Pending, ct);
+    }
+
+    /// <summary>
+    /// What is ready now: the providers without a task list, evaluated in the focus scope against the current state.
+    /// With a last plan of the same profile at most <see cref="PartialFallbackAge"/> old (stale-while-revalidate) the
+    /// task-list sections, values and provider states come from it (filtered by the current preferences) and the
+    /// plan is complete: the refined one replaces it on a later read. Without one, every task-list provider is listed
+    /// as <paramref name="missingState"/>.
+    /// </summary>
+    private async Task<RecommendationPlan> PartialPlan(RecommendationContext ctx, string missingState, CancellationToken ct)
+    {
+        var plan = await EvaluateWithoutTasks(ctx, ct);
+        var latest = LatestPlan(ctx, PartialFallbackAge);
+        if (latest != null)
+        {
+            FillFromLatest(plan, ApplyPreferences(latest, ctx));
+            return plan;
+        }
+        plan.ProviderStatus.AddRange(TaskListProviders().Select(p => ProviderRun.Without(p, missingState, null, 0).Status));
+        return plan;
+    }
+
+    private IEnumerable<IRecommendationProvider> TaskListProviders() => providers.Where(p => p.Kinds.Any(k => k.NeedsTaskList));
+
+    private void FillFromLatest(RecommendationPlan plan, RecommendationPlan latest)
+    {
+        var planned = latest.Checklist.Concat(latest.Scans).GroupBy(i => i.Id).ToDictionary(g => g.Key, g => g.First());
+        foreach (var item in plan.Checklist.Concat(plan.Scans).Where(i => !TaskValues.HasCoinValue(i)))
+            TaskValues.Borrow(item, planned.GetValueOrDefault(item.Id));
+        plan.ActiveTask = latest.ActiveTask;
+        plan.ActiveTaskAlternatives = latest.ActiveTaskAlternatives;
+        plan.Companions = latest.Companions;
+        plan.Investments = latest.Investments;
+        var names = TaskListProviders().Select(Name).ToHashSet();
+        plan.ProviderStatus.AddRange(latest.ProviderStatus.Where(s => names.Contains(s.Provider)));
+    }
+
     /// <summary>
     /// The cached plan, or a new one built from <paramref name="ctx"/>. Concurrent callers share one build, which
     /// outlives a cancelled caller. A context that is not <see cref="RecommendationContext.IsComplete"/> is
@@ -81,7 +143,8 @@ public class RecommendationEngine
     {
         if (!ctx.IsComplete)
             return Evaluate(ctx, CancellationToken.None).WaitAsync(ct);
-        var fingerprint = ctx.Preferences.Fingerprint();
+        // a profile switch is a new plan: the old one's tasks, values and investments belong to the other profile
+        var fingerprint = $"{ctx.ProfileId:N};{ctx.Preferences.Fingerprint()}";
         var entry = cache.AddOrUpdate(ctx.PlayerName, _ => NewEntry(ctx, fingerprint, null),
             (_, old) => IsUsable(old, fingerprint) ? old : NewEntry(ctx, fingerprint, old));
         SweepIfLarge();
@@ -101,11 +164,20 @@ public class RecommendationEngine
     /// it finished at most <paramref name="maxAge"/> ago: the fallback while a new one is built. Never builds.
     /// Run it through <see cref="ApplyPreferences"/> before showing it.
     /// </summary>
-    public RecommendationPlan LatestPlan(string playerName, TimeSpan maxAge)
+    public RecommendationPlan LatestPlan(string playerName, TimeSpan maxAge) => Latest(playerName, maxAge)?.Plan;
+
+    /// <summary><see cref="LatestPlan(string, TimeSpan)"/>, only when it was built for the profile <paramref name="ctx"/> is on.</summary>
+    public RecommendationPlan LatestPlan(RecommendationContext ctx, TimeSpan maxAge)
+    {
+        var latest = Latest(ctx.PlayerName, maxAge);
+        return latest?.ProfileId == ctx.ProfileId ? latest.Plan : null;
+    }
+
+    private FinishedPlan Latest(string playerName, TimeSpan maxAge)
     {
         if (!cache.TryGetValue(playerName, out var entry) || entry.Latest is not { } latest)
             return null;
-        return time.GetUtcNow().UtcDateTime - latest.CompletedAt > maxAge ? null : latest.Plan;
+        return time.GetUtcNow().UtcDateTime - latest.CompletedAt > maxAge ? null : latest;
     }
 
     /// <summary>Whether a cache entry exists for the player (finished, running or failed).</summary>
@@ -206,7 +278,8 @@ public class RecommendationEngine
         return RecommendationPlanBuilder.Build(visible, kinds, ctx.Preferences, hidden.Values, runs.Select(r => r.Status), ctx.Now);
     }
 
-    private bool IsVisible(Recommendation item, RecommendationContext ctx)
+    /// <summary>Neither its kind nor the item is hidden by the preferences of <paramref name="ctx"/>.</summary>
+    internal bool IsVisible(Recommendation item, RecommendationContext ctx)
         => !ctx.Preferences.IsKindHidden(kinds[item.Kind], ctx.Now) && ctx.Preferences.ItemSuppression(item.Kind, item.Id, ctx.Now) == null;
 
     private Dictionary<string, SuppressedRecommendation> HiddenKinds(RecommendationContext ctx)
@@ -287,7 +360,7 @@ public class RecommendationEngine
         try
         {
             var plan = await Evaluate(ctx, CancellationToken.None);
-            entry.Completed = new FinishedPlan(plan, time.GetUtcNow().UtcDateTime);
+            entry.Completed = new FinishedPlan(plan, time.GetUtcNow().UtcDateTime, ctx.ProfileId);
             return plan;
         }
         catch (Exception e)
@@ -315,7 +388,7 @@ public class RecommendationEngine
                 cache.TryRemove(key, out _);
     }
 
-    private sealed record FinishedPlan(RecommendationPlan Plan, DateTime CompletedAt);
+    private sealed record FinishedPlan(RecommendationPlan Plan, DateTime CompletedAt, Guid ProfileId);
 
     private sealed class CacheEntry(string fingerprint, CacheEntry replaced)
     {

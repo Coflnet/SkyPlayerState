@@ -15,8 +15,10 @@ public sealed record KnownLocation(string Island, string Zone, DateTime SeenAt);
 
 /// <summary>
 /// "Warp to the Garden" steps. A step is done when the latest known location (scoreboard zone, or the tab list's
-/// island when that is newer) is the destination and was seen within <see cref="FreshnessWindow"/>; with an unknown
-/// or stale location it stays todo, and warping while already there is harmless.
+/// island when that is newer) is the destination and was seen within <see cref="FreshnessWindow"/>, or when a menu
+/// that only opens at the destination was seen within that window (the menu proves the place even when the
+/// location readings are late or missing). With an unknown or stale location it stays todo, and warping while
+/// already there is harmless.
 /// </summary>
 public static class TravelStep
 {
@@ -42,16 +44,22 @@ public static class TravelStep
         return new TravelDestination(island, label, warp);
     }
 
-    /// <summary>The "Warp to ..." step: done when the player is there, todo (with the warp as click) otherwise.</summary>
-    public static GuideStep Step(TravelDestination destination, RecommendationContext ctx) => new()
+    /// <summary>
+    /// The "Warp to ..." step: done when the player is there, todo (with the warp as click) otherwise.
+    /// <paramref name="menu"/> is a menu that only opens at the destination; seeing it recently also counts.
+    /// </summary>
+    public static GuideStep Step(TravelDestination destination, RecommendationContext ctx, DestinationMenu menu = null) => new()
     {
         Text = $"Warp to {destination.Label}",
         OnClick = destination.WarpCommand,
-        Status = IsThere(destination, ctx) ? GuideStepStatus.Done : GuideStepStatus.Todo
+        Status = IsThere(destination, ctx, menu) ? GuideStepStatus.Done : GuideStepStatus.Todo
     };
 
-    /// <summary>True when the player was recently seen at the destination.</summary>
-    public static bool IsThere(TravelDestination destination, RecommendationContext ctx)
+    /// <summary>True when the player was recently seen at the destination, or recently opened <paramref name="menu"/>.</summary>
+    public static bool IsThere(TravelDestination destination, RecommendationContext ctx, DestinationMenu menu = null)
+        => RecentMenu.SeenRecently(menu, ctx) || LocatedAt(destination, ctx);
+
+    private static bool LocatedAt(TravelDestination destination, RecommendationContext ctx)
     {
         var location = LocationOf(ctx.Info);
         if (location == null || destination.Island == null)
@@ -63,13 +71,25 @@ public static class TravelStep
         return location.Island == destination.Island;
     }
 
-    /// <summary>The scoreboard zone, unless the tab list named an island more recently; null when nothing was ever seen.</summary>
+    /// <summary>
+    /// The scoreboard zone, unless the tab list named another island more recently; null when nothing was ever seen.
+    /// A newer tab reading of the zone's own island keeps the zone (the tab only knows islands) and confirms it at
+    /// the tab's time.
+    /// </summary>
     public static KnownLocation LocationOf(ExtractedInfo info)
     {
         if (info == null)
             return null;
-        if (!string.IsNullOrEmpty(info.CurrentIsland) && info.CurrentIslandAt > info.CurrentLocationSeenAt)
-            return new KnownLocation(info.CurrentIsland, null, info.CurrentIslandAt);
+        var zoneLocation = ZoneLocation(info);
+        if (string.IsNullOrEmpty(info.CurrentIsland) || info.CurrentIslandAt <= info.CurrentLocationSeenAt)
+            return zoneLocation;
+        if (zoneLocation != null && zoneLocation.Island == info.CurrentIsland)
+            return zoneLocation with { SeenAt = info.CurrentIslandAt };
+        return new KnownLocation(info.CurrentIsland, null, info.CurrentIslandAt);
+    }
+
+    private static KnownLocation ZoneLocation(ExtractedInfo info)
+    {
         var zone = SkyblockZones.Canonical(info.CurrentLocation);
         if (string.IsNullOrEmpty(zone) || zone == "Unknown")
             return null;

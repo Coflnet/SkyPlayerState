@@ -2,8 +2,11 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using AwesomeAssertions;
+using Coflnet.Sky.PlayerState.Bazaar;
 using Coflnet.Sky.PlayerState.Models;
+using Coflnet.Sky.PlayerState.Services;
 using Coflnet.Sky.PlayerState.Tasks;
+using Coflnet.Sky.PlayerState.Tests;
 using NUnit.Framework;
 using static Coflnet.Sky.PlayerState.Recommendations.RecommendationFixtures;
 
@@ -333,5 +336,156 @@ public class PassiveSlotProviderTests
                 var first = FirstNotDone(item);
                 (first.OnClick != null || inPlace.Any(p => first.Text.StartsWith(p))).Should().BeTrue($"{item.Id}: {first.Text}");
             }
+    }
+
+    // ── menus prove the place (regression: "Collect 2 finished forge item(s)" kept showing "Now: Warp to the Forge"
+    //    while the player stood in the Forge with "The Forge" menu open) ──
+
+    private static readonly DateTime MenuOpenedAt = Now.AddSeconds(-20);
+
+    /// <summary>Runs the real pipeline listeners of a chest upload: the recent views and, for the Forge, the forge listener.</summary>
+    private static async Task OpenMenu(StateObject state, string title, List<Item> items, DateTime at, params UpdateListener[] listeners)
+    {
+        var args = new MockedUpdateArgs
+        {
+            currentState = state,
+            msg = new UpdateMessage
+            {
+                Kind = UpdateMessage.UpdateKind.INVENTORY, PlayerId = Player, UserId = "u1", ReceivedAt = at,
+                Chest = new ChestView { Name = title, Items = items, OpenedAt = at }
+            }
+        };
+        await new RecentViewsUpdate().Process(args);
+        foreach (var listener in listeners)
+            await listener.Process(args);
+    }
+
+    /// <summary>"The Forge" with two finished items in the first slots and three free ones, as the forge listener reads it.</summary>
+    private static List<Item> ForgeMenu()
+    {
+        var items = Enumerable.Range(0, 54).Select(_ => new Item { ItemName = "", Description = "" }).ToList();
+        items[11] = new Item { Tag = "REFINED_MITHRIL", ItemName = "Refined Mithril", Description = "§7Completed!\n\n§eClick to claim!" };
+        items[12] = new Item { Tag = "FUEL_TANK", ItemName = "Fuel Tank", Description = "§7Completed!\n\n§eClick to claim!" };
+        foreach (var slot in new[] { 13, 14, 15 })
+            items[slot] = new Item { ItemName = "Empty Slot", Description = "§7Click to select an item to forge!" };
+        return items;
+    }
+
+    /// <summary>The state of the bug report: the location reading is older than the freshness window, then the Forge menu was opened.</summary>
+    private static async Task<StateObject> StateAfterOpeningTheForge(DateTime openedAt)
+    {
+        var state = State();
+        state.AuthenticatedSince = Now.AddHours(-1);
+        InZone(state.ExtractedInfo, "Dwarven Village", secondsAgo: 600);
+        await OpenMenu(state, "The Forge", ForgeMenu(), openedAt, new ForgeListener());
+        return state;
+    }
+
+    private static async Task<Recommendation> ForgeItem(StateObject state, string id)
+        => (await Provider.Evaluate(Context(state, new FakeTaskSource()), default)).Single(i => i.Id == id);
+
+    [Test]
+    public async Task ForgeCollect_AfterOpeningTheForgeMenu_TravelAndOpenAreDone_NowIsClaim()
+    {
+        var state = await StateAfterOpeningTheForge(MenuOpenedAt);
+
+        var collect = await ForgeItem(state, "forge:collect");
+
+        collect.Title.Should().Be("Collect 2 finished forge item(s)");
+        collect.Steps.Select(s => (s.Text, s.Status)).Should().Equal(
+            ("Warp to the Forge", GuideStepStatus.Done),
+            ("Open the Forge", GuideStepStatus.Done),
+            ("Claim the finished items", GuideStepStatus.Todo));
+        FirstNotDone(collect).Total.Should().Be(2);
+        collect.OnClick.Should().Be("/warp forge", "the claim step has no command, so the slot keeps its own click");
+    }
+
+    [Test]
+    public async Task ForgeFill_AfterOpeningTheForgeMenu_NowIsStartingCrafts()
+    {
+        var fill = await ForgeItem(await StateAfterOpeningTheForge(MenuOpenedAt), "forge:fill");
+
+        fill.Steps.Take(2).Should().OnlyContain(s => s.Status == GuideStepStatus.Done);
+        FirstNotDone(fill).Text.Should().Be("Start a craft in every free slot");
+    }
+
+    [Test]
+    public async Task ForgeMenu_OnlyInTheRecentClaim_StillCounts_AfterOtherMenusPushedTheViewOut()
+    {
+        var state = await StateAfterOpeningTheForge(MenuOpenedAt);
+        for (var i = 0; i < RecentViewsUpdate.MaxRecentViews; i++)
+            await OpenMenu(state, "Claim Item", [], MenuOpenedAt.AddSeconds(i + 1));
+
+        var collect = await ForgeItem(state, "forge:collect");
+
+        state.RecentViews.Should().NotContain(v => v.Name == "The Forge");
+        collect.Steps[1].Status.Should().Be(GuideStepStatus.Done, "the forge listener's claim time remembers the menu");
+    }
+
+    [Test]
+    public async Task ForgeMenu_OlderThanTheWindow_OrBeforeTheFirstLogin_DoesNotCount()
+    {
+        var old = await StateAfterOpeningTheForge(Now - TravelStep.FreshnessWindow - TimeSpan.FromSeconds(1));
+        var anonymous = await StateAfterOpeningTheForge(MenuOpenedAt);
+        anonymous.AuthenticatedSince = Now.AddSeconds(-5);
+
+        foreach (var state in new[] { old, anonymous })
+        {
+            var collect = await ForgeItem(state, "forge:collect");
+            collect.Steps.Take(2).Should().OnlyContain(s => s.Status == GuideStepStatus.Todo);
+        }
+    }
+
+    [Test]
+    public async Task KatCollect_AfterTalkingToKat_TravelAndTalkAreDone()
+    {
+        var state = State();
+        state.ExtractedInfo.KatStatus = new KatStatus { IsKatActive = true, KatEnd = Now.AddMinutes(-5), ItemName = "Bee" };
+        await OpenMenu(state, "Pet Sitter", Enumerable.Range(0, 54).Select(_ => new Item()).ToList(), MenuOpenedAt);
+
+        var kat = (await Provider.Evaluate(Context(state), default)).Single(i => i.Id == "kat:collect");
+
+        kat.Steps.Select(s => (s.Text, s.Status)).Should().Equal(
+            ("Warp to the Hub", GuideStepStatus.Done),
+            ("Talk to Kat at Pet Care", GuideStepStatus.Done),
+            ("Pick up the upgraded pet", GuideStepStatus.Todo));
+    }
+
+    [Test]
+    public async Task KatChat_ClaimsTheSameKey_SoTalkingWithoutTheMenuCounts()
+    {
+        var state = State();
+        state.ExtractedInfo.KatStatus = new KatStatus { IsKatActive = true, KatEnd = Now.AddMinutes(-5), ItemName = "Bee" };
+        ReceivedAtGuard.TryClaim(state, ReceivedAtGuard.KatStatus, MenuOpenedAt);
+
+        var kat = (await Provider.Evaluate(Context(state), default)).Single(i => i.Id == "kat:collect");
+
+        kat.Steps[1].Status.Should().Be(GuideStepStatus.Done);
+    }
+
+    [Test]
+    public async Task Composter_AfterOpeningItsMenu_TravelAndOpenAreDone()
+    {
+        var state = State();
+        state.ExtractedInfo.Composter = new Composter();
+        await OpenMenu(state, "Composter", Enumerable.Range(0, 54).Select(_ => new Item()).ToList(), MenuOpenedAt);
+
+        var composter = (await Provider.Evaluate(Context(state), default)).Single(i => i.Kind == PassiveSlotProvider.Composter);
+
+        composter.Steps.Take(2).Select(s => (s.Text, s.Status)).Should().Equal(
+            ("Warp to the Garden", GuideStepStatus.Done),
+            ("Open the Composter", GuideStepStatus.Done));
+    }
+
+    [Test]
+    public async Task AnotherIslandsMenu_ProvesNothing()
+    {
+        var state = State();
+        state.ExtractedInfo.Composter = new Composter();
+        await OpenMenu(state, "The Forge", ForgeMenu(), MenuOpenedAt, new ForgeListener());
+
+        var composter = (await Provider.Evaluate(Context(state), default)).Single(i => i.Kind == PassiveSlotProvider.Composter);
+
+        composter.Steps.Take(2).Should().OnlyContain(s => s.Status == GuideStepStatus.Todo);
     }
 }

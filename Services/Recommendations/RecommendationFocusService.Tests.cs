@@ -44,6 +44,7 @@ public class RecommendationFocusServiceTests
     [Test]
     public async Task Default_IsTheTopDueChecklistItem_WithTheRestQueued()
     {
+        await engine.GetPlan(Player, default);
         var snapshot = await focus.Get(Player, default);
 
         snapshot.Pinned.Should().BeFalse();
@@ -58,6 +59,7 @@ public class RecommendationFocusServiceTests
     {
         slotsA.Returning(Item("a", "busy", dueAt: Now.AddHours(1)));
         slotsB.Returning();
+        await engine.GetPlan(Player, default);
 
         var snapshot = await focus.Get(Player, default);
 
@@ -130,6 +132,7 @@ public class RecommendationFocusServiceTests
     [Test]
     public async Task PinnedActiveTaskKind_FocusesTheActiveTask_NotItsFirstAlternative()
     {
+        await engine.GetPlan(Player, default);
         var snapshot = await focus.Pin(Player, State(), "task", null, default);
 
         snapshot.Focus.Id.Should().Be("task:mithril");
@@ -269,6 +272,7 @@ public class RecommendationFocusServiceTests
     {
         slotsA.Returning();
         slotsB.Returning();
+        await engine.GetPlan(Player, default);
         (await focus.Get(Player, default)).Focus.Id.Should().Be("task:mithril");
 
         await prefs.Set(Uuid, "task", "task:mithril", false, Now.AddHours(1)); // fingerprint changes, no local invalidation
@@ -302,6 +306,7 @@ public class RecommendationFocusServiceTests
         slotsA.Returning();
         slotsB.Returning();
         tasks.Returning();
+        await engine.GetPlan(Player, default);
 
         var snapshot = await focus.Get(Player, default);
 
@@ -329,6 +334,7 @@ public class RecommendationFocusServiceTests
     [Test]
     public async Task Revision_IncreasesOnlyWhenTheContentChanges()
     {
+        await engine.GetPlan(Player, default);
         var first = await focus.Get(Player, default);
         var same = await focus.Get(Player, default);
         same.Revision.Should().Be(first.Revision);
@@ -429,5 +435,205 @@ public class RecommendationFocusServiceTests
         snapshot.Pinned.Should().BeFalse();
         snapshot.Focus.Id.Should().Be("a:first");
         (await sessions.GetPin(Uuid)).Kind.Should().Be("gone");
+    }
+
+    // ── WP3: the focus never waits for the full plan, pushes re-evaluate against the live state ──
+
+    /// <summary>The bug report's state: forge items finished, location unknown; the plan was built from it.</summary>
+    private StateObject ForgeState()
+    {
+        Build(new PassiveSlotProvider(), tasks);
+        var state = contexts.States[Player];
+        state.ExtractedInfo = new ExtractedInfo
+        {
+            KatStatus = new KatStatus { IsKatActive = true, KatEnd = Now.AddHours(3), ItemName = "Bee" }, Composter = null,
+            ForgeItems = [new ForgeItem { Tag = "REFINED_MITHRIL", ForgeEnd = Now.AddMinutes(-10) }, new ForgeItem { Tag = "FUEL_TANK", ForgeEnd = Now.AddMinutes(-10) }]
+        };
+        state.AppliedAt = Now.AddMinutes(-1);
+        return state;
+    }
+
+    /// <summary>What the forge listener and the recent views leave behind when "The Forge" menu is opened.</summary>
+    private static void OpenForgeMenu(StateObject state, DateTime at)
+    {
+        state.RecentViews.Enqueue(new ChestView { Name = "The Forge", OpenedAt = at });
+        state.DataReceivedAt["forge"] = at;
+        state.MarkApplied(at);
+    }
+
+    private static List<(string, string)> Steps(FocusSnapshot snapshot) => snapshot.Focus.Steps.Select(s => (s.Text, s.Status)).ToList();
+
+    [Test]
+    public async Task SlowOrStalePlan_GetDoesNotWait_AndRecomputesTheTravelStepFromTheCurrentState()
+    {
+        var state = ForgeState();
+        await engine.GetPlan(Player, default);
+        (await focus.Get(Player, default)).Focus.Steps[0].Status.Should().Be(GuideStepStatus.Todo);
+
+        OpenForgeMenu(state, Now.AddSeconds(-5));
+        time.Advance(engine.PlanCacheDuration + TimeSpan.FromSeconds(1)); // the plan expired, its rebuild hangs
+        tasks.Body = (_, _) => new TaskCompletionSource<IReadOnlyList<Recommendation>>().Task;
+        engine.ProviderTimeout = TimeSpan.FromSeconds(30);
+        var watch = Stopwatch.StartNew();
+        var snapshot = await focus.Get(Player, default);
+
+        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1), "the focus never waits for the full plan");
+        snapshot.Focus.Id.Should().Be("forge:collect");
+        Steps(snapshot).Should().Equal(
+            ("Warp to the Forge", GuideStepStatus.Done), ("Open the Forge", GuideStepStatus.Done), ("Claim the finished items", GuideStepStatus.Todo));
+    }
+
+    [Test]
+    public async Task ColdGet_WithAHangingTaskList_AnswersFromTheFocusScopeRightAway()
+    {
+        tasks.Body = (_, _) => new TaskCompletionSource<IReadOnlyList<Recommendation>>().Task;
+        engine.ProviderTimeout = TimeSpan.FromSeconds(30);
+
+        var watch = Stopwatch.StartNew();
+        var snapshot = await focus.Get(Player, default);
+
+        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1));
+        snapshot.Focus.Id.Should().Be("a:first");
+        tasks.Runs.Should().Be(1, "the full build was started in the background");
+    }
+
+    [Test]
+    public async Task Republish_WithoutAStoredSnapshot_DoesNothing()
+    {
+        var state = ForgeState();
+
+        (await focus.Republish(Player, new StateObject(state), default)).Should().BeNull();
+    }
+
+    [Test]
+    public async Task Republish_AfterTheForgeMenu_StoresANewRevision_ThatALaggingMirrorGetReturns()
+    {
+        var state = ForgeState();
+        await engine.GetPlan(Player, default);
+        var shown = await focus.Get(Player, new StateObject(state), default);
+        var mirror = new StateObject(state); // the mirror still holds the state before the menu
+
+        OpenForgeMenu(state, Now.AddSeconds(-5));
+        var pushed = await focus.Republish(Player, new StateObject(state), default);
+
+        pushed.Changed.Should().BeTrue();
+        pushed.Snapshot.Revision.Should().Be(shown.Revision + 1);
+        Steps(pushed.Snapshot)[1].Should().Be(("Open the Forge", GuideStepStatus.Done));
+
+        var afterPush = await focus.Get(Player, mirror, default);
+        afterPush.Revision.Should().Be(pushed.Snapshot.Revision, "a GET after the publish must not return the older snapshot");
+        Steps(afterPush)[1].Should().Be(("Open the Forge", GuideStepStatus.Done));
+    }
+
+    [Test]
+    public async Task Republish_WithoutAVisibleChange_KeepsTheRevision()
+    {
+        var state = ForgeState();
+        await engine.GetPlan(Player, default);
+        var shown = await focus.Get(Player, new StateObject(state), default);
+
+        state.MarkApplied(Now); // a chat line: nothing the focus shows changed
+        var pushed = await focus.Republish(Player, new StateObject(state), default);
+
+        pushed.Changed.Should().BeFalse();
+        (await focus.Get(Player, new StateObject(state), default)).Revision.Should().Be(shown.Revision);
+    }
+
+    [Test]
+    public async Task Republish_OnAPodWithoutThePlan_DoesNotPushQueueDifferences()
+    {
+        await engine.GetPlan(Player, default);
+        var shown = await focus.Get(Player, default);
+        shown.Queue.Select(i => i.Id).Should().Contain("task:mithril");
+        var otherPod = new RecommendationFocusService(Engine(slotsA, slotsB, tasks).Engine, contexts, sessions);
+
+        var pushed = await otherPod.Republish(Player, new StateObject(contexts.States[Player]), default);
+
+        pushed.Changed.Should().BeFalse();
+        tasks.Runs.Should().Be(1, "a push never starts a full plan build");
+    }
+
+    [Test]
+    public async Task PinAfterAPush_IsNotAnsweredWithTheStoredSnapshot()
+    {
+        var state = ForgeState();
+        await engine.GetPlan(Player, default);
+        await focus.Get(Player, new StateObject(state), default);
+        var mirror = new StateObject(state);
+        OpenForgeMenu(state, Now.AddSeconds(-5));
+        await focus.Republish(Player, new StateObject(state), default);
+
+        var pinned = await focus.Pin(Player, mirror, PassiveSlotProvider.Kat, null, default);
+
+        pinned.Pinned.Should().BeTrue();
+        pinned.Focus.Kind.Should().Be(PassiveSlotProvider.Kat);
+    }
+
+    [Test]
+    public void PlanOf_KeepsTheSnapshotOrder_AndMarksItsKindsAnswered()
+    {
+        var snapshot = new FocusSnapshot
+        {
+            Focus = Item("a", "first"),
+            Queue = [Item("b", "next"), Item("task", "mithril", RecommendationTypes.ActiveTask), Item("task", "gold", RecommendationTypes.ActiveTask)]
+        };
+
+        var plan = RecommendationFocusService.PlanOf(snapshot);
+
+        plan.Checklist.Select(i => i.Id).Should().Equal("a:first", "b:next");
+        plan.ActiveTask.Id.Should().Be("task:mithril");
+        plan.ActiveTaskAlternatives.Select(i => i.Id).Should().Equal("task:gold");
+        plan.ProviderStatus.SelectMany(s => s.Kinds).Should().BeEquivalentTo("a", "b", "task");
+    }
+
+    [Test]
+    public async Task RefinedPlanRankingAnotherItemHigher_DoesNotReplaceAnUnfinishedFocus()
+    {
+        // user decision 2026-12-06: the focus the player may be working on stays until it is done, hidden or picked away
+        var release = new TaskCompletionSource<IReadOnlyList<Recommendation>>();
+        tasks.Body = (_, _) => release.Task;
+        engine.ProviderTimeout = TimeSpan.FromSeconds(30);
+        // only the full build can value b (task parameters); unvalued it ranks below a
+        slotsB.Body = (ctx, _) => Task.FromResult<IReadOnlyList<Recommendation>>(
+            [ctx.HasTasks ? Item("b", "huge", oneOff: 1_000_000_000) : Item("b", "huge")]);
+        (await focus.Get(Player, default)).Focus.Id.Should().Be("a:first", "cold: the checklist answers first");
+
+        release.SetResult([Item("task", "mithril", RecommendationTypes.ActiveTask, coinsPerHour: 2_000_000)]);
+        await engine.GetPlan(Player, default);
+        var refined = await focus.Get(Player, default);
+
+        refined.Focus.Id.Should().Be("a:first");
+        refined.Queue.Select(i => i.Id).Should().StartWith("b:huge", "the refined ranking shows up as the next task");
+
+        slotsA.Returning(); // the player finished it
+        (await focus.Get(Player, default)).Focus.Id.Should().Be("b:huge");
+    }
+
+    [Test]
+    public async Task ShownActiveTask_StaysWhileThePodHasNoTaskList()
+    {
+        slotsA.Returning();
+        slotsB.Returning();
+        await engine.GetPlan(Player, default);
+        (await focus.Get(Player, default)).Focus.Id.Should().Be("task:mithril");
+        var otherPod = new RecommendationFocusService(Engine(slotsA, slotsB, tasks).Engine, contexts, sessions);
+        tasks.Body = (_, _) => new TaskCompletionSource<IReadOnlyList<Recommendation>>().Task;
+        engine.ProviderTimeout = TimeSpan.FromSeconds(30);
+
+        var snapshot = await otherPod.Get(Player, default);
+
+        snapshot.Focus.Id.Should().Be("task:mithril", "a plan without the task list cannot tell that the task is done");
+    }
+
+    [Test]
+    public async Task SnoozedFocus_IsReplaced()
+    {
+        await engine.GetPlan(Player, default);
+        (await focus.Get(Player, default)).Focus.Id.Should().Be("a:first");
+
+        await engine.SetPreference(Player, Uuid, "a", "a:first", false, Now.AddHours(1));
+        await focus.ForgetStoredSnapshot(Uuid);
+
+        (await focus.Get(Player, default)).Focus.Id.Should().Be("b:next");
     }
 }

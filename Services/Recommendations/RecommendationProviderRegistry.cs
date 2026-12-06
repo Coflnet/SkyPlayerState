@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace Coflnet.Sky.PlayerState.Recommendations;
 
@@ -32,6 +34,10 @@ public static class RecommendationProviderRegistry
         services.AddSingleton<IRecommendationContextFactory, RecommendationContextFactory>();
         services.AddSingleton<RecommendationEngine>();
         services.AddSingleton<RecommendationFocusService>();
+        // WP3 push: off (logged once) unless EVENTS_REDIS_HOST is set
+        services.AddSingleton<Push.IFocusPublisher>(p => Push.RedisFocusPublisher.FromConfiguration(p.GetRequiredService<IConfiguration>(),
+            p.GetRequiredService<TimeProvider>(), p.GetRequiredService<ILogger<Push.RedisFocusPublisher>>()));
+        services.AddSingleton<Push.FocusPushService>();
         return services;
     }
 }

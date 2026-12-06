@@ -76,6 +76,8 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
     private readonly ConcurrentDictionary<int, DateTime> revokedAt = new();
 
     private readonly ItemIdCache itemIdCache;
+    /// <summary>Re-evaluates the advisor focus after an applied update (WP3); null in tests and the migrator.</summary>
+    private readonly Recommendations.Push.FocusPushService? focusPush;
     /// <summary>
     /// Wait before each retry of a failed update, so a sub-second database blip doesn't burn every attempt.
     /// Configurable via UPDATE_RETRY_DELAYS_MS (comma separated milliseconds); one entry per retry.
@@ -86,9 +88,11 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
     private ConcurrentDictionary<UpdateMessage.UpdateKind, List<UpdateListener>> Handlers = new();
 
     public PlayerStateBackgroundService(
-        IServiceScopeFactory scopeFactory, IConfiguration config, ILogger<PlayerStateBackgroundService> logger, IPersistenceService persistenceService, ActivitySource activitySource, ILoggerFactory loggerFactory, ItemIdCache? itemIdCache = null)
+        IServiceScopeFactory scopeFactory, IConfiguration config, ILogger<PlayerStateBackgroundService> logger, IPersistenceService persistenceService, ActivitySource activitySource, ILoggerFactory loggerFactory, ItemIdCache? itemIdCache = null,
+        Recommendations.Push.FocusPushService? focusPush = null)
     {
         this.itemIdCache = itemIdCache ?? new ItemIdCache();
+        this.focusPush = focusPush;
         this.scopeFactory = scopeFactory;
         this.config = config;
         EnforceGuard = config.GetValue<bool>("StateWriteGuard:Enforce"); // read once: an invalid value fails at startup
@@ -525,6 +529,7 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
         span?.SetTag("kind", msg.Kind.ToString());
         foreach (var item in Handlers[msg.Kind])
             await RunHandler(item, args);
+        state.MarkApplied(DateTime.UtcNow);
         _ = Task.Run(async () =>
         {
             try
@@ -749,6 +754,8 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
             await ProcessDiverted(msg, alpha);
             return false;
         }
+        if (!error)
+            focusPush?.OnApplied(msg, state); // after the lock: it only schedules the debounced re-evaluation
         if (error && attempt < retryDelays.Length) // after finally to avoid semaphore lock
         {
             await Task.Delay(retryDelays[attempt]);

@@ -84,6 +84,8 @@ public static class FocusStatuses
 public static class ProviderStates
 {
     public const string Ok = "ok", Failed = "failed", Timeout = "timeout", Skipped = "skipped";
+    /// <summary>The provider is still running in the full build; this plan was answered without it (see <c>RecommendationEngine.GetPlanWithin</c>).</summary>
+    public const string Pending = "pending";
 }
 
 /// <summary>One piece of advice.</summary>

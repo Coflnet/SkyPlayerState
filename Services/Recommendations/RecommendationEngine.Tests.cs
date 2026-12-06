@@ -709,4 +709,114 @@ public class RecommendationEngineTests
 
         engine.Rank(items, Now).Select(i => i.Id).Should().Equal("a:now", "a:later", "t:best", "t:second");
     }
+
+    // ── /cofl op answered "unavailable" on a cold plan (7–9 s against the mod's 9 s): the plan GET is bounded ──
+
+    [Test]
+    public async Task GetPlanWithin_SlowTaskList_AnswersTheChecklistNow_WithTheTaskListPending()
+    {
+        var release = new TaskCompletionSource<IReadOnlyList<Recommendation>>();
+        var slots = new StubProvider(Kind("forge")).Returning(Item("forge", "collect", RecommendationTypes.Collect));
+        var tasks = new StubProvider(Kind("task", needsTaskList: true)) { Body = (_, _) => release.Task };
+        var (engine, _, _, _) = Engine(slots, tasks);
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var partial = await engine.GetPlanWithin(Player, null, TimeSpan.FromMilliseconds(100), default);
+
+        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(2));
+        partial.Checklist.Select(i => i.Id).Should().Equal("forge:collect");
+        partial.ActiveTask.Should().BeNull();
+        partial.ProviderStatus.Single(s => s.Kinds.Contains("task")).State.Should().Be(ProviderStates.Pending);
+
+        release.SetResult([Item("task", "mithril", RecommendationTypes.ActiveTask, coinsPerHour: 1_000_000)]);
+        var full = await engine.GetPlanWithin(Player, null, TimeSpan.FromSeconds(2), default);
+
+        full.ActiveTask.Id.Should().Be("task:mithril");
+        full.ProviderStatus.Should().OnlyContain(s => s.State == ProviderStates.Ok);
+        tasks.Runs.Should().Be(1, "the second call got the build the first one started");
+    }
+
+    [Test]
+    public async Task GetPlanWithin_FastBuild_IsTheFullPlan()
+    {
+        var tasks = new StubProvider(Kind("task", needsTaskList: true)).Returning(Item("task", "gold", RecommendationTypes.ActiveTask));
+        var (engine, _, _, _) = Engine(tasks);
+
+        var plan = await engine.GetPlanWithin(Player, null, TimeSpan.FromSeconds(5), default);
+
+        plan.ActiveTask.Id.Should().Be("task:gold");
+    }
+
+    [Test]
+    public async Task ALastPlanOfTheSameProfile_IsServedComplete_WhileTheRefinedBuildRunsInTheBackground()
+    {
+        var slots = new StubProvider(Kind("forge")).Returning(Item("forge", "fill", oneOff: 50_000));
+        var tasks = new StubProvider(Kind("task", needsTaskList: true)).Returning(Item("task", "mithril", RecommendationTypes.ActiveTask));
+        var (engine, _, _, time) = Engine(slots, tasks);
+        await engine.GetPlan(Player, default);
+        time.Advance(engine.PlanCacheDuration + TimeSpan.FromSeconds(1));
+        slots.Returning(Item("forge", "fill")); // the focus scope has no task value
+        var release = new TaskCompletionSource<IReadOnlyList<Recommendation>>();
+        tasks.Body = (_, _) => release.Task;
+
+        var stale = await engine.GetPlanWithin(Player, null, TimeSpan.Zero, default);
+
+        stale.Checklist.Single().Value.OneOffProfit.Should().Be(50_000);
+        stale.ActiveTask.Id.Should().Be("task:mithril");
+        stale.ProviderStatus.Should().NotContain(s => s.State == ProviderStates.Pending, "nothing is left to calculate for the chat view");
+        stale.ProviderStatus.Single(s => s.Kinds.Contains("task")).State.Should().Be(ProviderStates.Ok);
+        tasks.Runs.Should().Be(2, "the refined build started in the background");
+
+        release.SetResult([Item("task", "gold", RecommendationTypes.ActiveTask)]);
+        (await engine.GetPlanWithin(Player, null, TimeSpan.FromSeconds(2), default)).ActiveTask.Id.Should().Be("task:gold");
+    }
+
+    [Test]
+    public async Task DegradedContext_WithoutALastPlan_SkipsTheTaskList_InsteadOfPendingForever()
+    {
+        // regression: a preference outage answered "pending" on every read, though no build can finish for it
+        var slots = new StubProvider(Kind("forge")).Returning(Item("forge", "fill"));
+        var tasks = new StubProvider(Kind("task", needsTaskList: true)).Returning(Item("task", "mithril", RecommendationTypes.ActiveTask));
+        var (engine, _, prefs, _) = Engine(slots, tasks);
+        prefs.Failing = true;
+
+        var plan = await engine.GetPlanWithin(Player, null, TimeSpan.Zero, default);
+
+        plan.ProviderStatus.Single(s => s.Kinds.Contains("task")).State.Should().Be(ProviderStates.Skipped);
+        plan.Checklist.Select(i => i.Id).Should().Equal("forge:fill");
+        tasks.Runs.Should().Be(0, "a degraded context never runs the task list inside a request");
+    }
+
+    [Test]
+    public async Task DegradedContext_WithALastPlan_IsServedCompleteFromIt()
+    {
+        var slots = new StubProvider(Kind("forge")).Returning(Item("forge", "fill"));
+        var tasks = new StubProvider(Kind("task", needsTaskList: true)).Returning(Item("task", "mithril", RecommendationTypes.ActiveTask));
+        var (engine, _, prefs, _) = Engine(slots, tasks);
+        await engine.GetPlan(Player, default);
+        prefs.Failing = true;
+
+        var plan = await engine.GetPlanWithin(Player, null, TimeSpan.Zero, default);
+
+        plan.ActiveTask.Id.Should().Be("task:mithril");
+        plan.ProviderStatus.Should().NotContain(s => s.State == ProviderStates.Pending);
+    }
+
+    [Test]
+    public async Task PartialPlan_AfterAProfileSwitch_BorrowsNothingFromTheOtherProfilesPlan()
+    {
+        var slots = new StubProvider(Kind("forge")).Returning(Item("forge", "fill", oneOff: 50_000));
+        var tasks = new StubProvider(Kind("task", needsTaskList: true)).Returning(Item("task", "mithril", RecommendationTypes.ActiveTask));
+        var (engine, contexts, _, _) = Engine(slots, tasks);
+        await engine.GetPlan(Player, default);
+        contexts.States[Player].ExtractedInfo.CurrentProfileId = Guid.NewGuid(); // switched profile
+        slots.Returning(Item("forge", "fill"));
+        tasks.Body = (_, _) => new TaskCompletionSource<IReadOnlyList<Recommendation>>().Task;
+
+        var partial = await engine.GetPlanWithin(Player, null, TimeSpan.Zero, default);
+
+        partial.ActiveTask.Should().BeNull("the active task was ranked for the other profile");
+        TaskValues.HasCoinValue(partial.Checklist.Single()).Should().BeFalse();
+        partial.ProviderStatus.Single(s => s.Kinds.Contains("task")).State.Should().Be(ProviderStates.Pending);
+    }
 }

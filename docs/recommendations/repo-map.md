@@ -97,9 +97,26 @@ mod ──HTTP──────> SkyApi ───────────┘  c
   `BuildContext` / `ContextFor` give the state alone plus a lazy, memoised `TaskParams` (`PlayerTaskContext`).
 - Recommendations (`Services/Recommendations/`, routes under `/Recommendation/player/{name}`): providers are
   listed once in `RecommendationProviderRegistry` (pinned by its test); `RecommendationEngine` builds the plan
-  (45 s cache, never cached when degraded); `RecommendationFocusService` serves the one focused item, its pin
-  and revision in the Redis hash `recfocus:{uuid}` (written by Lua, 6 h TTL); preferences in the Cassandra
-  table `recommendation_prefs` (LOCAL_QUORUM, at most 200 item rows per player).
+  (45 s cache, never cached when degraded). Requests never wait for the full plan: `GetPlanWithin` evaluates
+  the checklist now and, stale-while-revalidate, takes values, task-list sections and provider states from the
+  last plan of the same profile (≤ 10 min) while the full build runs in the background. Without such a plan the
+  task-list providers are `pending` (`skipped` for a degraded context, which is never built). Preferences: REST
+  requests always read the store; only focus push runs may reuse a copy read in the last 5 s.
+  `RecommendationFocusService` serves the one focused item (evaluated in the focus scope against live state,
+  never waiting for the plan; a shown focus stays while it is due and visible) with its pin, revision and the
+  last snapshot in the Redis hash `recfocus:{uuid:N}` (fields `pinKind`, `pinId`, `rev`, `hash`, `snap`, `src`,
+  `at`, `read`; written by Lua, 6 h TTL). `src` is the `StateObject.AppliedAt` (MessagePack key 20, strictly
+  increasing per update) of the state the snapshot came from: a snapshot of an older state (the 60 s Redis
+  mirror on another pod) never replaces a newer one for 2 min. Preferences in the Cassandra table
+  `recommendation_prefs` (LOCAL_QUORUM, at most 200 item rows per player); a preference change drops the
+  stored snapshot.
+- Focus push (WP3, `Services/Recommendations/Push/`): after an update with a `UserId` is applied to a real
+  state, `FocusPushService` schedules (400 ms debounce, coalescing) a re-evaluation for players whose mod read
+  the focus within 15 min, on a copy taken under the per-player lock. A changed focus is stamped as a new
+  revision and announced on the events Redis (`EVENTS_REDIS_HOST`, set on talos; off when unset; needs the
+  fleet NetworkPolicy allow rule to sky-event-broker-redis:6379). `RedisFocusPublisher` bounds a publish to 1 s
+  and pauses after a failure (30 s doubling to 5 min). A failed or slow session check on the state Redis counts as
+  inactive for 60 s (one warning per failure streak). Metric `sky_playerstate_focus_push{result}`.
 
 ### Player state to consumers
 
@@ -117,10 +134,13 @@ hand-written HTTP (`ProfileSnapshotService`, `ProfileForgeClient`) because SkyPl
 
 ```
 SkyApi ──publish──> Redis channel mod:user:{userId} ──> SkyModCommands session ──> mod
+SkyUserState ──focusChanged {minecraftUuid, revision}──> same channel ──> GuideRefresher.OnPush ──> focus GET
 ```
 
-- Contract: BFF `Services/ModUserChannel.cs`, kinds `execute`, `display`, `expect`. It runs on the events
-  Redis (`EVENTS_REDIS_HOST`), which is not the Redis SkyUserState uses for state (`REDIS_HOST`).
+- Contract: BFF `Services/ModUserChannel.cs`, kinds `execute`, `display`, `expect`, `focusChanged`. It runs on
+  the events Redis (`EVENTS_REDIS_HOST`), which is not the Redis SkyUserState uses for state (`REDIS_HOST`).
+  SkyUserState cannot reference BFF: `Push/ModUserChannelContract.cs` mirrors the channel and the
+  `focusChanged` message by hand, pinned by contract tests on both sides (change both together).
 - Publisher: SkyApi `Services/Mod/ModUserPublisher.cs`. Receiver: SkyModCommands
   `Services/ModUserMessageHandler.cs`, subscribed per session in `ModSessionLifesycle.SubToUserCommands`.
 - Messages SkyModCommands sends to the mod itself: `writeToChat`, `execute`, `expectCommand`, `infoDisplay`,
@@ -141,8 +161,10 @@ Slot 3 in SkyModCommands (`Services/Guide/`): `GuideSlot` holds the latest goal 
 display and shows the chosen source (remembered per user under the settings key `guideSlot`); without the
 advisor (old mod, `ModSettings.HideAdvisorDisplay`, not prem+) the goal display passes through unchanged.
 `GuideRefresher` pulls the focus snapshot (`RecommendationService`, generated client) after chat, tab,
-scoreboard, purse and bazaar order uploads (hook in `MinecraftSocket.InvokeCommand`, debounced to 10 s) and at
-the plan's `NextEventAt` (checked on the ping, never blocking); `GuideSlot.Tick` re-sends after 420 s. The chat
+scoreboard, purse and bazaar order uploads (hook in `MinecraftSocket.InvokeCommand`, debounced to 45 s), at
+the plan's `NextEventAt` (checked on the ping, never blocking), right away on a `focusChanged` push (skips the
+revision already shown, respects the backoff, a burst during a run gives one follow-up), and a few seconds
+later while the plan is `pending`; `GuideSlot.Tick` re-sends after 420 s. The chat
 view and all controls are `/cofl optimize` (alias `op`, `Commands/Guide/`), opt-in via `/cofl op` while `GuideGate.DefaultOn` is false; reads and writes need `SessionInfo.VerifiedMc`.
 
 ### Settings

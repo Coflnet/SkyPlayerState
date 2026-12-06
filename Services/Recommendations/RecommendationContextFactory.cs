@@ -16,13 +16,15 @@ public interface IRecommendationContextFactory
     /// Reads the state (Redis mirror, not the live copy, so never inside the per-player update lock) unless the
     /// caller passes the one it already read in <paramref name="state"/>, then the preferences and the cached
     /// prices. Task parameters are built lazily; use <see cref="RecommendationContext.WithoutTasks"/> for the focus scope.
+    /// <paramref name="forPush"/> (focus push runs only) may use preferences read in the last seconds.
     /// </summary>
-    Task<RecommendationContext> Create(string playerName, StateObject state, CancellationToken ct);
+    Task<RecommendationContext> Create(string playerName, StateObject state, CancellationToken ct, bool forPush = false);
 }
 
 public class RecommendationContextFactory : IRecommendationContextFactory
 {
-    private static readonly TimeSpan PricesTimeout = TimeSpan.FromSeconds(2);
+    /// <summary>The prices are cached (stale-while-revalidate); only a cold pod waits, and requests must answer in under 1 s.</summary>
+    private static readonly TimeSpan PricesTimeout = TimeSpan.FromMilliseconds(500);
     private readonly TaskExecutionService tasks;
     private readonly TaskPriceService prices;
     private readonly RecommendationPreferenceReader preferences;
@@ -39,11 +41,11 @@ public class RecommendationContextFactory : IRecommendationContextFactory
         this.logger = logger;
     }
 
-    public async Task<RecommendationContext> Create(string playerName, StateObject state, CancellationToken ct)
+    public async Task<RecommendationContext> Create(string playerName, StateObject state, CancellationToken ct, bool forPush = false)
     {
         var pricesTask = LoadPrices(ct);
         var taskContext = state == null ? await tasks.BuildContext(playerName, ct) : tasks.ContextFor(playerName, state, ct);
-        var prefs = await preferences.Read(taskContext.PlayerUuid, ct);
+        var prefs = await preferences.Read(taskContext.PlayerUuid, ct, allowFresh: forPush);
         var source = new PlayerTaskSource(tasks, taskContext);
         return new RecommendationContext(playerName, taskContext.State, time.GetUtcNow().UtcDateTime, prefs.Preferences, await pricesTask, source)
         {

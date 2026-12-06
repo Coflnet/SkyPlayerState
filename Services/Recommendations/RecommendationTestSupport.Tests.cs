@@ -57,7 +57,7 @@ internal sealed class FakeContextFactory(ManualTimeProvider time, IRecommendatio
     /// <summary>Creates that had to read the state themselves.</summary>
     public int StateReads;
 
-    public async Task<RecommendationContext> Create(string playerName, StateObject state, CancellationToken ct)
+    public async Task<RecommendationContext> Create(string playerName, StateObject state, CancellationToken ct, bool forPush = false)
     {
         Interlocked.Increment(ref Creates);
         if (Failure != null)
@@ -67,7 +67,7 @@ internal sealed class FakeContextFactory(ManualTimeProvider time, IRecommendatio
             Interlocked.Increment(ref StateReads);
             state = States.GetValueOrDefault(playerName);
         }
-        var prefs = await Reader.Read(state?.McInfo?.Uuid ?? Guid.Empty, ct);
+        var prefs = await Reader.Read(state?.McInfo?.Uuid ?? Guid.Empty, ct, allowFresh: forPush);
         return new RecommendationContext(playerName, state, time.Now, prefs.Preferences, new Dictionary<string, long>(), Tasks)
         {
             PreferencesDegraded = prefs.Degraded
@@ -79,16 +79,30 @@ internal sealed class FakeContextFactory(ManualTimeProvider time, IRecommendatio
 internal sealed class FlakyPreferenceStore(IRecommendationPreferenceStore inner) : IRecommendationPreferenceStore
 {
     public bool Failing { get; set; }
+    public int Reads;
 
     public Task<RecommendationPreferences> Get(Guid playerUuid)
-        => Failing ? throw new InvalidOperationException("store down") : inner.Get(playerUuid);
+    {
+        Interlocked.Increment(ref Reads);
+        return Failing ? throw new InvalidOperationException("store down") : inner.Get(playerUuid);
+    }
 
     public Task Set(Guid playerUuid, string kind, string itemId, bool disabled, DateTime? snoozedUntil)
         => inner.Set(playerUuid, kind, itemId, disabled, snoozedUntil);
 
     public Task Clear(Guid playerUuid, string kind, string itemId) => inner.Clear(playerUuid, kind, itemId);
 
-    public Task DeletePlayer(Guid playerUuid) => Failing ? throw new InvalidOperationException("store down") : inner.DeletePlayer(playerUuid);
+    /// <summary>Runs inside <see cref="DeletePlayer"/> before the delete, like a read on another thread.</summary>
+    public Func<Task> BeforeDelete { get; set; }
+
+    public async Task DeletePlayer(Guid playerUuid)
+    {
+        if (Failing)
+            throw new InvalidOperationException("store down");
+        if (BeforeDelete != null)
+            await BeforeDelete();
+        await inner.DeletePlayer(playerUuid);
+    }
 }
 
 /// <summary>A provider whose output the test sets; counts its runs.</summary>

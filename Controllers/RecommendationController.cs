@@ -25,6 +25,11 @@ public class RecommendationController : ControllerBase
     /// <summary>Preference rows per player; further item-level writes are rejected.</summary>
     public const int MaxPreferenceRows = 200;
     private static readonly TimeSpan StateReadTimeout = TimeSpan.FromSeconds(2);
+    /// <summary>
+    /// How long the plan GET waits for the full build: not at all. Requests answer in under 1 s (user decision
+    /// 2026-12-06); a plan that is not finished is answered partially and completes in the background.
+    /// </summary>
+    public static readonly TimeSpan PlanBudget = TimeSpan.Zero;
     private readonly RecommendationEngine engine;
     private readonly RecommendationFocusService focus;
     private readonly IRecommendationPreferenceStore preferences;
@@ -41,7 +46,12 @@ public class RecommendationController : ControllerBase
         this.time = time;
     }
 
-    /// <summary>The full plan: checklist, active task, scans, suppressed items and provider status.</summary>
+    /// <summary>
+    /// The full plan: checklist, active task, scans, suppressed items and provider status. When the full build is not
+    /// finished, a partial plan is returned right away (checklist from the current state, task-list sections from the
+    /// last plan when there is one) with the task-list providers in state "pending"; the build continues and a later
+    /// request gets the full plan.
+    /// </summary>
     [HttpGet("player/{playerId}")]
     [ProducesResponseType(typeof(RecommendationPlan), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -51,7 +61,7 @@ public class RecommendationController : ControllerBase
         var player = await ResolvePlayer(playerId);
         if (player.Error != null)
             return player.Error;
-        return await engine.GetPlan(playerId, player.State, cancellationToken);
+        return await engine.GetPlanWithin(playerId, player.State, PlanBudget, cancellationToken);
     }
 
     /// <summary>Every kind that can be snoozed or disabled.</summary>
@@ -102,6 +112,7 @@ public class RecommendationController : ControllerBase
         if (player.Error != null)
             return player.Error;
         await engine.ClearPreferences(playerId, player.Uuid);
+        await ForgetStoredFocus(player.Uuid);
         return await preferences.Get(player.Uuid);
     }
 
@@ -180,6 +191,7 @@ public class RecommendationController : ControllerBase
             return BadRequest($"at most {MaxPreferenceRows} preferences per player, clear some first");
         var until = update.SnoozeMinutes == null ? (DateTime?)null : time.GetUtcNow().UtcDateTime.AddMinutes(update.SnoozeMinutes.Value);
         await engine.SetPreference(playerId, player.Uuid, kind, itemId, update.Disabled, until);
+        await ForgetStoredFocus(player.Uuid);
         return await preferences.Get(player.Uuid);
     }
 
@@ -200,6 +212,7 @@ public class RecommendationController : ControllerBase
         if (player.Error != null)
             return player.Error;
         await engine.ClearPreference(playerId, player.Uuid, kind, itemId);
+        await ForgetStoredFocus(player.Uuid);
         return await preferences.Get(player.Uuid);
     }
 
@@ -224,6 +237,22 @@ public class RecommendationController : ControllerBase
         if (update.SnoozeMinutes is <= 0 || update.SnoozeMinutes > MaxSnooze.TotalMinutes)
             return BadRequest($"snoozeMinutes must be between 1 and {MaxSnooze.TotalMinutes}");
         return null;
+    }
+
+    /// <summary>
+    /// The stored focus snapshot (which a GET prefers while the state mirror lags) was built with the old preferences.
+    /// Best effort: the preference is already written, and the snapshot is replaced by the next change anyway.
+    /// </summary>
+    private async Task ForgetStoredFocus(Guid uuid)
+    {
+        try
+        {
+            await focus.ForgetStoredSnapshot(uuid);
+        }
+        catch (Exception e) when (e is StackExchange.Redis.RedisException or TimeoutException)
+        {
+            // a skip shows the snoozed item until the next update replaces the snapshot, at most PreferStoredFor
+        }
     }
 
     private static string NullIfEmpty(string value) => string.IsNullOrEmpty(value) ? null : value;

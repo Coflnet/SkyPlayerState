@@ -15,13 +15,17 @@ namespace Coflnet.Sky.PlayerState.Recommendations;
 /// The one item the guide display shows. Without a pin it is the top due checklist item, else the active task;
 /// a pin (user choice) never advances on its own. The focused kind is re-evaluated against the current state with
 /// only its own provider and without task parameters (focus scope); kinds that need the task list reuse the plan
-/// item. A GET waits for a full plan until <see cref="PlanWait"/> after it started, then falls back to the last plan
-/// (at most <see cref="MaxFallbackAge"/> old, filtered by the current preferences) or a plan from the focus-scope
-/// providers while the full build finishes in the background. Focus-scope runs share one budget of
-/// <see cref="RecommendationEngine.FocusProviderTimeout"/>, so with the caller's state read the worst case stays near
-/// 8 s, under the mod's 10 s. Reads the state mirror, never the live state, so it runs outside the per-player update
-/// lock. A GET never writes the pin.
+/// item. A GET does not wait for a full plan (<see cref="PlanWait"/> is zero): it uses a finished plan, else the last
+/// plan (at most <see cref="MaxFallbackAge"/> old, filtered by the current preferences), else a plan from the
+/// focus-scope providers, while the full build runs in the background. Focus-scope runs share one budget of
+/// <see cref="RecommendationEngine.FocusProviderTimeout"/>. Runs outside the per-player update lock on a state the
+/// caller read (the mirror for REST, a copy of the live state for <see cref="Republish"/>). A GET never writes the pin.
+/// Every snapshot is stamped with the time its state was last applied (<see cref="StateObject.AppliedAt"/>), so a
+/// GET that read a lagging mirror answers with the stored snapshot of the newer state instead of an older one.
 /// </summary>
+/// <summary>A focus snapshot and whether stamping it stored new content (a new revision to publish).</summary>
+public record FocusPublication(FocusSnapshot Snapshot, bool Changed);
+
 public class RecommendationFocusService
 {
     private const int MaxCandidates = 5;
@@ -37,8 +41,11 @@ public class RecommendationFocusService
         this.sessions = sessions;
     }
 
-    /// <summary>How long after the request started the full plan may still arrive (the mod gives up after 10 s).</summary>
-    public TimeSpan PlanWait { get; set; } = TimeSpan.FromSeconds(4);
+    /// <summary>
+    /// How long after the request started the full plan may still arrive. Zero: a GET never waits for the full
+    /// build (it took 4 s of every cold or expired read before, see the WP3 notes in plan.md).
+    /// </summary>
+    public TimeSpan PlanWait { get; set; } = TimeSpan.Zero;
     /// <summary>Oldest last plan used as the fallback; beyond it only the focus-scope providers answer.</summary>
     public TimeSpan MaxFallbackAge { get; set; } = TimeSpan.FromMinutes(10);
 
@@ -46,11 +53,56 @@ public class RecommendationFocusService
 
     /// <summary>The focus for a state the caller already read (null reads it).</summary>
     public async Task<FocusSnapshot> Get(string playerName, StateObject state, CancellationToken ct)
+        => (await Read(playerName, state, ReadMode.Request, ct)).Snapshot;
+
+    /// <summary>
+    /// Re-evaluates the focus after an update, for the push: <paramref name="state"/> is a copy of the live state.
+    /// The candidates are the stored snapshot's focus and queue (the pod owning the live state rarely holds the plan
+    /// the mod's GETs built), so no full plan build starts and the result only differs from the stored snapshot where
+    /// the state changed. Only a changed focus (title, steps, status, pin) is stamped, so queue details of a plan this
+    /// pod cannot see never cause a push. Does not count as a read by the mod. Null without a stored snapshot.
+    /// </summary>
+    public async Task<FocusPublication> Republish(string playerName, StateObject state, CancellationToken ct)
+    {
+        var uuid = state?.McInfo?.Uuid ?? Guid.Empty;
+        if (uuid == Guid.Empty)
+            return null;
+        var session = await sessions.GetSession(uuid);
+        var stored = StoredSnapshot(session.SnapshotJson);
+        if (stored == null)
+            return null;
+        var ctx = await contexts.Create(playerName, state, CancellationToken.None, forPush: true).WaitAsync(ct);
+        var snapshot = await Build(ctx, session.Pin, stored, Deadline.After(TimeSpan.Zero), ReadMode.PushFrom(PlanOf(stored)), ct);
+        if (FocusHash(snapshot) == FocusHash(stored))
+            return new FocusPublication(stored, false);
+        return await Stamp(ctx, snapshot, ReadMode.PushFrom(null));
+    }
+
+    /// <summary>A plan made of a snapshot's focus and queue, in their order; every kind in it counts as answered.</summary>
+    internal static RecommendationPlan PlanOf(FocusSnapshot stored)
+    {
+        var items = new[] { stored.Focus }.Concat(stored.Queue ?? []).Where(i => i != null).ToList();
+        var tasks = items.Where(i => i.Type == RecommendationTypes.ActiveTask).ToList();
+        return new RecommendationPlan
+        {
+            Checklist = items.Where(i => RecommendationTypes.IsChecklist(i.Type)).ToList(),
+            ActiveTask = tasks.FirstOrDefault(),
+            ActiveTaskAlternatives = tasks.Skip(1).ToList(),
+            ProviderStatus = items.Select(i => i.Kind).Distinct()
+                .Select(k => new RecommendationProviderStatus { Kinds = [k], State = ProviderStates.Ok }).ToList(),
+            GeneratedAt = stored.GeneratedAt
+        };
+    }
+
+    /// <summary>Forgets the stored snapshot after a preference change, so the next GET evaluates with the new preferences.</summary>
+    public Task ForgetStoredSnapshot(Guid playerUuid) => sessions.ForgetSnapshot(playerUuid);
+
+    private async Task<FocusPublication> Read(string playerName, StateObject state, ReadMode mode, CancellationToken ct)
     {
         var deadline = Deadline.After(PlanWait);
         var ctx = await CreateContext(playerName, state, ct);
-        var pin = ctx.PlayerUuid == Guid.Empty ? null : await sessions.GetPin(ctx.PlayerUuid);
-        return await Snapshot(ctx, pin, deadline, ct);
+        var session = ctx.PlayerUuid == Guid.Empty ? new FocusSessionView(null, null) : await sessions.GetSession(ctx.PlayerUuid);
+        return await Snapshot(ctx, session.Pin, StoredSnapshot(session.SnapshotJson), deadline, mode, ct);
     }
 
     /// <summary>
@@ -64,7 +116,7 @@ public class RecommendationFocusService
         var pin = new FocusPinState(kind, itemId);
         await sessions.SetPin(state.McInfo.Uuid, pin);
         var ctx = await CreateContext(playerName, state, ct);
-        return await Snapshot(ctx, pin, deadline, ct);
+        return (await Snapshot(ctx, pin, null, deadline, ReadMode.Request, ct)).Snapshot;
     }
 
     /// <summary>Returns to the automatic focus; stored first, answered from cached or focus-scope data without waiting for a build.</summary>
@@ -72,30 +124,68 @@ public class RecommendationFocusService
     {
         await sessions.SetPin(state.McInfo.Uuid, null);
         var ctx = await CreateContext(playerName, state, ct);
-        return await Snapshot(ctx, null, Deadline.After(TimeSpan.Zero), ct);
+        return (await Snapshot(ctx, null, null, Deadline.After(TimeSpan.Zero), ReadMode.Request, ct)).Snapshot;
     }
 
     /// <summary>Not under the request token: the context also feeds the shared plan build, which outlives the request.</summary>
     private Task<RecommendationContext> CreateContext(string playerName, StateObject state, CancellationToken ct)
         => contexts.Create(playerName, state, CancellationToken.None).WaitAsync(ct);
 
-    private async Task<FocusSnapshot> Snapshot(RecommendationContext ctx, FocusPinState pin, Deadline deadline, CancellationToken ct)
+    private async Task<FocusPublication> Snapshot(RecommendationContext ctx, FocusPinState pin, FocusSnapshot shown, Deadline deadline,
+        ReadMode mode, CancellationToken ct)
+    {
+        var snapshot = await Build(ctx, pin, shown, deadline, mode, ct);
+        if (ctx.PlayerUuid == Guid.Empty)
+            return new FocusPublication(snapshot, false);
+        return await Stamp(ctx, snapshot, mode);
+    }
+
+    /// <summary><paramref name="shown"/> is the last stored snapshot: its automatic focus stays until it is done or hidden.</summary>
+    private async Task<FocusSnapshot> Build(RecommendationContext ctx, FocusPinState pin, FocusSnapshot shown, Deadline deadline, ReadMode mode,
+        CancellationToken ct)
     {
         // a pin of a kind that no longer exists is ignored, not cleared: only pin and unpin write it
         var pinnedKind = engine.FindKind(pin?.Kind);
+        var current = shown == null || shown.Pinned ? null : shown.Focus;
         var snapshot = pinnedKind == null
-            ? await Automatic(ctx, deadline, ct)
-            : await Pinned(ctx, pinnedKind, pin.ItemId, deadline, ct);
+            ? await Automatic(ctx, current, deadline, mode, ct)
+            : await Pinned(ctx, pinnedKind, pin.ItemId, deadline, mode, ct);
         snapshot.GeneratedAt = ctx.Now;
-        snapshot.Revision = ctx.PlayerUuid == Guid.Empty ? 0 : await sessions.StampRevision(ctx.PlayerUuid, ContentHash(snapshot));
         return snapshot;
     }
 
-    private async Task<FocusSnapshot> Automatic(RecommendationContext ctx, Deadline deadline, CancellationToken ct)
+    /// <summary>Stamps the revision; answers with the stored snapshot when that one was built from a newer state.</summary>
+    private async Task<FocusPublication> Stamp(RecommendationContext ctx, FocusSnapshot snapshot, ReadMode mode)
     {
-        var view = await LoadPlan(ctx, deadline, ct);
+        var source = ctx.State?.AppliedAt.Ticks ?? 0;
+        var request = new FocusStampRequest(ContentHash(snapshot), source, JsonSerializer.Serialize(snapshot), ctx.Now, mode.IsRead);
+        var result = await sessions.Stamp(ctx.PlayerUuid, request);
+        var answer = result.NewerSnapshotJson == null ? snapshot : StoredSnapshot(result.NewerSnapshotJson) ?? snapshot;
+        answer.Revision = result.Revision;
+        return new FocusPublication(answer, result.Changed);
+    }
+
+    private static FocusSnapshot StoredSnapshot(string json)
+    {
+        if (string.IsNullOrEmpty(json))
+            return null;
+        try
+        {
+            return JsonSerializer.Deserialize<FocusSnapshot>(json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private async Task<FocusSnapshot> Automatic(RecommendationContext ctx, Recommendation current, Deadline deadline, ReadMode mode,
+        CancellationToken ct)
+    {
+        var view = await LoadPlan(ctx, deadline, mode, ct);
         var refresher = new KindRefresher(engine, ctx.WithoutTasks(), view, ct);
-        var focus = await FirstStillDue(view.Plan, refresher, ctx.Now) ?? view.Plan.ActiveTask;
+        var focus = await StillCurrent(current, refresher, ctx)
+            ?? await FirstStillDue(view.Plan, refresher, ctx.Now) ?? view.Plan.ActiveTask;
         return new FocusSnapshot
         {
             Focus = focus,
@@ -115,10 +205,10 @@ public class RecommendationFocusService
     }
 
     private async Task<FocusSnapshot> Pinned(RecommendationContext ctx, RecommendationKindInfo kind, string itemId, Deadline deadline,
-        CancellationToken ct)
+        ReadMode mode, CancellationToken ct)
     {
-        var view = kind.NeedsTaskList
-            ? await LoadPlan(ctx, deadline, ct)
+        var view = kind.NeedsTaskList || mode.Plan != null
+            ? await LoadPlan(ctx, deadline, mode, ct)
             : new PlanView(RecentPlan(ctx), false);
         var refresher = new KindRefresher(engine, ctx.WithoutTasks(), view, ct);
         var evaluation = await refresher.Items(kind.Kind);
@@ -150,11 +240,13 @@ public class RecommendationFocusService
     /// <summary>
     /// The full plan if it is ready before <paramref name="deadline"/>; otherwise the fallback. The full build keeps
     /// running, so the next call finds it cached. A degraded context starts no full build: its plan would not be
-    /// cached, so nobody would use it.
+    /// cached, so nobody would use it. A push starts none either: every update of an active player would start one.
     /// </summary>
-    private async Task<PlanView> LoadPlan(RecommendationContext ctx, Deadline deadline, CancellationToken ct)
+    private async Task<PlanView> LoadPlan(RecommendationContext ctx, Deadline deadline, ReadMode mode, CancellationToken ct)
     {
-        if (!ctx.IsComplete)
+        if (mode.Plan != null)
+            return new PlanView(mode.Plan, false);
+        if (!ctx.IsComplete || !mode.StartsBuild)
             return await Fallback(ctx, ct);
         var build = engine.GetPlan(ctx, CancellationToken.None);
         await Task.WhenAny(build, Task.Delay(deadline.Remaining, ct));
@@ -176,8 +268,25 @@ public class RecommendationFocusService
     /// <summary>The last plan if at most <see cref="MaxFallbackAge"/> old, without what the current preferences hide.</summary>
     private RecommendationPlan RecentPlan(RecommendationContext ctx)
     {
-        var latest = engine.LatestPlan(ctx.PlayerName, MaxFallbackAge);
+        var latest = engine.LatestPlan(ctx, MaxFallbackAge);
         return latest == null ? null : engine.ApplyPreferences(latest, ctx);
+    }
+
+    /// <summary>
+    /// The focus the display already shows stays, even when a refined plan ranks something else higher (user decision
+    /// 2026-12-06): the player may be working on it. It changes only when it is done (the re-evaluation no longer shows
+    /// it due), hidden (snoozed, skipped, disabled) or gone from a plan that answered for its kind. When its kind
+    /// could not be checked (provider failed, or a plan without the task list), the shown item stays as it was.
+    /// </summary>
+    private async Task<Recommendation> StillCurrent(Recommendation current, KindRefresher refresher, RecommendationContext ctx)
+    {
+        if (current?.Id == null || engine.FindKind(current.Kind) == null)
+            return null;
+        var evaluation = await refresher.Items(current.Kind);
+        var now = evaluation.Items.FirstOrDefault(i => i.Id == current.Id && i.IsDue(ctx.Now));
+        if (now != null || evaluation.Ok)
+            return now;
+        return engine.IsVisible(current, ctx) && current.IsDue(ctx.Now) ? current : null;
     }
 
     /// <summary>
@@ -234,6 +343,13 @@ public class RecommendationFocusService
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
     }
 
+    /// <summary>Hash of the focused part only: what a push must announce. The queue is left out on purpose.</summary>
+    internal static string FocusHash(FocusSnapshot snapshot)
+    {
+        var json = JsonSerializer.Serialize(new { snapshot.Pinned, snapshot.Status, Focus = HashView(snapshot.Focus) });
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
+    }
+
     private static object HashView(Recommendation item) => item == null ? null : new
     {
         item.Kind, item.Id, item.Type, item.Title, item.Affordable,
@@ -260,6 +376,16 @@ public class RecommendationFocusService
 
     /// <summary>A plan and whether it was itself built in the focus scope (then it needs no re-evaluation).</summary>
     private sealed record PlanView(RecommendationPlan Plan, bool FocusScope);
+
+    /// <summary>
+    /// A request by the mod (counts as a read, may start the full build) or a push re-evaluation (neither; its
+    /// candidates come from <see cref="Plan"/>, the stored snapshot).
+    /// </summary>
+    private sealed record ReadMode(bool StartsBuild, bool IsRead, RecommendationPlan Plan = null)
+    {
+        public static readonly ReadMode Request = new(true, true);
+        public static ReadMode PushFrom(RecommendationPlan plan) => new(false, false, plan);
+    }
 
     /// <summary>A point in time measured from the start of the request.</summary>
     private sealed class Deadline
@@ -331,37 +457,9 @@ public class RecommendationFocusService
         private ProviderEvaluation WithPlanValues(ProviderEvaluation evaluation)
         {
             var planned = PlanItems().GroupBy(i => i.Id).ToDictionary(g => g.Key, g => g.First());
-            foreach (var item in evaluation.Items.Where(i => !HasCoinValue(i)))
-                FillTaskParts(item, planned.GetValueOrDefault(item.Id));
+            foreach (var item in evaluation.Items.Where(i => !TaskValues.HasCoinValue(i)))
+                TaskValues.Borrow(item, planned.GetValueOrDefault(item.Id));
             return evaluation;
-        }
-
-        /// <summary>The engine fills the active minutes of every item, so a value object alone does not mean a task value.</summary>
-        private static bool HasCoinValue(Recommendation item) => item.Value?.CoinsPerHour != null || item.Value?.OneOffProfit != null;
-
-        /// <summary>Copies the task-derived fields only, so the item keeps its own minutes and shares no object with the plan.</summary>
-        private static void CopyCoinFields(ValueEstimate from, ValueEstimate to)
-        {
-            to.OneOffProfit = from.OneOffProfit;
-            to.CoinsPerHour = from.CoinsPerHour;
-            to.RateBasis = from.RateBasis;
-            to.UpfrontCost = from.UpfrontCost;
-            to.ResaleValue = from.ResaleValue;
-            to.PaybackHours = from.PaybackHours;
-            to.PaybackHoursFull = from.PaybackHoursFull;
-            to.Confidence = from.Confidence;
-            to.Basis = from.Basis;
-        }
-
-        private static void FillTaskParts(Recommendation item, Recommendation planned)
-        {
-            if (planned == null || !HasCoinValue(planned))
-                return;
-            CopyCoinFields(planned.Value, item.Value ??= new ValueEstimate());
-            item.Summary = planned.Summary;
-            item.OnClick = planned.OnClick;
-            item.TaskName = planned.TaskName;
-            item.Affordable = planned.Affordable;
         }
 
         /// <summary>Plan items in rank order: checklist, the active task before its alternatives, then the rest.</summary>

@@ -1,0 +1,145 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using Coflnet.Sky.Crafts.Client.Api;
+using Coflnet.Sky.Crafts.Client.Model;
+using Coflnet.Sky.PlayerState.Models;
+using Moq;
+using System.Threading;
+using System.Threading.Tasks;
+using AwesomeAssertions;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
+using NUnit.Framework;
+
+namespace Coflnet.Sky.PlayerState.Tasks;
+
+public class ProfileForgeClientTests
+{
+    /// <summary>Answers from a function instead of the profile service and counts the requests.</summary>
+    private sealed class FakeProfileClient(Func<CancellationToken, Task<ProfileForgeClient.ForgeData>> answer)
+        : ProfileForgeClient(new ConfigurationBuilder().Build(), NullLogger<ProfileForgeClient>.Instance)
+    {
+        public int Requests;
+        public DateTime Clock = new(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc);
+        protected override DateTime Now => Clock;
+
+        protected override Task<ForgeData> Fetch(string playerId, string profile, CancellationToken ct)
+        {
+            Interlocked.Increment(ref Requests);
+            return answer(ct);
+        }
+    }
+
+    [Test]
+    public async Task HangingProfileService_IsCutOffAtTheTimeout_AndNotAskedAgainRightAway()
+    {
+        // regression: one plan build waited 5.4 s on this lookup, with no timeout at all
+        var client = new FakeProfileClient(_ => new TaskCompletionSource<ProfileForgeClient.ForgeData>().Task);
+
+        var watch = Stopwatch.StartNew();
+        var data = await client.GetForgeData("uuid", "current");
+
+        watch.Elapsed.Should().BeLessThan(ProfileForgeClient.Timeout + TimeSpan.FromSeconds(1));
+        data.HotMLevel.Should().Be(0);
+        (await client.GetForgeData("uuid", "current")).HotMLevel.Should().Be(0);
+        client.Requests.Should().Be(1, "a failure is remembered for a minute");
+    }
+
+    [Test]
+    public async Task ConcurrentCallers_ShareOneRequest_AndTheAnswerIsCached()
+    {
+        var answer = new TaskCompletionSource<ProfileForgeClient.ForgeData>();
+        var client = new FakeProfileClient(_ => answer.Task);
+
+        var first = client.GetForgeData("uuid", "current");
+        var second = client.GetForgeData("uuid", "current");
+        answer.SetResult(new ProfileForgeClient.ForgeData { HotMLevel = 7 });
+
+        (await first).HotMLevel.Should().Be(7);
+        (await second).HotMLevel.Should().Be(7);
+        (await client.GetForgeData("uuid", "current")).HotMLevel.Should().Be(7);
+        client.Requests.Should().Be(1);
+    }
+
+    private static ForgeFlip Flip(string name, int requiredHotM) => new()
+    {
+        CraftData = new ProfitableCraft { ItemId = name, SellPrice = 2_000, CraftCost = 1_000, Volume = 1 },
+        Duration = 3600, RequiredHotMLevel = requiredHotM, ProfitPerHour = 1_000
+    };
+
+    [Test]
+    public async Task ALiveHotMTier_DoesNotLeakIntoTheCachedForgeData_OfTheNextCall()
+    {
+        // regression: GetForgeFlips wrote the live tier into the cached object, so the next call kept the old tier
+        var client = new FakeProfileClient(_ => Task.FromResult(new ProfileForgeClient.ForgeData { HotMLevel = 2 }));
+        var forgeApi = new Mock<IForgeApi>();
+        forgeApi.Setup(a => a.GetAllForgeAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new List<ForgeFlip> { Flip("LOW", 1), Flip("HIGH", 5) });
+        var service = new ForgeFlipService(forgeApi.Object, client);
+
+        var withTier7 = await service.GetForgeFlips("uuid", new ExtractedInfo { HeartOfTheMountain = new HeartOfThe { Tier = 7 } });
+        var withoutTier = await service.GetForgeFlips("uuid", new ExtractedInfo());
+
+        withTier7.Select(f => f.CraftData.ItemId).Should().Equal("LOW", "HIGH");
+        withoutTier.Select(f => f.CraftData.ItemId).Should().Equal("LOW");
+        client.Requests.Should().Be(1);
+    }
+
+    [Test]
+    public async Task AnotherProfileId_IsLookedUpAgain_InsteadOfReusingCurrentFromTheOldProfile()
+    {
+        var client = new FakeProfileClient(_ => Task.FromResult(new ProfileForgeClient.ForgeData { HotMLevel = 3 }));
+
+        await client.GetForgeData("uuid", "current", Guid.NewGuid());
+        await client.GetForgeData("uuid", "current", Guid.NewGuid());
+
+        client.Requests.Should().Be(2);
+    }
+
+    [Test]
+    public async Task ASynchronouslyFailingFetch_IsRetriedAfterAMinute_NotAfterTen()
+    {
+        // regression: the 1 min failure entry was written first and then overwritten by the 10 min entry
+        var client = new FakeProfileClient(_ => throw new InvalidOperationException("profile service down"));
+
+        (await client.GetForgeData("uuid", "current")).HotMLevel.Should().Be(0);
+        client.Clock += TimeSpan.FromSeconds(30);
+        await client.GetForgeData("uuid", "current");
+        client.Requests.Should().Be(1);
+
+        client.Clock += ProfileForgeClient.FailureCacheFor;
+        await client.GetForgeData("uuid", "current");
+        client.Requests.Should().Be(2);
+    }
+
+    [Test]
+    public async Task ConcurrentMisses_FetchOnce()
+    {
+        var answer = new TaskCompletionSource<ProfileForgeClient.ForgeData>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var client = new FakeProfileClient(_ => answer.Task);
+
+        var lookups = Enumerable.Range(0, 32).Select(_ => Task.Run(() => client.GetForgeData("uuid", "current"))).ToArray();
+        answer.SetResult(new ProfileForgeClient.ForgeData { HotMLevel = 4 });
+
+        (await Task.WhenAll(lookups)).Should().OnlyContain(d => d.HotMLevel == 4);
+        client.Requests.Should().Be(1);
+    }
+
+    [Test]
+    public async Task ExpiredEntries_AreSweptAtMostOncePerInterval()
+    {
+        var client = new FakeProfileClient(_ => Task.FromResult(new ProfileForgeClient.ForgeData()));
+        await client.GetForgeData("a", "current");
+        for (var i = 0; i < 20; i++)
+            await client.GetForgeData($"p{i}", "current");
+        client.Sweeps.Should().Be(1, "inserts within the interval do not scan the cache");
+
+        client.Clock += ProfileForgeClient.CacheFor + TimeSpan.FromSeconds(1);
+        await client.GetForgeData("b", "current");
+
+        client.Sweeps.Should().Be(2);
+        client.CachedCount.Should().Be(1, "only the entry added after the expiry is left");
+    }
+}

@@ -41,6 +41,21 @@ public class PlayerDataDeletionServiceTests
     }
 
     [Test]
+    public async Task RecommendationData_AReadDuringTheDelete_DoesNotKeepTheOldCopy()
+    {
+        var uuid = Guid.NewGuid();
+        var prefs = new FlakyPreferenceStore(new InMemoryRecommendationPreferenceStore());
+        await prefs.Set(uuid, "forge", "", true, null);
+        var reader = new RecommendationPreferenceReader(prefs, TimeProvider.System, NullLogger<RecommendationPreferenceReader>.Instance);
+        prefs.BeforeDelete = () => reader.Read(uuid, default); // a request reads while the rows are being deleted
+
+        await PlayerDataDeletionService.DeleteRecommendationData(new InMemoryFocusSessionStore(), prefs, reader, uuid, NullLogger.Instance);
+        prefs.Failing = true;
+
+        (await reader.Read(uuid, default)).Preferences.Entries.Should().BeEmpty();
+    }
+
+    [Test]
     public async Task RecommendationData_RedisFailure_IsSwallowed_AndPreferencesAreStillDeleted()
     {
         var uuid = Guid.NewGuid();
@@ -57,7 +72,11 @@ public class PlayerDataDeletionServiceTests
     {
         public Task<FocusPinState> GetPin(Guid playerUuid) => throw new InvalidOperationException("redis down");
         public Task SetPin(Guid playerUuid, FocusPinState pin) => throw new InvalidOperationException("redis down");
-        public Task<long> StampRevision(Guid playerUuid, string contentHash) => throw new InvalidOperationException("redis down");
+        public Task<FocusStampResult> Stamp(Guid playerUuid, FocusStampRequest request) => throw new InvalidOperationException("redis down");
+        public Task<DateTime?> LastRead(Guid playerUuid) => throw new InvalidOperationException("redis down");
+        public Task<string> GetSnapshot(Guid playerUuid) => throw new InvalidOperationException("redis down");
+        public Task<FocusSessionView> GetSession(Guid playerUuid) => throw new InvalidOperationException("redis down");
+        public Task ForgetSnapshot(Guid playerUuid) => throw new InvalidOperationException("redis down");
         public Task Delete(Guid playerUuid) => throw new InvalidOperationException("redis down");
     }
 }

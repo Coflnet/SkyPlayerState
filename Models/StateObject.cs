@@ -111,9 +111,21 @@ public class StateObject
     [Key(19)]
     [System.Text.Json.Serialization.JsonIgnore] // internal bookkeeping, redis and cassandra use MessagePack, so REST must not expose it
     public Dictionary<string, DateTime> DataReceivedAt = new();
+    /// <summary>
+    /// When the owning pod last applied an update to this state (strictly increasing per state). Orders copies of the
+    /// state: the Redis mirror and the Cassandra copy can lag the live one, so a focus snapshot built from a copy with an
+    /// older value must not replace one built from a newer copy (see <see cref="Recommendations.IFocusSessionStore"/>).
+    /// </summary>
+    [Key(20)]
+    [System.Text.Json.Serialization.JsonIgnore] // internal bookkeeping, redis and cassandra use MessagePack, so REST must not expose it
+    public DateTime AppliedAt;
     // [IgnoreMember] only excludes these from MessagePack (cassandra/redis). The api also serializes
     // StateObject with System.Text.Json (IncludeFields = true), which chokes on the SemaphoreSlim's
     // native handle ("IntPtr ... not supported"), so GetFullState needs [JsonIgnore] too.
+    /// <summary>Moves <see cref="AppliedAt"/> to now, at least one tick past its last value.</summary>
+    public void MarkApplied(DateTime now)
+        => AppliedAt = now > AppliedAt ? now : AppliedAt.AddTicks(1);
+
     [IgnoreMember]
     [System.Text.Json.Serialization.JsonIgnore]
     public SemaphoreSlim Lock = new SemaphoreSlim(1);
@@ -174,6 +186,7 @@ public class StateObject
         Settings = other.Settings;
         if (other.DataReceivedAt != null)
             DataReceivedAt = new Dictionary<string, DateTime>(other.DataReceivedAt);
+        AppliedAt = other.AppliedAt;
     }
 }
 

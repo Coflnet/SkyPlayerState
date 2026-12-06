@@ -12,11 +12,15 @@ public record PreferenceRead(RecommendationPreferences Preferences, bool Degrade
 /// <summary>
 /// Reads preferences and fails open: during a store outage it serves the last copy it read for the player (up to
 /// <see cref="LastKnownLifetime"/>), so a disabled kind does not reappear, and otherwise none. Either way the read
-/// is flagged degraded, so the plan built from it is not cached.
+/// is flagged degraded, so the plan built from it is not cached. Focus push runs (every update of an active player) may
+/// pass <c>allowFresh</c> and get a copy read within <see cref="FreshFor"/> without asking the store; this pod's writes
+/// drop it right away (<see cref="Forget"/>). REST requests always read the store: a write that went to another pod
+/// (skip, then the redraw GET) must be seen at once.
 /// </summary>
 public class RecommendationPreferenceReader
 {
     public static readonly TimeSpan LastKnownLifetime = TimeSpan.FromMinutes(10);
+    public static readonly TimeSpan FreshFor = TimeSpan.FromSeconds(5);
     private const int SweepThreshold = 10_000;
     private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(2);
     private readonly IRecommendationPreferenceStore store;
@@ -31,14 +35,18 @@ public class RecommendationPreferenceReader
         this.logger = logger;
     }
 
-    public async Task<PreferenceRead> Read(Guid uuid, CancellationToken ct)
+    public async Task<PreferenceRead> Read(Guid uuid, CancellationToken ct, bool allowFresh = false)
     {
         if (uuid == Guid.Empty)
             return new PreferenceRead(new RecommendationPreferences(), false);
+        if (allowFresh && Fresh(uuid) is { } fresh)
+            return new PreferenceRead(fresh, false);
         try
         {
+            var forgets = Interlocked.Read(ref forgetCount);
             var prefs = await store.Get(uuid).WaitAsync(ReadTimeout, ct);
-            Remember(uuid, prefs);
+            if (Interlocked.Read(ref forgetCount) == forgets)
+                Remember(uuid, prefs); // a write during the read may have made it outdated already
             return new PreferenceRead(prefs, false);
         }
         catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -49,7 +57,16 @@ public class RecommendationPreferenceReader
     }
 
     /// <summary>Drops the last-known copy: after a write it is outdated, after a data deletion it must go.</summary>
-    public void Forget(Guid uuid) => lastKnown.TryRemove(uuid, out _);
+    public void Forget(Guid uuid)
+    {
+        Interlocked.Increment(ref forgetCount);
+        lastKnown.TryRemove(uuid, out _);
+    }
+
+    private long forgetCount;
+
+    private RecommendationPreferences Fresh(Guid uuid)
+        => lastKnown.TryGetValue(uuid, out var entry) && Now - entry.ReadAt < FreshFor ? entry.Preferences : null;
 
     private RecommendationPreferences LastKnown(Guid uuid)
     {

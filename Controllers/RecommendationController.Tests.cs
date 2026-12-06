@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Linq;
 using System.Reflection;
@@ -20,6 +21,7 @@ public class RecommendationControllerTests
     private FakeContextFactory contexts;
     private Mock<IPersistenceService> persistence;
     private RecommendationController controller;
+    private InMemoryFocusSessionStore sessions;
 
     [SetUp]
     public void SetUp()
@@ -30,7 +32,8 @@ public class RecommendationControllerTests
         persistence.Setup(p => p.GetStateObject(Player)).ReturnsAsync(State());
         // the real store answers an unknown name with an empty state, not null
         persistence.Setup(p => p.GetStateObject("Nobody")).ReturnsAsync(new StateObject { PlayerId = "Nobody" });
-        var focus = new RecommendationFocusService(engine, contexts, new InMemoryFocusSessionStore());
+        sessions = new InMemoryFocusSessionStore();
+        var focus = new RecommendationFocusService(engine, contexts, sessions);
         controller = new RecommendationController(engine, focus, prefs, persistence.Object, time);
     }
 
@@ -78,12 +81,12 @@ public class RecommendationControllerTests
     [Test]
     public async Task ValidSnooze_IsStored_AndInvalidatesTheCachedPlan()
     {
-        await controller.GetPlan(Player, default);
+        await engine.GetPlan(Player, default);
 
         var result = await controller.SetItemPreference(Player, "forge", "forge:fill", Snooze(90 * 24 * 60));
 
         result.Value.Entries.Should().ContainSingle(e => e.ItemId == "forge:fill" && e.SnoozedUntil == Now.AddDays(90));
-        var plan = (await controller.GetPlan(Player, default)).Value;
+        var plan = await engine.GetPlan(Player, default);
         provider.Runs.Should().Be(2);
         plan.Suppressed.Should().ContainSingle(s => s.ItemId == "forge:fill");
     }
@@ -205,5 +208,41 @@ public class RecommendationControllerTests
         if (returnType.IsGenericType && returnType.GetGenericTypeDefinition() == typeof(ActionResult<>))
             return returnType.GetGenericArguments()[0];
         return returnType;
+    }
+
+    [Test]
+    public async Task Snooze_ForgetsTheStoredFocus_SoTheNextGetUsesTheNewPreferences()
+    {
+        // a pushed snapshot of a newer state than the mirror wins over a GET; after a snooze it would show the hidden item
+        var pushed = new FocusSnapshot { Focus = Item("forge", "fill") };
+        await sessions.Stamp(Uuid, new FocusStampRequest("pushed", 100, System.Text.Json.JsonSerializer.Serialize(pushed), Now, false));
+        (await controller.GetFocus(Player, default)).Value.Focus.Id.Should().Be("forge:fill");
+
+        await controller.SetKindPreference(Player, "forge", Snooze(60));
+        var after = (await controller.GetFocus(Player, default)).Value;
+
+        after.Focus.Should().BeNull();
+        (await sessions.GetSnapshot(Uuid)).Should().NotContain("forge:fill");
+    }
+
+    [Test]
+    public async Task BlockedTaskList_PlanAndFocusGets_AnswerInUnderOneSecond()
+    {
+        // user decision 2026-12-06: requests answer in under 1 s with actionable first steps, the task list refines later
+        var tasks = new StubProvider(Kind("task", needsTaskList: true)) { Body = (_, _) => new TaskCompletionSource<IReadOnlyList<Recommendation>>().Task };
+        (engine, contexts, prefs, var time) = Engine(provider, tasks);
+        engine.ProviderTimeout = TimeSpan.FromSeconds(30);
+        var focus = new RecommendationFocusService(engine, contexts, new InMemoryFocusSessionStore());
+        controller = new RecommendationController(engine, focus, prefs, persistence.Object, time);
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var plan = (await controller.GetPlan(Player, default)).Value;
+        var snapshot = (await controller.GetFocus(Player, default)).Value;
+
+        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1));
+        plan.Checklist.Select(i => i.Id).Should().Equal("forge:fill");
+        plan.ProviderStatus.Single(s => s.Kinds.Contains("task")).State.Should().Be(ProviderStates.Pending);
+        snapshot.Focus.Id.Should().Be("forge:fill");
+        tasks.Runs.Should().Be(1, "the full build runs once, in the background");
     }
 }

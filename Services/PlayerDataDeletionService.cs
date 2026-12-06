@@ -127,6 +127,7 @@ public class PlayerDataDeletionService
         await DeleteFocusSessionBestEffort(focusSessions, playerUuid, logger);
         reader.Forget(playerUuid);
         await preferences.DeletePlayer(playerUuid);
+        reader.Forget(playerUuid); // a read during the delete may have remembered the old copy again
     }
 
     /// <summary>The key expires after 6 h anyway, so a redis error must not fail the deletion (a retry would repeat everything).</summary>
