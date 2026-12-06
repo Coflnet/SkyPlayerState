@@ -22,6 +22,8 @@ internal sealed class FakeTaskSource : IRecommendationTaskSource
 {
     public Dictionary<string, TaskResult> Results { get; } = new(StringComparer.OrdinalIgnoreCase);
     public List<TaskResult> All { get; set; } = [];
+    /// <summary>What <see cref="Parameters"/> hands out; tests set <c>BazaarPrices</c> on it.</summary>
+    public TaskParams Params { get; set; } = new();
     public int ParameterCalls;
     public int ExecuteCalls;
     public int ExecuteAllCalls;
@@ -29,7 +31,7 @@ internal sealed class FakeTaskSource : IRecommendationTaskSource
     public Task<TaskParams> Parameters()
     {
         Interlocked.Increment(ref ParameterCalls);
-        return Task.FromResult(new TaskParams());
+        return Task.FromResult(Params);
     }
 
     public Task<TaskResult> Execute(string registryName)

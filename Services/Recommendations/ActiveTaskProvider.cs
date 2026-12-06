@@ -31,7 +31,8 @@ public class ActiveTaskProvider : IRecommendationProvider
             return [];
         var tasks = await ctx.AllTasks();
         var ordered = tasks.Where(IsCandidate).OrderByDescending(t => t.ProfitPerHour);
-        return TakeVisible(ordered, ctx).Select(t => ToRecommendation(t, ctx)).ToList();
+        var bazaar = PrepSteps.BazaarTags(await ctx.TaskParams());
+        return TakeVisible(ordered, ctx).Select(t => ToRecommendation(t, ctx, bazaar)).ToList();
     }
 
     /// <summary>
@@ -58,10 +59,11 @@ public class ActiveTaskProvider : IRecommendationProvider
 
     internal static string IdOf(TaskResult task) => $"{Kind}:{task.Name}";
 
-    private static Recommendation ToRecommendation(TaskResult task, RecommendationContext ctx)
+    private static Recommendation ToRecommendation(TaskResult task, RecommendationContext ctx, IReadOnlySet<string> bazaar)
     {
         var doing = IsDoing(task, ctx);
-        var steps = Steps(task, doing, ctx);
+        var prep = PrepSteps.For(task, ctx, bazaar, doing);
+        var steps = Steps(task, doing, ctx, prep);
         var onClick = task.OnClick ?? task.Breakdown?.Warp;
         return new Recommendation
         {
@@ -70,7 +72,7 @@ public class ActiveTaskProvider : IRecommendationProvider
             Type = RecommendationTypes.ActiveTask,
             Title = task.Name,
             Summary = MenuTitleNormalizer.StripColors(task.Message ?? ""),
-            OnClick = HasTravel(task) ? TravelStep.NextClick(steps, onClick) : onClick,
+            OnClick = ClickOf(task, steps, prep, onClick),
             TaskName = task.Name,
             Value = ValueOf(task),
             Steps = steps,
@@ -112,22 +114,35 @@ public class ActiveTaskProvider : IRecommendationProvider
         return ctx.Now - seenAt < DoingWindow && !ctx.IsStale(seenAt);
     }
 
+    /// <summary>
+    /// The click of the first step still to do. A prep step without a click gives none (the task warp would skip it); a
+    /// task without prep or travel keeps its own click.
+    /// </summary>
+    private static string ClickOf(TaskResult task, List<GuideStep> steps, List<GuideStep> prep, string onClick)
+    {
+        if (!HasTravel(task) && prep.Count == 0)
+            return onClick;
+        var first = steps.FirstOrDefault(s => s.Status != GuideStepStatus.Done);
+        return prep.Contains(first) ? first.OnClick : TravelStep.NextClick(steps, onClick);
+    }
+
     private static bool HasTravel(TaskResult task) => !string.IsNullOrEmpty(task.Breakdown?.Warp);
 
     /// <summary>
-    /// The task's steps; with a known warp a travel step comes first and replaces the task's own step that only
-    /// repeats the warp.
+    /// The steps in order: what this player still has to get (<see cref="PrepSteps"/>), the travel step, then the task's own
+    /// steps. With a known warp the travel step replaces the task's own step that only repeats the warp, and the static
+    /// "Get X first" lines are dropped, as the prep steps say it for what the player is actually missing.
     /// </summary>
-    private static List<GuideStep> Steps(TaskResult task, bool doing, RecommendationContext ctx)
+    private static List<GuideStep> Steps(TaskResult task, bool doing, RecommendationContext ctx, List<GuideStep> prep)
     {
         var status = doing ? GuideStepStatus.Doing : GuideStepStatus.Todo;
         var warp = task.Breakdown?.Warp;
-        var own = (task.Breakdown?.Steps ?? [])
-            .Where(s => string.IsNullOrEmpty(warp) || s.OnClick != warp)
-            .Select(s => new GuideStep { Text = s.Text, OnClick = s.OnClick, Status = status });
-        if (!HasTravel(task))
-            return own.ToList();
-        var destination = TravelStep.For(task.Breakdown.Island, warp);
-        return own.Prepend(TravelStep.Step(destination, ctx)).ToList();
+        var steps = new List<GuideStep>(prep);
+        if (HasTravel(task))
+            steps.Add(TravelStep.Step(TravelStep.For(task.Breakdown.Island, warp), ctx));
+        steps.AddRange((task.Breakdown?.Steps ?? [])
+            .Where(s => !s.FromRequiredItem && (string.IsNullOrEmpty(warp) || s.OnClick != warp))
+            .Select(s => new GuideStep { Text = s.Text, OnClick = s.OnClick, Status = status }));
+        return steps;
     }
 }

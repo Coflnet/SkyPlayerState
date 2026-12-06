@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Coflnet.Sky.Crafts.Client.Model;
 
 namespace Coflnet.Sky.PlayerState.Tasks;
 
@@ -47,10 +48,11 @@ public class ForgeTask : ProfitTask
         }
 
         var flips = await parameters.GetService<IForgeFlipService>().GetForgeFlips(parameters);
-        var best = flips
+        var ranked = flips
             .Where(f => f.CraftData.CraftCost < 20_000_000_000 && f.ProfitPerHour > 0)
             .OrderByDescending(f => f.ProfitPerHour)
-            .FirstOrDefault();
+            .ToList();
+        var best = ranked.FirstOrDefault();
 
         if (best == null)
         {
@@ -73,9 +75,25 @@ public class ForgeTask : ProfitTask
                       string.Join("\n", best.CraftData.Ingredients.Select(i => $"{i.ItemId} x{i.Count} ({parameters.Formatter.FormatPrice(i.Cost)})"))
                       + $"\nClick to warp to forge",
             OnClick = WarpCommand,
+            ForgePicks = ranked.Take(MaxPicks).Select(ToPick).ToList(),
             Breakdown = NewGuidanceBreakdown("Forge", "formula")
         };
     }
+
+    /// <summary>Enough alternatives to fill every slot of a player (up to 7) with items of a limited market.</summary>
+    private const int MaxPicks = 8;
+
+    private static ForgePick ToPick(ForgeFlip flip) => new()
+    {
+        ItemId = flip.CraftData.ItemId,
+        ItemName = flip.CraftData.ItemName,
+        DurationSeconds = (int)flip.Duration,
+        ProfitPerHour = flip.ProfitPerHour,
+        VolumePerDay = Convert.ToDouble(flip.CraftData.Volume),
+        Ingredients = (flip.CraftData.Ingredients ?? [])
+            .Where(i => !string.IsNullOrEmpty(i.ItemId))
+            .Select(i => new MaterialNeed { ItemId = i.ItemId, Count = (int)i.Count, Type = i.Type }).ToList()
+    };
 
     public override string Description => "Forge the most profitable item in the Forge of the Dwarven Mines (/warp forge, needs Heart of the Mountain 2) and sell it on the Bazaar or Auction House. Crafts run for minutes to days, so it is mostly passive.";
 }

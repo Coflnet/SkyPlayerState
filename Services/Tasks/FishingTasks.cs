@@ -701,8 +701,7 @@ public class GalateaFishingHuntingTask : CritterHuntingTask
     protected override bool Fallback => true;
     protected override HashSet<string> DetectionItems =>
         ["SHARD_COD", "SHARD_VERDANT", "SHARD_AZURE", "SHARD_SALMON"];
-    protected override List<RequiredItem> RequiredItems =>
-        [new() { ItemTag = "BASIC_FISHING_NET", Reason = "Catch the swimming critters" }];
+    protected override List<RequiredItem> CatchGear => [HuntingGear.BasicNet("Catch the swimming critters")];
     // Rounded down from 25 replay sessions / 2.14h. Netting these four fish requires no bait:
     // https://hypixelskyblock.minecraft.wiki/w/Fishing_Nets
     // https://hypixelskyblock.minecraft.wiki/w/Moonglade_Marsh#Critters

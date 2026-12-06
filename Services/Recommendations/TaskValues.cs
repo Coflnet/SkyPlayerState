@@ -10,7 +10,7 @@ internal static class TaskValues
     public static bool HasCoinValue(Recommendation item) => item.Value?.CoinsPerHour != null || item.Value?.OneOffProfit != null;
 
     /// <summary>Copies value, summary, click, task name and affordability from <paramref name="planned"/>; the item keeps its own minutes.</summary>
-    public static void Borrow(Recommendation item, Recommendation planned)
+    public static void Borrow(Recommendation item, Recommendation planned, RecommendationContext ctx)
     {
         if (planned == null || !HasCoinValue(planned))
             return;
@@ -19,6 +19,10 @@ internal static class TaskValues
         item.OnClick = planned.OnClick;
         item.TaskName = planned.TaskName;
         item.Affordable = planned.Affordable;
+        if (planned.Plan == null)
+            return;
+        item.Plan = planned.Plan;
+        PassiveSlotSteps.Apply(item, ctx);
     }
 
     /// <summary>Copies the task-derived fields only, so the item shares no object with the plan.</summary>

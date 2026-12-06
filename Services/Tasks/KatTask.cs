@@ -113,19 +113,46 @@ public class KatTask : ProfitTask
             Message = $"Upgrade {coreData.Name} with kat starting with {coreData.BaseRarity}, click to get cheapest purchase, if its already sold try again in a minute.",
             Details = explanation,
             OnClick = $"/viewauction {best.katData.OriginAuction}",
-            BuyCommand = BuyPetCommand(coreData.ItemTag, coreData.BaseRarity.ToString()),
+            BuyCommand = BuyPetCommand(coreData.ItemTag, coreData.BaseRarity.ToString(), best.katData.OriginAuction),
+            KatPick = ToPick(coreData, best.katData.OriginAuction),
             Breakdown = NewGuidanceBreakdown("Pets", "formula")
         };
     }
 
-    /// <summary>The advisor command opening the cheapest auction of the pet; null when tag or rarity would make the line unusable.</summary>
-    public static string BuyPetCommand(string itemTag, string rarity)
+    /// <summary>
+    /// The advisor command opening the auction of the pet: <c>/cofl op buy TAG RARITY [auctionUuid]</c>. The mod opens the
+    /// given auction first and falls back to the cheapest ones. Null when tag or rarity would make the line unusable;
+    /// an auction that is not a uuid is left out.
+    /// </summary>
+    public static string BuyPetCommand(string itemTag, string rarity, string originAuction = null)
     {
         if (!IsToken(itemTag) || !IsToken(rarity))
             return null;
         var command = $"/cofl op buy {itemTag} {rarity}";
+        var auction = AuctionToken(originAuction);
+        if (auction != null)
+            command += " " + auction;
         return command.Length <= MaxClickLength ? command : null;
     }
+
+    /// <summary>The auction uuid without dashes in lower case, null when it is not a 32 digit hex uuid.</summary>
+    private static string AuctionToken(string auction)
+    {
+        var plain = auction?.Replace("-", "");
+        if (plain == null || plain.Length != 32 || !plain.All(Uri.IsHexDigit))
+            return null;
+        return plain.ToLowerInvariant();
+    }
+
+    private static KatPick ToPick(KatUpgradeCost core, string originAuction) => new()
+    {
+        ItemTag = core.ItemTag,
+        Rarity = core.BaseRarity.ToString(),
+        OriginAuction = originAuction,
+        Materials = new[] { (core.Material, core.Amount), (core.Material2, core.Amount2), (core.Material3, core.Amount3), (core.Material4, core.Amount4) }
+            .Where(m => !string.IsNullOrEmpty(m.Item1) && m.Item2 > 0)
+            .Select(m => new MaterialNeed { ItemId = m.Item1, Count = (int)m.Item2 }).ToList()
+    };
 
     private const int MaxClickLength = 256;
 

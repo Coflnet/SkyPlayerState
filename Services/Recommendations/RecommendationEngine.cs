@@ -112,7 +112,7 @@ public class RecommendationEngine
         var latest = LatestPlan(ctx, PartialFallbackAge);
         if (latest != null)
         {
-            FillFromLatest(plan, ApplyPreferences(latest, ctx));
+            FillFromLatest(plan, ApplyPreferences(latest, ctx), ctx);
             return plan;
         }
         plan.ProviderStatus.AddRange(TaskListProviders().Select(p => ProviderRun.Without(p, missingState, null, 0).Status));
@@ -121,11 +121,11 @@ public class RecommendationEngine
 
     private IEnumerable<IRecommendationProvider> TaskListProviders() => providers.Where(p => p.Kinds.Any(k => k.NeedsTaskList));
 
-    private void FillFromLatest(RecommendationPlan plan, RecommendationPlan latest)
+    private void FillFromLatest(RecommendationPlan plan, RecommendationPlan latest, RecommendationContext ctx)
     {
         var planned = latest.Checklist.Concat(latest.Scans).GroupBy(i => i.Id).ToDictionary(g => g.Key, g => g.First());
         foreach (var item in plan.Checklist.Concat(plan.Scans).Where(i => !TaskValues.HasCoinValue(i)))
-            TaskValues.Borrow(item, planned.GetValueOrDefault(item.Id));
+            TaskValues.Borrow(item, planned.GetValueOrDefault(item.Id), ctx);
         plan.ActiveTask = latest.ActiveTask;
         plan.ActiveTaskAlternatives = latest.ActiveTaskAlternatives;
         plan.Companions = latest.Companions;

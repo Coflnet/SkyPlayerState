@@ -111,7 +111,7 @@ public class ExperimentationTableTask : LimitedTask
     protected override string HowTo => "Place an Experimentation Table on your Private Island (recipe unlocked at Enchanting X). " +
         "Complete the available add-on experiments for extra clicks, then spend experience levels to start Superpairs. " +
         "Higher tiers unlock better rewards, up to Metaphysical at Enchanting L. One free charge recovers every 24 hours, up to three stored. " +
-        "Extra charges cost Bits and experience levels. Bottle and unique item rewards are tracked; book-only rewards may be missed.";
+        "Extra charges cost Bits and experience levels.";
     protected override List<RequiredItem> RequiredItems =>
         [new() { ItemTag = "EXPERIMENTATION_TABLE", Reason = "Place it on your Private Island to start Superpairs" }];
 }

@@ -30,10 +30,7 @@ public abstract class BaseHuntingTask : MethodTask
         new() { Name = "Charm Chance", Description = "Increases the chance to obtain a shard when killing a charmable mob", EstimatedMultiplier = 1.2 },
         new() { Name = "Combat Level", Description = "Higher combat level increases kill speed", EstimatedMultiplier = 1.1 }
     ];
-    protected override List<RequiredItem> RequiredItems => [
-        new() { ItemTag = "VENATOR_GENESIS", Reason = "Huntaxe to weaken the mob" },
-        new() { ItemTag = "SMALL_POCKET_BLACK_HOLE", Reason = "Capture the weakened mob" }
-    ];
+    protected override List<RequiredItem> RequiredItems => [HuntingGear.Huntaxe(), HuntingGear.SmallBlackHole()];
 }
 
 // ── Hunting methods (dedicated mob hunting, non-fishing) ──
@@ -90,6 +87,7 @@ public class XyzHuntingTask : CritterHuntingTask
 {
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Exe";
     protected override string MethodName => "Xyz (Hunting)";
+    protected override List<RequiredItem> CatchGear => HuntingGear.LassoOnly();
     // SHARD_XYZ drops from the Exe mob on the Crimson Isle (Mystic Marsh), not Crystal Hollows.
     protected override HashSet<string> Locations => ["Crimson Isle", "Mystic Marsh"];
     protected override HashSet<string> DetectionItems => ["SHARD_XYZ"];
@@ -120,6 +118,7 @@ public class InvisibugHuntingTask : CritterHuntingTask
 {
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Invisibug";
     protected override string MethodName => "Invisibug (Hunting)";
+    protected override List<RequiredItem> CatchGear => HuntingGear.LassoOnly();
     // Island key (2026-09-27 production log finding: SHARD_INVISIBUG shows up all over Moonglade,
     // not just the wetlands/Tangleburg zones this used to list) - the shard tag is the specific
     // evidence, so this is safe against false positives from unrelated Moonglade activity.
@@ -298,8 +297,8 @@ public class PestHuntingTask : CritterHuntingTask
          new("SHARD_MITE", 3), new("SHARD_LOCUST", 2), new("SHARD_FLY", 2)];
     protected override Dictionary<string, HashSet<string>> ZoneExcludedItems => new() { ["Garden"] = PestEvidence.Crops };
     protected override string HowTo => "At Garden level V, use a Lasso to capture pests on your plots for their species shards. Vacuum up Field Mice for their guaranteed Field Mouse Shards.";
-    protected override List<RequiredItem> RequiredItems =>
-        [new() { ItemTag = "SKYMART_VACUUM", Reason = "Vacuum Field Mice for their guaranteed shards" }];
+    protected override List<RequiredItem> CatchGear =>
+        [HuntingGear.Lasso("Capture pests"), HuntingGear.SkyMartVacuum("Vacuum Field Mice for their guaranteed shards")];
     protected override string Category => "Garden";
 }
 
@@ -343,17 +342,37 @@ public class LunarMothTrappingTask : BaseHuntingTask
     protected override int Priority => 1;
     protected override string Category => "Garden";
     protected override string ActionUnit => "baits";
-    protected override List<RequiredItem> RequiredItems => [];
+    /// <summary>
+    /// Any of the three traps hosts the moths (<see cref="GearOwnership"/> treats them as equivalent). Pesthunter Phillip sells
+    /// the Pest Trap for 50 Pests, the Mouse Trap for 75 and a Pest Trap, the Vermin Trap for 200, a Mouse Trap and a Fire in
+    /// a Bottle (wiki, checked 2026-12); the first two are also on the Auction House. Up to 3 of each type fit on the plots.
+    /// </summary>
+    protected override List<RequiredItem> RequiredItems =>
+    [
+        new()
+        {
+            ItemTag = "PEST_TRAP", Name = "Pest Trap", Placeable = true,
+            Reason = "Placed on a Garden plot and baited with Moondew; a Mouse or Vermin Trap works too",
+            Source = new ItemSource { Text = "Pesthunter Phillip in the Garden (50 Pests) or the Auction House", Click = "/ahs Pest Trap" }
+        },
+        new()
+        {
+            ItemTag = "ABYSMAL_LASSO", Name = "Abysmal Lasso",
+            Reason = "Catch the Lunar Moth for its shard; a better lasso works too",
+            Source = new ItemSource { Text = "Craft it from Vinesap or buy it from Auryon" }
+        }
+    ];
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Lunar_Moth";
     protected override string HowTo =>
         "Bait Pest, Mouse or Vermin Traps in the Garden with Moondew; every bait spawns a Lunar Moth that drops Sunset I "
         + "35% of the time. Lasso it for Lunar Moth shards.";
     protected override List<TaskStep> Steps =>
     [
-        new() { Number = 1, Text = "Place a Pest, Mouse or Vermin Trap in your Garden and bait it with Moondew." },
-        new() { Number = 2, Text = "Every bait spawns a Lunar Moth that drops Sunset I 35% of the time; lasso it for Lunar Moth shards.", OnClick = WikiUrl },
-        new() { Number = 3, Text = "You're doing it right when you collect: Sunset I books, Lunar Moth shards. That's what we track for your coins/hour." },
-        new() { Number = 4, Text = "Check /cofl task again to see your real coins/hour." },
+        new() { Number = 1, Text = "Place the trap on a Garden plot (up to 3)." },
+        new() { Number = 2, Text = "Open the trap and put Moondew in its bait slot." },
+        new() { Number = 3, Text = "About every 15 minutes a Lunar Moth spawns in the trap: lasso it for the shard (vacuuming gives no shard). It drops Sunset I 35% of the time.", OnClick = WikiUrl },
+        new() { Number = 4, Text = "You're doing it right when you collect: Sunset I books, Lunar Moth shards. That's what we track for your coins/hour." },
+        new() { Number = 5, Text = "Check /cofl task again to see your real coins/hour." },
     ];
 }
 
@@ -364,7 +383,7 @@ public class TikiHuntingTask : BaseHuntingTask
     protected override string MethodName => "Tiki (Hunting)";
     // not a weapon hunt: the base's weapon ladder, Looting and Combat level do not apply
     public override List<StatFactor> StatFactors => [new("skill:Hunting", 1, 50)];
-    protected override List<RequiredItem> RequiredItems => [];
+    protected override List<RequiredItem> RequiredItems => [HuntingGear.SmallBlackHole("Capture the Tiki")];
     protected override List<DropEffect> Effects =>
     [
         new() { Name = "Hunting Fortune", Description = "Increases the amount of shards per capture", EstimatedMultiplier = 1.2 }
@@ -440,7 +459,7 @@ public class MudwormHuntingTask : BaseHuntingTask
     protected override string MethodName => "Mudworm (Hunting)";
     // not a weapon hunt: the base's weapon ladder, Looting and Combat level do not apply
     public override List<StatFactor> StatFactors => [new("skill:Hunting", 1, 50)];
-    protected override List<RequiredItem> RequiredItems => [];
+    protected override List<RequiredItem> RequiredItems => [HuntingGear.SmallHuntrap("Catch Mudworms while you are away")];
     protected override List<DropEffect> Effects =>
     [
         new() { Name = "Hunting Fortune", Description = "Increases the amount of shards per capture", EstimatedMultiplier = 1.2 }
@@ -526,6 +545,7 @@ public class DungBeetleHuntingTask : CritterHuntingTask
 {
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Dung_Beetle_Shard";
     protected override string MethodName => "Dung Beetle (Hunting)";
+    protected override List<RequiredItem> CatchGear => [HuntingGear.SmallHuntrap()];
     protected override HashSet<string> Locations => ["Torrhus Canyon", "Torrhus Heights", "Spring Path", "Torrhus Springs"];
     protected override HashSet<string> DetectionItems => ["SHARD_DUNG_BEETLE"];
     protected override List<MethodDrop> FormulaDrops => [new("SHARD_DUNG_BEETLE", 24)];
@@ -553,6 +573,7 @@ public class HideonsunHuntingTask : CritterHuntingTask
 public class TorrhusCanyonHuntingTask : CritterHuntingTask
 {
     protected override string MethodName => "Torrhus Canyon (Hunting)";
+    protected override List<RequiredItem> CatchGear => HuntingGear.LassoOnly();
     // Listed zone by zone: the island key "Torrhus" would also cover the Critter Safari, which has its own task.
     protected override HashSet<string> Locations => ["Torrhus Canyon", "Torrhus Heights", "Pangolin Hideaway", "Spring Path", "Critter Safari Entrance"];
     protected override string Where => "Torrhus Canyon";

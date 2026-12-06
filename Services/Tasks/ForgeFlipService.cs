@@ -38,11 +38,12 @@ public class ForgeFlipService : IForgeFlipService
     public async Task<IEnumerable<ForgeFlip>> GetForgeFlips(string mcUuid, ExtractedInfo extractedInfo, string profile = "current")
     {
         var profileId = extractedInfo?.CurrentProfileId ?? Guid.Empty;
-        var forgeUnlockedTask = mcUuid == null ? null : profileClient.GetForgeData(mcUuid, profile, profileId);
+        // never waits for the profile service (a cold lookup took 1.4 s of the plan build): the cached answer, else the
+        // live Heart of the Mountain tier and no quick forge, while the lookup runs in the background for the next build
+        var unlocked = mcUuid == null ? null : profileClient.GetForgeDataIfCached(mcUuid, profile, profileId) ?? new ProfileForgeClient.ForgeData();
         var forgeFlips = await forgeApi.GetAllForgeAsync();
-        if (forgeUnlockedTask == null)
+        if (unlocked == null)
             return forgeFlips;
-        var unlocked = await forgeUnlockedTask;
         if (extractedInfo?.HeartOfTheMountain?.Tier > 0)
             unlocked.HotMLevel = extractedInfo.HeartOfTheMountain.Tier;
         var result = new List<ForgeFlip>();
@@ -66,7 +67,8 @@ public class ForgeFlipService : IForgeFlipService
 
 /// <summary>
 /// Slim profile service client, only the forge data lookup the task system needs. The profile service may fetch the
-/// Hypixel api on a miss (seen at 5.4 s inside one plan build), so a lookup is capped at <see cref="Timeout"/>, shared by
+/// Hypixel api on a miss (seen at 5.4 s inside one plan build), so plan builds use <see cref="GetForgeDataIfCached"/>
+/// and never wait for it; a lookup is capped at <see cref="Timeout"/>, shared by
 /// concurrent callers and cached: <see cref="CacheFor"/> after success, <see cref="FailureCacheFor"/> after a failure or
 /// timeout (then the defaults are used: no Heart of the Mountain tier from here, no quick forge). Callers get their own
 /// copy, so adjusting it (the live Heart of the Mountain tier) never leaks into the cache, and the key includes the
@@ -82,6 +84,8 @@ public class ProfileForgeClient
     private readonly RestClient profileClient;
     private readonly ILogger<ProfileForgeClient> logger;
     private readonly ConcurrentDictionary<string, CachedLookup> cache = new();
+    /// <summary>The last successful answer per key, served while an expired entry is refreshed (stale-while-revalidate).</summary>
+    private readonly ConcurrentDictionary<string, ForgeData> lastGood = new();
     private readonly object sweepLock = new();
     private DateTime nextSweepAt;
 
@@ -107,12 +111,23 @@ public class ProfileForgeClient
     }
 
     /// <summary>
+    /// The forge data when it is already known (cached, also a remembered failure as defaults), else null. Never waits:
+    /// a miss starts the lookup in the background, so the next call after it landed finds it.
+    /// </summary>
+    public virtual ForgeData GetForgeDataIfCached(string playerId, string profile, Guid profileId = default)
+    {
+        var lookup = Shared(playerId, profile, profileId);
+        var data = lookup.IsCompletedSuccessfully ? lookup.Result : lastGood.GetValueOrDefault(KeyOf(playerId, profile, profileId));
+        return data == null ? null : new ForgeData { HotMLevel = data.HotMLevel, QuickForgeSpeed = data.QuickForgeSpeed };
+    }
+
+    /// <summary>
     /// The cached lookup, or a new one. The entry is inserted before the request starts (TryAdd/TryUpdate), so
     /// concurrent misses share one request, and the request only shortens its own entry after a failure.
     /// </summary>
     private Task<ForgeData> Shared(string playerId, string profile, Guid profileId)
     {
-        var key = profileId == Guid.Empty ? $"{playerId}/{profile}" : $"{playerId}/{profile}/{profileId:N}";
+        var key = KeyOf(playerId, profile, profileId);
         while (true)
         {
             var now = Now;
@@ -129,13 +144,18 @@ public class ProfileForgeClient
         }
     }
 
+    private static string KeyOf(string playerId, string profile, Guid profileId)
+        => profileId == Guid.Empty ? $"{playerId}/{profile}" : $"{playerId}/{profile}/{profileId:N}";
+
     private async Task Fill(string key, CachedLookup entry, string playerId, string profile)
     {
         var data = await LookupWithin(playerId, profile);
-        if (data == null)
+        if (data != null)
+            lastGood[key] = data;
+        else
         {
             cache.TryUpdate(key, entry.Until(Now + FailureCacheFor), entry);
-            data = new ForgeData();
+            data = lastGood.GetValueOrDefault(key) ?? new ForgeData();
         }
         entry.Data.SetResult(data);
     }
@@ -176,6 +196,8 @@ public class ProfileForgeClient
         foreach (var (key, entry) in cache)
             if (entry.ExpiresAt <= now)
                 cache.TryRemove(new KeyValuePair<string, CachedLookup>(key, entry));
+        foreach (var key in lastGood.Keys.Where(k => !cache.ContainsKey(k)))
+            lastGood.TryRemove(key, out _);
     }
 
     /// <summary>Compared by reference, so <c>TryUpdate</c> only replaces the exact entry a lookup inserted.</summary>

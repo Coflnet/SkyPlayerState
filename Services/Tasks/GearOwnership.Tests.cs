@@ -205,4 +205,16 @@ public class GearOwnershipTests
         without.ProfitPerHour.Should().Be(unknown.ProfitPerHour).And.Be(with.ProfitPerHour);
         without.IsAccessible.Should().Be(unknown.IsAccessible);
     }
+
+    [Test]
+    public void EmptyStorageList_IsIncomplete_SoMissingGearStaysUnknown()
+    {
+        TaskExecutionService.StorageIsComplete(null).Should().BeFalse();
+        TaskExecutionService.StorageIsComplete([]).Should().BeFalse();
+        TaskExecutionService.StorageIsComplete([new Coflnet.Sky.PlayerState.Services.StorageService.StorageItem()]).Should().BeTrue();
+        var result = Result(Req("GEMSTONE_GAUNTLET", 5_000_000));
+        GearOwnership.Annotate(result, Params(new StateObject(), incomplete: true));
+        result.Breakdown.RequiredItems[0].Owned.Should().BeNull();
+        result.Breakdown.MissingItemsCost.Should().BeNull();
+    }
 }

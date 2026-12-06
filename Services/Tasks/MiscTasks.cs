@@ -19,7 +19,7 @@ public class ZealotsFdTask : MethodTask
     protected override List<MethodDrop> FormulaDrops => [new("SUMMONING_EYE", 4), new("ENDER_PEARL", 300)];
     protected override string Category => "Combat";
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Zealot";
-    protected override string HowTo => "Go to The End and grind Zealots for Summoning Eyes, mostly in the Dragon's Nest and the Zealot Bruiser Hideout. Kill Zealots rapidly; Special Zealots have a guaranteed eye drop. Formula-based estimate.";
+    protected override string HowTo => "Go to The End and grind Zealots for Summoning Eyes, mostly in the Dragon's Nest and the Zealot Bruiser Hideout. Kill Zealots rapidly; Special Zealots have a guaranteed eye drop.";
     protected override List<RequiredItem> RequiredItems => [
         new() { ItemTag = "ASPECT_OF_THE_DRAGON", Reason = "One-shot zealots for fast farming" }
     ];
@@ -66,7 +66,7 @@ public class EnderDragonTask : MethodTask
     protected override HashSet<string> RareDrops => ["PET_ENDER_DRAGON"];
     protected override string Category => "Combat";
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Ender_Dragon";
-    protected override string HowTo => "Place Summoning Eyes (from Zealots or the Bazaar) on the altar in the Dragon's Nest to summon the Ender Dragon and deal damage for loot quality. More own eyes placed means better drops. Formula-based estimate.";
+    protected override string HowTo => "Place Summoning Eyes (from Zealots or the Bazaar) on the altar in the Dragon's Nest to summon the Ender Dragon and deal damage for loot quality. More own eyes placed means better drops.";
 }
 
 // ── Mushroom Desert farming ──

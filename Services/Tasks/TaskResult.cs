@@ -28,6 +28,10 @@ public class TaskResult
     /// mod opens the cheapest matching auction for it. Null when the task has nothing to buy.
     /// </summary>
     public string BuyCommand { get; set; }
+    /// <summary>Forge task: the items to start, best first (see <see cref="ForgePick"/>). Null for other tasks.</summary>
+    public List<ForgePick> ForgePicks { get; set; }
+    /// <summary>Kat task: the pet and materials of the upgrade (see <see cref="KatPick"/>). Null for other tasks.</summary>
+    public KatPick KatPick { get; set; }
     /// <summary>
     /// Indicates if the task is mostly passive, meaning it can be done in parallel to others (requiring mostly waiting)
     /// </summary>
@@ -183,6 +187,20 @@ public class TaskStep
     /// Null means this step has no action (just read it).
     /// </summary>
     public string OnClick { get; set; }
+    /// <summary>
+    /// True for the static "Get X first" line the default steps build from the required items. It says nothing about
+    /// what the player owns, so the advisor drops it and shows per player prep steps instead (see PrepSteps).
+    /// </summary>
+    public bool FromRequiredItem { get; set; }
+}
+
+/// <summary>Where a player gets an item that is neither on the Bazaar nor a plain Auction House buy.</summary>
+public class ItemSource
+{
+    /// <summary>Short description, e.g. "Pesthunter Phillip in the Garden (50 Pests)".</summary>
+    public string Text { get; set; }
+    /// <summary>Optional click that helps with it (same semantics as <see cref="TaskStep.OnClick"/>), null for none.</summary>
+    public string Click { get; set; }
 }
 
 public class RequiredItem
@@ -208,6 +226,16 @@ public class RequiredItem
     /// item (e.g. "HUNT_WEAPON": any weapon on the hunting weapon ladder satisfies it). Null for plain items.
     /// </summary>
     public string Category { get; set; }
+    /// <summary>
+    /// Where to get it when it is not simply bought: shown as the "Get" step and its click replaces the
+    /// Bazaar/Auction House search. Null for an item that can be bought.
+    /// </summary>
+    public ItemSource Source { get; set; }
+    /// <summary>
+    /// The item is placed in the world (a trap), so it is not in the inventory once set up and
+    /// <see cref="Owned"/> is false for an experienced player. The advisor then trusts the player's own history.
+    /// </summary>
+    public bool Placeable { get; set; }
 }
 
 public class DropInfo

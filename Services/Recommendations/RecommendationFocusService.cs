@@ -458,7 +458,7 @@ public class RecommendationFocusService
         {
             var planned = PlanItems().GroupBy(i => i.Id).ToDictionary(g => g.Key, g => g.First());
             foreach (var item in evaluation.Items.Where(i => !TaskValues.HasCoinValue(i)))
-                TaskValues.Borrow(item, planned.GetValueOrDefault(item.Id));
+                TaskValues.Borrow(item, planned.GetValueOrDefault(item.Id), focusCtx);
             return evaluation;
         }
 

@@ -165,4 +165,62 @@ public class ActiveTaskProviderTests
         item.Steps[0].OnClick.Should().Be("/warp mines");
         item.OnClick.Should().Be("/warp mines");
     }
+
+    [Test]
+    public async Task PrepSteps_ComeBeforeTravel_AndTheStaticGetLinesAreDropped()
+    {
+        var task = MinesTask();
+        task.Breakdown.Steps.Insert(0, new TaskStep { Number = 0, Text = "Get Pickaxe first.", FromRequiredItem = true });
+        task.Breakdown.RequiredItems = [new RequiredItem { ItemTag = "DIVAN_DRILL", Name = "Divan's Drill", Owned = false }];
+        task.Breakdown.Costs = [new DropInfo { ItemTag = "MOONDEW", Name = "Moondew", RatePerHour = 3 }];
+        var tasks = Source(task);
+        tasks.Params.BazaarPrices = [new Coflnet.Sky.Bazaar.Client.Model.ItemPrice { ProductId = "MOONDEW" }];
+        var state = State();
+        state.ExtractedInfo.CurrentLocation = "Dwarven Village";
+        state.ExtractedInfo.CurrentLocationSeenAt = Now.AddMinutes(-1);
+        state.ExtractedInfo.BoosterCookieExpires = Now.AddDays(1);
+
+        var item = (await new ActiveTaskProvider().Evaluate(Context(state, tasks), default)).Single();
+
+        item.Steps.Select(s => s.Text).Should().Equal(
+            "Get Divan's Drill", "Buy 3× Moondew for an hour", "Warp to Dwarven Mines", "Mine mithril");
+        item.OnClick.Should().Be("/ahs Divan's Drill", "the first step still to do is the click");
+    }
+
+    [Test]
+    public async Task TaskWithoutPrepSteps_KeepsItsOwnClick()
+    {
+        var task = Result("Plain", 1_000_000);
+
+        var item = (await new ActiveTaskProvider().Evaluate(Context(State(), Source(task)), default)).Single();
+
+        item.Steps.Select(s => s.Text).Should().Equal("Go there");
+        item.OnClick.Should().BeNull();
+    }
+
+    [Test]
+    public async Task FirstOpenPrepStepWithoutAClick_MeansNoClick_NotTheTaskWarp()
+    {
+        var task = MinesTask();
+        task.Breakdown.RequiredItems = [new RequiredItem { ItemTag = "DIVAN_DRILL", Name = "Divan's Drill", Owned = false }];
+
+        var item = (await new ActiveTaskProvider().Evaluate(Context(State(), Source(task)), default)).Single();
+
+        item.Steps[0].Text.Should().Be("Get Divan's Drill at the Auction House in the Hub");
+        item.OnClick.Should().BeNull("the first step to do has no click, the warp would skip it");
+    }
+
+    [Test]
+    public async Task PlayerDoingTheTask_GetsNoPrepSteps()
+    {
+        var state = State();
+        state.ExtractedInfo.CurrentTask = "Mithril";
+        state.ExtractedInfo.CurrentTaskSince = Now.AddMinutes(-5);
+        var task = MinesTask();
+        task.Breakdown.RequiredItems = [new RequiredItem { ItemTag = "DIVAN_DRILL", Name = "Divan's Drill", Owned = false }];
+
+        var item = (await new ActiveTaskProvider().Evaluate(Context(state, Source(task)), default)).Single();
+
+        item.Steps.Select(s => s.Text).Should().NotContain(t => t.StartsWith("Get "));
+    }
 }

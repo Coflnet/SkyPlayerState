@@ -124,6 +124,11 @@ public class Recommendation
     /// purse or the cost is unknown.
     /// </summary>
     public bool? Affordable { get; set; }
+    /// <summary>
+    /// What a passive slot item starts (forge items, Kat pet and materials), kept so the focus scope, which has no
+    /// tasks, can rebuild the concrete steps from the current state. Null for everything else.
+    /// </summary>
+    public SlotPlan Plan { get; set; }
 
     /// <summary>Actionable at <paramref name="now"/>.</summary>
     public bool IsDue(DateTime now) => DueAt == null || DueAt <= now;
@@ -222,4 +227,11 @@ public class RecommendationPlan
     public DateTime? NextEventAt { get; set; }
     public List<RecommendationProviderStatus> ProviderStatus { get; set; } = [];
     public DateTime GeneratedAt { get; set; }
+}
+
+/// <summary>The picks of the task behind a passive slot, see <see cref="Recommendation.Plan"/>.</summary>
+public class SlotPlan
+{
+    public List<Coflnet.Sky.PlayerState.Tasks.ForgePick> Forge { get; set; }
+    public Coflnet.Sky.PlayerState.Tasks.KatPick Kat { get; set; }
 }

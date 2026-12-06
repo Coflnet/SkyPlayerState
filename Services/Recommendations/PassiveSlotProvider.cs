@@ -62,6 +62,9 @@ public class PassiveSlotProvider : IRecommendationProvider
     {
         var task = await TaskOrNull(ctx, "Kat", ct);
         var item = Slot(Kat, "kat:start", RecommendationTypes.Slot, "Start a Kat pet upgrade", task, TravelStep.Hub.WarpCommand);
+        item.Plan = task?.KatPick == null ? null : new SlotPlan { Kat = task.KatPick };
+        if (item.Plan != null)
+            return Planned(item, ctx);
         return WithSteps(item,
         [
             TravelStep.Step(TravelStep.Hub, ctx, RecentMenu.Kat),
@@ -127,6 +130,9 @@ public class PassiveSlotProvider : IRecommendationProvider
     {
         var task = await TaskOrNull(ctx, "Forge", ct);
         var item = Slot(Forge, "forge:fill", RecommendationTypes.Slot, $"Start {total - used} free forge slot(s)", task, "/warp forge");
+        item.Plan = task?.ForgePicks?.Count > 0 ? new SlotPlan { Forge = task.ForgePicks } : null;
+        if (item.Plan != null && PassiveSlotSteps.Assign(item.Plan.Forge, total - used).Count > 0)
+            return Planned(item, ctx);
         return WithSteps(item,
         [
             TravelStep.Step(TravelStep.Forge, ctx, RecentMenu.Forge),
@@ -137,6 +143,13 @@ public class PassiveSlotProvider : IRecommendationProvider
                 Status = used > 0 ? GuideStepStatus.Doing : GuideStepStatus.Todo
             },
         ]);
+    }
+
+    /// <summary>The item with the concrete steps of its plan.</summary>
+    private static Recommendation Planned(Recommendation item, RecommendationContext ctx)
+    {
+        PassiveSlotSteps.Apply(item, ctx);
+        return item;
     }
 
     private static Recommendation ForgeBusy(List<ForgeItem> running)

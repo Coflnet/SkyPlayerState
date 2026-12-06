@@ -250,6 +250,12 @@ public class TaskExecutionService
     /// live in <see cref="StorageService"/> keyed by (player, active profile); when they cannot be read
     /// the set is flagged incomplete so absent items stay unknown instead of "missing".
     /// </summary>
+    /// <summary>
+    /// An empty list is what a failed or not yet uploaded storage looks like too, so only a non empty one lets absent items
+    /// count as missing; otherwise they stay unknown.
+    /// </summary>
+    internal static bool StorageIsComplete(List<StorageService.StorageItem> items) => items is { Count: > 0 };
+
     private async Task<(HashSet<string> Owned, bool Incomplete)> LoadOwnedTags(StateObject state, CancellationToken cancellationToken)
     {
         if (state == null)
@@ -263,7 +269,7 @@ public class TaskExecutionService
         {
             var items = await LoadOptional(() => storage.GetStorageItems(uuid, profile), (List<StorageService.StorageItem>)null,
                 "player storage", state.PlayerId, PlayerDataReadTimeout, cancellationToken);
-            if (items != null)
+            if (StorageIsComplete(items))
             {
                 containers = items.Select(i => (IEnumerable<Models.Item>)i.Items).ToList();
                 incomplete = false;

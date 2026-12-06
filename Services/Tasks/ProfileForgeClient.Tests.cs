@@ -142,4 +142,53 @@ public class ProfileForgeClientTests
         client.Sweeps.Should().Be(2);
         client.CachedCount.Should().Be(1, "only the entry added after the expiry is left");
     }
+
+    [Test]
+    public async Task GetForgeFlips_NeverWaitsForTheProfileService_AndUsesTheLiveTierUntilItLands()
+    {
+        // regression: a cold plan/focus build waited up to 2 s for sky-profiles (1.4 s in the production trace)
+        var answer = new TaskCompletionSource<ProfileForgeClient.ForgeData>();
+        var client = new FakeProfileClient(_ => answer.Task);
+        var forgeApi = new Mock<IForgeApi>();
+        forgeApi.Setup(a => a.GetAllForgeAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new List<ForgeFlip> { Flip("LOW", 1), Flip("HIGH", 5) });
+        var service = new ForgeFlipService(forgeApi.Object, client);
+        var info = new ExtractedInfo { HeartOfTheMountain = new HeartOfThe { Tier = 3 } };
+
+        var watch = Stopwatch.StartNew();
+        var cold = await service.GetForgeFlips("uuid", info);
+
+        watch.Elapsed.Should().BeLessThan(TimeSpan.FromMilliseconds(500));
+        cold.Select(f => f.CraftData.ItemId).Should().Equal("LOW");
+        client.Requests.Should().Be(1, "the lookup runs in the background");
+
+        answer.SetResult(new ProfileForgeClient.ForgeData { HotMLevel = 6, QuickForgeSpeed = 0.5f });
+        await Task.Delay(100);
+        var warm = (await service.GetForgeFlips("uuid", new ExtractedInfo())).ToList();
+
+        warm.Select(f => f.CraftData.ItemId).Should().Equal("LOW", "HIGH");
+        warm[0].Duration.Should().Be(1800, "quick forge from the landed lookup applies");
+        client.Requests.Should().Be(1);
+    }
+
+    [Test]
+    public async Task AnExpiredEntry_KeepsServingTheLastAnswer_WhileItRefreshes()
+    {
+        // regression: every 10 minutes the first build got null (HotM 0, no quick forge) while the refresh ran
+        var next = new TaskCompletionSource<ProfileForgeClient.ForgeData>();
+        var calls = 0;
+        var client = new FakeProfileClient(_ => Interlocked.Increment(ref calls) == 1
+            ? Task.FromResult(new ProfileForgeClient.ForgeData { HotMLevel = 7 })
+            : next.Task);
+        await client.GetForgeData("uuid", "current");
+        client.GetForgeDataIfCached("uuid", "current").HotMLevel.Should().Be(7);
+
+        client.Clock += ProfileForgeClient.CacheFor + TimeSpan.FromSeconds(1);
+
+        client.GetForgeDataIfCached("uuid", "current").HotMLevel.Should().Be(7, "the stale answer serves while the refresh runs");
+        client.Requests.Should().Be(2);
+        next.SetResult(new ProfileForgeClient.ForgeData { HotMLevel = 9 });
+        await Task.Delay(100);
+        client.GetForgeDataIfCached("uuid", "current").HotMLevel.Should().Be(9);
+    }
 }

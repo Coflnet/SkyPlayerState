@@ -34,8 +34,7 @@ public class CrimsonIsleMobsTask : MethodTask
     protected override bool Fallback => true;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Crimson_Isle";
     protected override string HowTo =>
-        "Go to the Crimson Isle and kill the mobs around the Stronghold, Dragontail, Burning Desert, The Dukedom or the Wasteland. "
-        + "Anything not covered by a more specific task (slayers, fishing, shard hunting) is tracked here.";
+        "Go to the Crimson Isle and kill the mobs around the Stronghold, Dragontail, Burning Desert, The Dukedom or the Wasteland.";
     public override string Description =>
         "General mob grinding on the Crimson Isle (blazes, magma cubes, pigmen, wither skeletons, ...) that no more specific task covers.";
 }
@@ -110,6 +109,7 @@ public class ChillHuntingTask : BaseHuntingTask
 public class HoneybuzzHuntingTask : BaseHuntingTask
 {
     protected override string MethodName => "Honeybuzz (Hunting)";
+    protected override List<RequiredItem> RequiredItems => HuntingGear.LassoOnly();
     // Island key, same as TikiHuntingTask - the shard tag is the specific evidence.
     protected override HashSet<string> Locations => ["Torrhus"];
     protected override string Where => "Torrhus Canyon";

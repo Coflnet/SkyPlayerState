@@ -181,6 +181,8 @@ view and all controls are `/cofl optimize` (alias `op`, `Commands/Guide/`), opt-
 |---|---|---|
 | Tasks, estimates, gear model | SkyUserState `Services/Tasks`, `Services/Gear` | PlayerState.Client `ITaskApi`, `ITaskGearApi` |
 | Kat | SkyCrafts `KatUpgradeService`; SkyApi `api/kat/profit`; SkyUserState `KatTask` | Crafts.Client `IKatApi`, Api.Client |
+| Buy pet for Kat (`/cofl op buy TAG RARITY`) | SkyUserState `KatTask.BuyCommand` sets the step click; SkyModCommands `PetAuctionSource` (5 cheapest active BINs, auction MySQL), `AuctionOpenWatch` (opens next on "There was an error with the auction house!", 400 ms guard after an advance, [Next] button, gone uuids skipped 10 min), `SellerHintService` → SkyProxy `IBaseApi.BaseAhPlayerIdPostAsync` once per seller per minute (also on lost flip clicks); BFF `DefaultChatRegex` must include the error line or the mod never forwards it | Proxy.Client |
+| Kat buy command format | `/cofl op buy TAG RARITY [auctionUuid32hex]`: `KatTask.BuyPetCommand` appends the origin auction (dashes removed, only when valid); SkyModCommands opens that auction first, then the cheapest ones | - |
 | Forge | SkyCrafts `/Forge/all`; per-player filter BFF `ForgeFlipService` and SkyUserState `ForgeFlipService` | Crafts.Client `IForgeApi`, Api.Client `api/flip/forge` |
 | Crafts | SkyCrafts `/Crafts/profit`; SkyApi `api/craft/profit` | Crafts.Client `ICraftsApi` |
 | Bazaar prices, flips | SkyBazaar, SkyBazaarFlipper | Bazaar.Client, Bazaar.Flipper.Client |

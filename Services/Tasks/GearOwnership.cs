@@ -31,6 +31,22 @@ public static class GearOwnership
         ["TERMINATOR", "VOID_SWORD"],
         // the spade tiers only make longer chains
         ["ANCESTRAL_SPADE", "ARCHAIC_SPADE", "DEIFIC_SPADE"],
+        // any of the three baited traps hosts a Lunar Moth, the Mouse and Vermin Trap are made from the lower ones
+        ["PEST_TRAP", "MOUSE_PEST_TRAP", "VERMIN_PEST_TRAP"],
+    ];
+
+    /// <summary>
+    /// Tool lines where every later entry does the job of the earlier ones (a better lasso, net, Huntrap, black hole, vacuum or Huntaxe),
+    /// ordered by rarity, tags verified against NotEnoughUpdates-REPO. One-directional, unlike <see cref="EquivalentGroups"/>.
+    /// </summary>
+    internal static readonly string[][] TierLadders =
+    [
+        ["ABYSMAL_LASSO", "VINERIP_LASSO", "ENTANGLER_LASSO", "EVERSTRETCH_LASSO"],
+        ["BASIC_FISHING_NET", "MEDIUM_FISHING_NET", "TURBO_FISHING_NET", "GIGANTIC_FISHING_NET"],
+        ["RETIA_BASICA", "RETIA_MELIORA", "RETIA_ROBUSTA", "RETIA_FORTA", "RETIA_SUPREMA"],
+        ["SMALL_POCKET_BLACK_HOLE", "MEDIUM_POCKET_BLACK_HOLE", "LARGE_POCKET_BLACK_HOLE"],
+        ["SKYMART_VACUUM", "SKYMART_TURBO_VACUUM", "SKYMART_HYPER_VACUUM", "INFINI_VACUUM", "INFINI_VACUUM_HOOVERIUS"],
+        ["VENATOR_GENESIS", "SILVA_DOMINUS", "CURSUS_FERAE", "APEX_PRAEDATOR", "NEX_TITANUM"],
     ];
 
     /// <summary>
@@ -183,7 +199,20 @@ public static class GearOwnership
             return true;
         if (EquivalentGroups.Any(g => g.Contains(tag) && g.Any(owned.Contains)))
             return true;
+        if (HasBetterOnLadder(tag, owned))
+            return true;
         return HasBreakingPowerFor(tag, owned) || HasHigherTier(tag, owned);
+    }
+
+    private static bool HasBetterOnLadder(string tag, HashSet<string> owned)
+    {
+        foreach (var ladder in TierLadders)
+        {
+            var index = Array.IndexOf(ladder, tag);
+            if (index >= 0 && ladder.Skip(index + 1).Any(owned.Contains))
+                return true;
+        }
+        return false;
     }
 
     private static bool HasBreakingPowerFor(string tag, HashSet<string> owned)

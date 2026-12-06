@@ -11,13 +11,15 @@ namespace Coflnet.Sky.PlayerState.Tasks;
 
 /// <summary>
 /// A hunt that is not a weapon fight: the shard is lassoed, netted, clicked or fed, so the weapon ladder, Looting and
-/// Combat level of <see cref="BaseHuntingTask"/> do not apply (same shape as <see cref="TikiHuntingTask"/>). The tools
-/// (lasso, net, Huntaxe, black hole) have no verified item tags, so they are named in the how-to text only.
+/// Combat level of <see cref="BaseHuntingTask"/> do not apply (same shape as <see cref="TikiHuntingTask"/>). The tool of the
+/// hunt (see <see cref="HuntingGear"/>) is declared per task as <see cref="CatchGear"/>.
 /// </summary>
 public abstract class CritterHuntingTask : BaseHuntingTask
 {
     public override List<StatFactor> StatFactors => [new("skill:Hunting", 1, 50)];
-    protected override List<RequiredItem> RequiredItems => [];
+    /// <summary>The lasso, net or trap of the hunt; empty for a hunt that needs no tool.</summary>
+    protected virtual List<RequiredItem> CatchGear => [];
+    protected override List<RequiredItem> RequiredItems => CatchGear;
     protected override string ActionUnit => "catches";
     protected override List<DropEffect> Effects =>
     [
@@ -65,6 +67,7 @@ public class MangroveHoneyLatheringTask : HoneyLatheringTask
 {
     internal static readonly HashSet<string> LatheringShards = ["SHARD_MURKBAT", "SHARD_WOODLOUSE", "SHARD_STAG_BEETLE"];
     protected override string MethodName => "Mangrove Honey Lathering";
+    protected override List<RequiredItem> CatchGear => HuntingGear.LassoOnly();
     // Island key, same as MangroveForagingTask
     protected override HashSet<string> Locations => ["Moonglade"];
     protected override string Where => "Murkwater Loch";
@@ -86,6 +89,7 @@ public class MangroveHoneyLatheringTask : HoneyLatheringTask
 public class FigHoneyLatheringTask : HoneyLatheringTask
 {
     protected override string MethodName => "Fig Honey Lathering";
+    protected override List<RequiredItem> CatchGear => HuntingGear.LassoOnly();
     protected override HashSet<string> Locations => ["Moonglade"];
     protected override string Where => "Moonglade Marsh";
     protected override HashSet<string> DetectionItems => ["SHARD_HEWVER", "SHARD_HONEYMITE", "SHARD_HONEYHOG"];
@@ -107,6 +111,7 @@ public class HelixHoneyLatheringTask : HoneyLatheringTask
 {
     internal static readonly HashSet<string> LatheringShards = ["SHARD_HIVETHIEF", "SHARD_PARCHED", "SHARD_POLLENDART"];
     protected override string MethodName => "Helix Honey Lathering";
+    protected override List<RequiredItem> CatchGear => HuntingGear.LassoOnly();
     // The Torrhus zones without the Safari, like Helix Foraging
     protected override HashSet<string> Locations => [.. TorrhusLandZones.WithoutSafari];
     protected override string Where => "Torrhus Canyon";
@@ -129,6 +134,7 @@ public class HelixHoneyLatheringTask : HoneyLatheringTask
 public class LotusLilyPadCrittersTask : CritterHuntingTask
 {
     protected override string MethodName => "Lotus Lily Pad Critters";
+    protected override List<RequiredItem> CatchGear => [HuntingGear.MediumNet("Catch the Flipflopper and Seashine")];
     // Island key, same as LotusAtollTask. The explosion's Lotus stays with Lotus Atoll when no critter shard dropped.
     protected override HashSet<string> Locations => ["Lotus Atoll"];
     protected override HashSet<string> DetectionItems => ["SHARD_SEA_SHINE", "SHARD_FLIP_FLOPPER"];
@@ -368,6 +374,7 @@ public class AntHuntingTask : CritterHuntingTask
 public class ThystHuntingTask : CritterHuntingTask
 {
     protected override string MethodName => "Thyst (Hunting)";
+    protected override List<RequiredItem> CatchGear => HuntingGear.LassoOnly();
     protected override HashSet<string> Locations => ["Crystal Hollows"];
     protected override string Where => "Jungle";
     protected override HashSet<string> DetectionItems => ["SHARD_THYST"];
@@ -409,6 +416,7 @@ public class SoulOfTheAlphaHuntingTask : BaseHuntingTask
 public class DiveGhastHuntingTask : CritterHuntingTask
 {
     protected override string MethodName => "Dive Ghast (Hunting)";
+    protected override List<RequiredItem> CatchGear => HuntingGear.LassoOnly();
     protected override HashSet<string> Locations => ["The Wasteland", "Forgotten Skull"];
     protected override string Where => "The Wasteland";
     protected override HashSet<string> DetectionItems => ["SHARD_DIVE_GHAST"];
@@ -428,6 +436,7 @@ public class DiveGhastHuntingTask : CritterHuntingTask
 public class CinderbatHuntingTask : CritterHuntingTask
 {
     protected override string MethodName => "Cinderbat (Hunting)";
+    protected override List<RequiredItem> CatchGear => HuntingGear.LassoOnly();
     protected override HashSet<string> Locations => ["Crimson Isle"];
     protected override string Where => "Blazing Volcano";
     protected override HashSet<string> DetectionItems => ["SHARD_CINDER_BAT"];

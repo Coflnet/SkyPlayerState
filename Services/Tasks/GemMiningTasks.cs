@@ -294,7 +294,7 @@ public class TungstenMiningTask : BaseGlaciteMiningTask
     protected override string HowTo =>
         "Mine tungsten ore in the Glacite Tunnels with a tool that has Breaking Power 9 or higher. "
         + GlaciteAccessNote + " "
-        + "It also occurs inside Glacite Mineshafts, which open from the tunnels and are tracked as their own task.";
+        + "It also occurs inside Glacite Mineshafts, which open from the tunnels.";
     protected override double ActionsPerHour => 2500;
 }
 public class UmberMiningTask : BaseGlaciteMiningTask
@@ -307,7 +307,7 @@ public class UmberMiningTask : BaseGlaciteMiningTask
     protected override string HowTo =>
         "Mine umber ore in the Glacite Tunnels with a tool that has Breaking Power 9 or higher. "
         + GlaciteAccessNote + " "
-        + "It also occurs inside Glacite Mineshafts, which open from the tunnels and are tracked as their own task.";
+        + "It also occurs inside Glacite Mineshafts, which open from the tunnels.";
     protected override double ActionsPerHour => 2500;
 }
 
@@ -670,7 +670,7 @@ public class GlaciteMiningTask : BaseGlaciteMiningTask
         [new() { ItemTag = "TITANIUM_DRILL_3", Name = "Titanium Drill DR-X555", Reason = "Breaking Power 9 drill - Glacite has 6000 block strength" }];
     protected override string HowTo =>
         "Mine Glacite in the Glacite Tunnels, which need Heart of the Mountain tier VII (Secret Railroad "
-        + "Pass) to enter. Glacite Mineshafts, which open from the tunnels, hold Glacite too and are tracked as their own task. "
+        + "Pass) to enter. Glacite Mineshafts, which open from the tunnels, hold Glacite too. "
         + "Watch the Cold hazard - it reaches 100 and kills you, so warm up regularly.";
     protected override double ActionsPerHour => 3000;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Glacite";

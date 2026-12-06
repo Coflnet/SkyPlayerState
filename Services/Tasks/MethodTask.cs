@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Coflnet.Sky.Commands.MC;
 using Period = Coflnet.Sky.PlayerState.Services.TrackedProfitService.Period;
@@ -429,6 +430,7 @@ public abstract class MethodTask : ProfitTask
                 var label = RequiredItemLabel(req);
                 var reasonPart = string.IsNullOrEmpty(req.Reason) ? "" : $" ({req.Reason})";
                 Add($"Get {label} first{reasonPart}.");
+                steps[^1].FromRequiredItem = true;
             }
         }
 
@@ -449,7 +451,7 @@ public abstract class MethodTask : ProfitTask
         if (tracked.Count > 0)
             Add($"You're doing it right when you start collecting: {TaskItemNames.ReadableList(tracked)}. That's what we track for your coins/hour.");
 
-        if (FormulaDrops.Count > 0)
+        if (FormulaDrops.Count > 0 && !HowToTellsToSell(HowTo))
         {
             var sellItems = TaskItemNames.ReadableList(FormulaDrops.OrderByDescending(d => d.RatePerHour).Take(3).Select(d => d.ItemTag));
             Add($"Sell {sellItems} on the Bazaar or Auction House.");
@@ -467,17 +469,44 @@ public abstract class MethodTask : ProfitTask
         return source.Distinct().Take(4).ToList();
     }
 
-    private static IEnumerable<string> SplitIntoSentences(string howTo)
+    /// <summary>
+    /// The how-to's sentences, one step each. A full stop ends a sentence only when whitespace or the end follows and
+    /// no parenthesis is open, so "(Pickonimbus, ...)" or "1.5" stay in one piece.
+    /// </summary>
+    internal static IEnumerable<string> SplitIntoSentences(string howTo)
     {
         if (string.IsNullOrWhiteSpace(howTo))
             yield break;
-        foreach (var raw in howTo.Split('.'))
+        var depth = 0;
+        var start = 0;
+        for (var i = 0; i < howTo.Length; i++)
         {
-            var sentence = raw.Trim();
-            if (sentence.Length > 0)
-                yield return sentence + ".";
+            depth = Math.Max(0, depth + ParenthesisChange(howTo[i]));
+            if (depth > 0 || !EndsSentence(howTo, i))
+                continue;
+            var sentence = howTo[start..(i + 1)].Trim();
+            start = i + 1;
+            if (sentence.Length > 1)
+                yield return sentence;
         }
+        var rest = howTo[start..].Trim();
+        if (rest.Length > 0)
+            yield return rest + ".";
     }
+
+    private static int ParenthesisChange(char c) => c == '(' ? 1 : c == ')' ? -1 : 0;
+
+    private static bool EndsSentence(string text, int index)
+    {
+        if (text[index] != '.' || (index > 0 && text[index - 1] == '.'))
+            return false;
+        return index + 1 == text.Length || char.IsWhiteSpace(text[index + 1]);
+    }
+
+    private static readonly Regex SellWord = new(@"\bsell", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>True when the how-to already tells the player to sell, so the generic sell step would say it twice.</summary>
+    private static bool HowToTellsToSell(string howTo) => !string.IsNullOrEmpty(howTo) && SellWord.IsMatch(howTo);
 
     /// <summary>
     /// Public accessor for tests to check if this task has formula drops
@@ -1328,6 +1357,8 @@ public abstract class MethodTask : ProfitTask
             Name = RequiredItemLabel(r),
             Reason = r.Reason,
             Category = r.Category,
+            Source = r.Source,
+            Placeable = r.Placeable,
             EstimatedPrice = (long)prices.GetValueOrDefault(r.ItemTag, 0)
         }).ToList();
     }

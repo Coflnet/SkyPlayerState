@@ -308,7 +308,7 @@ public class KuudraChestClaimsTask : BaseKuudraTask
     protected override double ActionsPerHour => 8;
     // one run per claim: the claim period counts as the time one run takes (7.5 minutes)
     protected override TimeSpan MinimumPeriodDuration => TimeSpan.FromHours(1 / ActionsPerHour);
-    protected override string HowTo => "Claim your Kuudra chest rewards after a run. Loot whose Kuudra tier is unknown shows up here; claims for a known tier are counted at that tier.";
+    protected override string HowTo => "Claim your Kuudra chest rewards after a run.";
     public override string Description =>
         "Claiming Kuudra chest loot (teeth, tentacles, mandibles, Kuudra armor) outside the instance when the run's tier is unknown.";
 }
