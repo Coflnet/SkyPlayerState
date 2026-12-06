@@ -131,11 +131,19 @@ SkyApi ──publish──> Redis channel mod:user:{userId} ──> SkyModComman
 | Slot | Content | Built by | Sent by |
 |---|---|---|---|
 | 2 | Bazaar orders | SkyModCommands `Services/BazaarOrderDisplay.cs` | SkyModCommands directly |
-| 3 | Goal guide | SkyApi `Services/Mod/GoalService.cs` with BFF `Services/Goals/GoalHud.cs` | SkyApi over the per-user channel |
+| 3 | Goal guide or advisor | Goals: SkyApi `Services/Mod/GoalService.cs` with BFF `Services/Goals/GoalHud.cs`. Advisor: SkyModCommands `Services/Guide/GuideDisplayRenderer.cs` from the focus snapshot | SkyModCommands `GuideSlot` (the only writer; SkyApi's goal display arrives over the per-user channel and is intercepted in `ModUserMessageHandler`) |
 
 Only lines carry hover text and clicks, never the title. The display needs mod version 2.x
 (`BazaarOrderDisplay.Supports`). The goal display is sent with a 600 s lifetime and re-sent when its hash
 changes. Goals are stored per user under the settings key `goals` (`GoalList`, with `FocusId`).
+
+Slot 3 in SkyModCommands (`Services/Guide/`): `GuideSlot` holds the latest goal display and the latest advisor
+display and shows the chosen source (remembered per user under the settings key `guideSlot`); without the
+advisor (old mod, `ModSettings.HideAdvisorDisplay`, not prem+) the goal display passes through unchanged.
+`GuideRefresher` pulls the focus snapshot (`RecommendationService`, generated client) after chat, tab,
+scoreboard, purse and bazaar order uploads (hook in `MinecraftSocket.InvokeCommand`, debounced to 10 s) and at
+the plan's `NextEventAt` (checked on the ping, never blocking); `GuideSlot.Tick` re-sends after 420 s. The chat
+view and all controls are `/cofl optimize` (alias `op`, `Commands/Guide/`), opt-in via `/cofl op` while `GuideGate.DefaultOn` is false; reads and writes need `SessionInfo.VerifiedMc`.
 
 ### Settings
 
@@ -171,8 +179,8 @@ changes. Goals are stored per user under the settings key `goals` (`GoalList`, w
 - Each service has `Client/generate.sh` with a `VERSION`. CI publishes the NuGet package when that file
   changes on `main`. A new or changed endpoint means bumping `VERSION`.
 - Consumers pick the version in their csproj. On 2026-12-05: PlayerState.Client is 0.25.0 in SkyUserState and
-  SkyApi, 0.24.0 in SkyModCommands and BFF; Api.Client is 0.8.1. SkyUserState `Client/generate.sh` is bumped
-  to 0.26.0 (recommendation routes), published once that change is merged.
+  SkyApi, 0.26.0 in SkyModCommands (recommendation routes, published), 0.24.0 in BFF (the mixed versions build);
+  Api.Client is 0.8.1.
 - A consumer cannot be built against an endpoint until the provider is merged and published. Do not replace
   the client with hand-written HTTP in the meantime.
 - After a fresh publish, restore with `--no-http-cache`.
