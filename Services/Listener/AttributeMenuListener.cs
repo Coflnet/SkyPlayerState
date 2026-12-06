@@ -1,6 +1,5 @@
 using System.Linq;
 using System.Threading.Tasks;
-using Coflnet.Sky.Core;
 
 namespace Coflnet.Sky.PlayerState.Services;
 
@@ -20,9 +19,9 @@ public class AttributeMenuListener : UpdateListener
             var fullName = s.ItemName;
             var levelRomanString = fullName!.Split(' ').Last();
             var name = fullName.Substring(2, fullName.Length - levelRomanString.Length - 3).Trim();
-            var parsed = Roman.From(levelRomanString);
-            return (name, parsed);
-        });
+            var known = RomanLevel.TryParse(levelRomanString, out var parsed);
+            return (name, parsed, known);
+        }).Where(s => s.known);
         foreach (var item in count)
         {
             args.currentState.ExtractedInfo.AttributeLevel ??= [];
