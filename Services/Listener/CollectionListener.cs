@@ -397,18 +397,15 @@ public class CollectionListener : UpdateListener
 
     private async Task HandleSackNotification(UpdateArgs args, string uploadedLine)
     {
+        await EnsureNameLookup(args);
+        // the ledger counts every real sack change, also the ones a transfer view explains
+        SackLedger.Apply(args.currentState, uploadedLine, args.msg.ReceivedAt, ParseSackLedgerEntries(uploadedLine));
         var lastTransferViewAt = args.currentState.ExtractedInfo.LastTransferViewAt;
         // default(DateTime) means no transfer view was ever seen - never "recent"
         if (lastTransferViewAt != default && args.msg.ReceivedAt - lastTransferViewAt <= SackNotificationTransferWindow)
         {
             LogIgnoredSackChange(args, uploadedLine);
             return;
-        }
-        if (NametoTagLookup == null)
-        {
-            var itemApi = args.GetService<Items.Client.Api.IItemsApi>();
-            var names = await itemApi.ItemNamesGetAsync();
-            NametoTagLookup = names.Where(g => g.Name != null).GroupBy(g => g.Name).Select(g => g.First()).ToDictionary(n => n.Name, n => n.Tag);
         }
         var lines = uploadedLine.Split('\n').Skip(1).Reverse().Skip(2).ToList();
         var craftIngredients = args.currentState.ExtractedInfo.LastCraftIngredients;
@@ -450,6 +447,31 @@ public class CollectionListener : UpdateListener
         }
         if (craftSkipped.Sum(c => Math.Abs(c.Count)) >= IgnoredSackLogMinimumCount)
             Logger.LogInformation("Ignored sack change after craft for {playerId}: {summary}", args.currentState.PlayerId, SummarizeSackChanges(craftSkipped));
+    }
+
+    private async Task EnsureNameLookup(UpdateArgs args)
+    {
+        if (NametoTagLookup != null)
+            return;
+        var itemApi = args.GetService<Items.Client.Api.IItemsApi>();
+        var names = await itemApi.ItemNamesGetAsync();
+        NametoTagLookup = names.Where(g => g.Name != null).GroupBy(g => g.Name).Select(g => g.First()).ToDictionary(n => n.Name, n => n.Tag);
+    }
+
+    /// <summary>The (tag, signed count) pairs of a sack notification whose item names are known.</summary>
+    private List<(string Tag, long Count)> ParseSackLedgerEntries(string uploadedLine)
+    {
+        var entries = new List<(string Tag, long Count)>();
+        foreach (var line in uploadedLine.Split('\n').Skip(1).Reverse().Skip(2))
+        {
+            var match = Regex.Match(line, @" ([+-]?[\d,]+) ([^(]+) ");
+            if (!match.Success || !long.TryParse(match.Groups[1].Value.Replace(",", ""), out var count))
+                continue;
+            var tag = NametoTagLookup?.GetValueOrDefault(SackItemName(match.Groups[2].Value));
+            if (tag != null)
+                entries.Add((tag, count));
+        }
+        return entries;
     }
 
     // Hypixel draws item icons from the Unicode Private Use Area, e.g. before every gemstone in a sack line

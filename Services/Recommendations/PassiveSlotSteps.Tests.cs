@@ -38,6 +38,29 @@ public class PassiveSlotStepsTests
     }
 
     [Test]
+    public void InventoryCounts_AddsTheSackLedgerToTheInventory()
+    {
+        var state = ForgeState(1, inventory: ("MOONDEW", 4));
+        state.ExtractedInfo.SackCounts = new() { ["MOONDEW"] = 8, ["COMPOST"] = 3 };
+
+        var counts = PassiveSlotSteps.InventoryCounts(state);
+
+        counts["MOONDEW"].Should().Be(12);
+        counts["COMPOST"].Should().Be(3);
+    }
+
+    [Test]
+    public async Task ForgeFill_CountsSackContentsAsOwned()
+    {
+        var state = ForgeState(2);
+        state.ExtractedInfo.SackCounts = new() { ["ENCHANTED_MITHRIL"] = 1000 };
+
+        var fill = await Fill(state, Pick("Refined Mithril", ingredients: ("ENCHANTED_MITHRIL", 100)));
+
+        fill.Steps.Where(s => s.Text.StartsWith("Buy")).Should().OnlyContain(s => s.Status == GuideStepStatus.Done);
+    }
+
+    [Test]
     public async Task ForgeFill_NamesTheItem_AndStartsItInEveryFreeSlot()
     {
         var fill = await Fill(ForgeState(6, inventory: ("ENCHANTED_MITHRIL", 600)), Pick("Refined Mithril", ingredients: ("ENCHANTED_MITHRIL", 100)));

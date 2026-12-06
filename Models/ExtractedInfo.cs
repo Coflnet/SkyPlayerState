@@ -327,6 +327,10 @@ public class ExtractedInfo
         BaseStats = extractedInfo.BaseStats == null ? null : new BaseStatsReading(extractedInfo.BaseStats);
         LivePet = extractedInfo.LivePet == null ? null : new GearPet(extractedInfo.LivePet);
         NucleusRun = extractedInfo.NucleusRun == null ? null : new NucleusRunState(extractedInfo.NucleusRun);
+        SackCounts = extractedInfo.SackCounts == null ? new() : new Dictionary<string, long>(extractedInfo.SackCounts);
+        SackProfileId = extractedInfo.SackProfileId;
+        LastSackMessage = extractedInfo.LastSackMessage;
+        LastSackMessageAt = extractedInfo.LastSackMessageAt;
     }
 
     /// <summary>
@@ -509,6 +513,22 @@ public class ExtractedInfo
     /// </summary>
     [Key(84)]
     public NucleusRunState? NucleusRun { get; set; }
+    /// <summary>
+    /// Sack ledger: item tag to the count the "[Sacks]" chat notifications added minus removed since tracking began on
+    /// <see cref="SackProfileId"/>. There is no baseline (the sacks' content is not readable), so this is a LOWER BOUND
+    /// of what the sacks hold: floored at 0, never above the real count unless a notification was missed in the other direction.
+    /// </summary>
+    [Key(85)]
+    public Dictionary<string, long> SackCounts { get; set; } = new();
+    /// <summary>Profile the <see cref="SackCounts"/> belong to; a different current profile starts a new ledger.</summary>
+    [Key(86)]
+    public Guid SackProfileId { get; set; }
+    /// <summary>Text of the last applied sack notification, to drop a redelivery of the same message.</summary>
+    [Key(87)]
+    public string? LastSackMessage { get; set; }
+    /// <summary>Message time of <see cref="LastSackMessage"/>.</summary>
+    [Key(88)]
+    public DateTime LastSackMessageAt { get; set; }
 }
 
 /// <summary>
