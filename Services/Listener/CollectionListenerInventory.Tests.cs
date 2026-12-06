@@ -1059,6 +1059,30 @@ public class CollectionListenerInventoryTests
         state.ItemsCollectedRecently.Should().BeEquivalentTo(new Dictionary<string, int> { ["FLAWED_PERIDOT_GEM"] = -1280 });
     }
 
+    [Test]
+    public async Task SackNotificationFillsTheSackLedgerAlsoRightAfterATransferView()
+    {
+        var state = new StateObject { PlayerId = "abc" };
+        await ProcessView(state, View("Wheat Sack", new(), StackableItem("ENCHANTED_WHEAT", 10)), Now);
+
+        await SackNotification(state, Now.AddSeconds(5));
+        await SackNotification(state, Now.AddSeconds(6), "Removed items:\n -20,000 Enchanted Wheat (Sack)\nfiller\nfiller");
+
+        state.ItemsCollectedRecently.Should().BeEmpty("the transfer view still explains the loot");
+        state.ExtractedInfo.SackCounts["ENCHANTED_WHEAT"].Should().Be(50_000);
+    }
+
+    [Test]
+    public async Task RedeliveredSackNotificationIsAppliedToTheLedgerOnce()
+    {
+        var state = new StateObject { PlayerId = "abc" };
+
+        await SackNotification(state, Now);
+        await SackNotification(state, Now.AddSeconds(1));
+
+        state.ExtractedInfo.SackCounts["ENCHANTED_WHEAT"].Should().Be(70_000);
+    }
+
     /// <summary>A supercraft of Fine gems takes the Flawed ones from the sack: still a conversion once the gem is found.</summary>
     [Test]
     public async Task SackGemstoneRemovalForASupercraftIsNotBooked()

@@ -310,9 +310,15 @@ public static class PassiveSlotSteps
     private static Material ToMaterial(string tag, string name, int required, int have)
         => new(tag, name ?? TaskItemNames.Readable(tag), required, Math.Max(0, required - have));
 
+    /// <summary>What the player already has: inventory plus the sack ledger (a lower bound, see <see cref="ExtractedInfo.SackCounts"/>).</summary>
     internal static Dictionary<string, int> InventoryCounts(StateObject state)
-        => (state?.Inventory ?? []).Where(i => !string.IsNullOrEmpty(i?.Tag))
+    {
+        var counts = (state?.Inventory ?? []).Where(i => !string.IsNullOrEmpty(i?.Tag))
             .GroupBy(i => i.Tag).ToDictionary(g => g.Key, g => g.Sum(i => i.Count ?? 1));
+        foreach (var (tag, count) in state?.ExtractedInfo?.SackCounts ?? [])
+            counts[tag] = (int)Math.Min(int.MaxValue, counts.GetValueOrDefault(tag) + count);
+        return counts;
+    }
 
     /// <summary>
     /// With a cookie /bz opens the item from anywhere; without one the Bazaar is only in the Hub, where the command

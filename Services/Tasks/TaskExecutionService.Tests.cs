@@ -391,4 +391,47 @@ public class TaskExecutionServicePlayerReadsTests
         reads.Snapshot.Should().BeNull();
         reads.History.Should().HaveCount(1);
     }
+
+    [Test]
+    public async Task LoadPlayerReads_TimedOutSnapshot_FillsTheCacheForTheNextPlan()
+    {
+        var release = new TaskCompletionSource<PlayerProfileSnapshot>();
+        var downloads = 0;
+        var snapshots = new ProfileSnapshotService(_ => { downloads++; return release.Task; });
+        var service = Service(Profit(() => Task.FromResult(new List<Period>())), snapshots);
+        var uuid = Guid.NewGuid().ToString("N");
+        var state = new StateObject { PlayerId = "Ekwav" };
+
+        var first = await service.LoadPlayerReads(state, uuid, default);
+        first.Snapshot.Should().BeNull("the download is slower than the optional read timeout");
+        release.SetResult(new PlayerProfileSnapshot { SkyBlockLevel = 250 });
+        var second = await service.LoadPlayerReads(state, uuid, default);
+
+        second.Snapshot.SkyBlockLevel.Should().Be(250);
+        downloads.Should().Be(1, "the timed out download kept running instead of restarting");
+    }
+
+    [Test]
+    public async Task LoadPlayerReads_TimedOutSnapshotThatLaterFails_RaisesNoUnobservedException()
+    {
+        var fail = new TaskCompletionSource<PlayerProfileSnapshot>();
+        var service = Service(Profit(() => Task.FromResult(new List<Period>())), new SlowSnapshotService(() => fail.Task));
+        var unobserved = 0;
+        EventHandler<UnobservedTaskExceptionEventArgs> handler = (_, _) => unobserved++;
+        TaskScheduler.UnobservedTaskException += handler;
+        try
+        {
+            await service.LoadPlayerReads(new StateObject { PlayerId = "Ekwav" }, Guid.NewGuid().ToString("N"), default);
+            fail.SetException(new Exception("late failure"));
+            await Task.Delay(50);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= handler;
+        }
+
+        unobserved.Should().Be(0);
+    }
 }

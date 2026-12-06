@@ -28,16 +28,25 @@ public class ProfileSnapshotService
     private readonly RestClient profileClient;
     private readonly ILogger<ProfileSnapshotService> logger;
     private readonly ConcurrentDictionary<string, (Task<PlayerProfileSnapshot> Task, DateTime At)> cache = new();
+    private readonly Func<string, Task<PlayerProfileSnapshot>> loader;
 
     public ProfileSnapshotService(IConfiguration config, ILogger<ProfileSnapshotService> logger)
     {
         profileClient = new RestClient(config["PROFILE_BASE_URL"] ?? "http://localhost:5014");
         this.logger = logger;
+        loader = Load;
+    }
+
+    /// <summary>For tests of the cache: the download is replaced by <paramref name="loader"/>.</summary>
+    internal ProfileSnapshotService(Func<string, Task<PlayerProfileSnapshot>> loader)
+    {
+        this.loader = loader;
     }
 
     /// <summary>For tests that replace <see cref="Get"/>.</summary>
     protected ProfileSnapshotService()
     {
+        loader = Load;
     }
 
     /// <summary>The snapshot for a player uuid (any format <see cref="Guid.TryParse(string, out Guid)"/> accepts), null when unavailable.</summary>
@@ -51,7 +60,7 @@ public class ProfileSnapshotService
             return entry.Task;
         if (cache.Count > MaxEntries) // eviction safety net, well above the live player cap
             cache.Clear();
-        var task = Load(key);
+        var task = loader(key);
         cache[key] = (task, now);
         return task;
     }

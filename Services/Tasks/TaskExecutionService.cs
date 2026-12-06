@@ -364,12 +364,16 @@ public class TaskExecutionService
     private async Task<T> LoadOptional<T>(Func<Task<T>> operation, T fallback, string name, string playerId,
         TimeSpan timeout, CancellationToken cancellationToken)
     {
+        Task<T> running = null;
         try
         {
-            return await operation().WaitAsync(timeout, cancellationToken);
+            running = operation();
+            return await running.WaitAsync(timeout, cancellationToken);
         }
         catch (TimeoutException e)
         {
+            // the read keeps running (a cache fill); a later failure of it must not become an unobserved exception
+            _ = running.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
             logger.LogWarning(e, "{name} timed out for {player}; continuing without it", name, playerId);
         }
         catch (Exception e) when (e is not OperationCanceledException)
