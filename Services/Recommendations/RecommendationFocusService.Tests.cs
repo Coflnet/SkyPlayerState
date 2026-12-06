@@ -774,6 +774,41 @@ public class RecommendationFocusServiceTests
     }
 
     [Test]
+    public void ContentHash_IgnoresTheOrderStepTextsOfQueueEntries_ButNotWhetherTheyResume()
+    {
+        // regression: queue entries kept their buy steps, so every inventory change moved a text and the revision
+        var queued = Item("a", "first");
+        queued.Steps = [OpenBuyOrdersTests.BuyStep(64, "Buy 64× Moondew")];
+        var snapshot = new FocusSnapshot { Focus = Item("b", "next"), Status = FocusStatuses.Ok, Queue = [queued] };
+        var before = RecommendationFocusService.ContentHash(snapshot);
+
+        queued.Steps[0].Text = "Buy 60× Moondew";
+        RecommendationFocusService.ContentHash(snapshot).Should().Be(before);
+
+        queued.Steps = [new GuideStep { Text = "Claim 64× Moondew from your Bazaar orders", Status = GuideStepStatus.Todo }];
+        RecommendationFocusService.ContentHash(snapshot).Should().NotBe(before);
+    }
+
+    [Test]
+    public void PushPlan_NeverOffersASlimQueueEntry_AsTheActiveTaskFocus()
+    {
+        // regression: after the order recheck put a queued (slim) task first, a push could show it as the focus
+        var stored = new FocusSnapshot
+        {
+            Focus = Item("task", "gold", RecommendationTypes.ActiveTask),
+            Queue = [Item("task", "mithril", RecommendationTypes.ActiveTask)]
+        };
+        var plan = RecommendationFocusService.PlanOf(stored);
+        plan.ActiveTaskAlternatives.Single().IsSlim.Should().BeTrue();
+
+        (plan.ActiveTask, plan.ActiveTaskAlternatives) = (plan.ActiveTaskAlternatives[0], [plan.ActiveTask]);
+
+        RecommendationFocusService.FullActiveTask(plan).Id.Should().Be("task:gold");
+        plan.ActiveTaskAlternatives.Clear();
+        RecommendationFocusService.FullActiveTask(plan).Should().BeNull();
+    }
+
+    [Test]
     public async Task PinnedWaitingItem_StaysPinned_AndSaysItWaits()
     {
         var state = State();
@@ -786,7 +821,7 @@ public class RecommendationFocusServiceTests
         snapshot.Pinned.Should().BeTrue();
         snapshot.Status.Should().Be(FocusStatuses.Ok);
         snapshot.Focus.Id.Should().Be("a:first");
-        snapshot.Focus.LiveStatus.Should().Be("Waiting for your buy order: 64 of 64 Moondew left");
+        snapshot.Focus.LiveStatus.Should().Be("Waiting for your buy order: 64 of 64 Moondew still to fill");
         (await focus.Get(Player, default)).Focus.Id.Should().Be("a:first", "a pin does not move on while it waits");
     }
 }

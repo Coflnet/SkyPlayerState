@@ -97,6 +97,16 @@ public class PassiveBudgetTests
     }
 
     [Test]
+    public async Task Budget_AFlipOrderBiggerThanThePlan_DoesNotMakeThePickFree()
+    {
+        // regression: a big flip order of an ingredient zeroed the missing cost of the pick
+        var state = ForgeState(6, 10_000_000);
+        state.BazaarOffers = [OpenBuyOrdersTests.BuyOrder(71_680, tag: "GLOSSY_GEMSTONE", name: "Glossy Gemstone")];
+
+        (await Fill(state, null, Pick("Jade Belt", 48_000_000))).Should().BeNull("half of 10M buys no 48M craft");
+    }
+
+    [Test]
     public async Task Budget_NothingFits_NoForgeStartItem()
     {
         var fill = await Fill(ForgeState(6, Purse), null, Pick("Jade Belt", 48_000_000), Pick("Other", 40_000_000));

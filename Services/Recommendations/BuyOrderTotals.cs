@@ -31,13 +31,26 @@ public readonly record struct BuyOrderTotals(int Unfilled, int Ordered, int Uncl
     }
 
     /// <summary>
-    /// Per item tag, what the orders bring in: unfilled on open orders plus filled but unclaimed. Orders without a tag are
-    /// left out. Budget math counts these as stock, so placing the orders the advisor asked for does not change its pick.
+    /// Per item tag of <paramref name="required"/>, what the orders bring in: unfilled on open orders plus filled but
+    /// unclaimed, at most the required count. Budget math counts these as stock, so placing the orders the advisor asked
+    /// for does not change its pick. An order bigger than the requirement was not placed for it (a flip order) and does
+    /// not count; orders without a tag are left out.
     /// </summary>
-    public static Dictionary<string, int> IncomingByTag(StateObject state, DateTime now)
-        => BuyOrders(state).Where(o => !string.IsNullOrEmpty(o.ItemTag))
+    public static Dictionary<string, int> IncomingByTag(StateObject state, DateTime now, IReadOnlyDictionary<string, int> required)
+        => BuyOrders(state).Where(o => !string.IsNullOrEmpty(o.ItemTag) && o.Amount <= required.GetValueOrDefault(o.ItemTag))
             .GroupBy(o => o.ItemTag)
-            .ToDictionary(g => g.Key, g => Clamp(g.Sum(o => (IsFilling(o, now) ? o.Amount - o.FilledAmount : 0) + UnclaimedOf(o))));
+            .ToDictionary(g => g.Key, g => Math.Min(required[g.Key], Clamp(g.Sum(o => Incoming(o, now)))));
+
+    /// <summary>
+    /// Filled items of the item's buy orders: every order still listed plus those closed at or after
+    /// <paramref name="since"/> (claiming a whole order or cancelling one moves it to the closed orders), claimed or not.
+    /// The difference of two readings with the same <paramref name="since"/> is what filled in between.
+    /// </summary>
+    public static long FilledSince(StateObject state, string tag, string name, DateTime since)
+        => BuyOrders(state).Concat(ClosedSince(state, since))
+            .DistinctBy(o => (o.Created, o.ItemName, o.Amount))
+            .Where(o => Matches(o, tag, name))
+            .Sum(o => o.FilledAmount);
 
     /// <summary>In-game name to tag, from the orders that know both.</summary>
     public static IEnumerable<(string Name, string Tag)> NamedTags(StateObject state)
@@ -45,6 +58,11 @@ public readonly record struct BuyOrderTotals(int Unfilled, int Ordered, int Uncl
             .Select(o => (Plain(o.ItemName), o.ItemTag));
 
     private static IEnumerable<Offer> BuyOrders(StateObject state) => (state?.BazaarOffers ?? []).Where(o => o != null && !o.IsSell);
+
+    private static IEnumerable<Offer> ClosedSince(StateObject state, DateTime since)
+        => (state?.ClosedBazaarOffers ?? []).Where(o => o != null && !o.IsSell && o.ClosedAt >= since);
+
+    private static long Incoming(Offer order, DateTime now) => (IsFilling(order, now) ? order.Amount - order.FilledAmount : 0) + UnclaimedOf(order);
 
     /// <summary>Can still fill: not expired, closed or older than <see cref="MaxOrderAge"/>, and not full.</summary>
     private static bool IsFilling(Offer order, DateTime now)

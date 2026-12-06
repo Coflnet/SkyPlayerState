@@ -200,7 +200,7 @@ public class ActiveTaskProviderTests
 
         var item = (await new ActiveTaskProvider().Evaluate(Context(state, tasks), default)).Single();
 
-        item.Steps[0].Text.Should().Be("Waiting for your buy order: 3 of 3 Moondew left");
+        item.Steps[0].Text.Should().Be("Waiting for your buy order: 3 of 3 Moondew still to fill");
         item.DueAt.Should().Be(Now + OpenBuyOrders.WaitingRecheck);
     }
 

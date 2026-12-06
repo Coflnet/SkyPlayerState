@@ -13,21 +13,18 @@ internal sealed class OrderPools
 {
     private readonly RecommendationContext ctx;
     private readonly Dictionary<string, string> tagsByName = new(StringComparer.OrdinalIgnoreCase);
-    private readonly IReadOnlyDictionary<string, int> claimedBefore;
     private readonly Dictionary<string, Pool> pools = new(StringComparer.Ordinal);
 
-    /// <param name="claimedBefore">Per item name, unclaimed items an earlier build already credited (a recheck counts only newer fills toward the need).</param>
-    public OrderPools(RecommendationContext ctx, IEnumerable<GuideStep> steps, IReadOnlyDictionary<string, int> claimedBefore = null)
+    public OrderPools(RecommendationContext ctx, IEnumerable<GuideStep> steps)
     {
         this.ctx = ctx;
-        this.claimedBefore = claimedBefore ?? new Dictionary<string, int>();
         var named = steps.Select(s => s.Purchase).Where(p => p != null && !string.IsNullOrEmpty(p.Tag) && !string.IsNullOrWhiteSpace(p.Name))
             .Select(p => (Name: p.Name.Trim(), p.Tag)).Concat(BuyOrderTotals.NamedTags(ctx.State));
         foreach (var (name, tag) in named)
             tagsByName.TryAdd(name, tag);
     }
 
-    /// <summary>The step with the orders of its item counted in: a claim step first when there is one to show, then the step itself (reduced, waiting or annotated) unless the unclaimed items cover it.</summary>
+    /// <summary>A fresh step with the orders of its item counted in: a claim step first when there is one to show, then the step itself (reduced, waiting or annotated) unless the unclaimed items cover it.</summary>
     public IEnumerable<GuideStep> Adjusted(GuideStep step)
     {
         if (!IsBazaarBuyToDo(step))
@@ -37,25 +34,66 @@ internal sealed class OrderPools
             return [step];
         var claim = pool.TakeClaimStep(step.Purchase, ctx);
         var main = step.Purchase.Amount is int need ? Allocate(step, need, pool) : OpenBuyOrders.Annotated(step, pool.UnfilledLeft);
-        return new[] { claim, main }.Where(s => s != null);
+        return Present(claim, main);
     }
+
+    /// <summary>
+    /// A waiting step against the current orders: what filled since it was counted (claimed or not, closed orders too)
+    /// is credited, shared out like the orders over the waiting steps of the item; the rest still on order keeps it
+    /// waiting, and what no order covers any more is to buy again. A step still waiting afterwards has used up every
+    /// fill, so its new baseline is the current filled count.
+    /// </summary>
+    public IEnumerable<GuideStep> Rechecked(GuideStep waiting)
+    {
+        var purchase = waiting.Purchase;
+        var pool = PoolOf(purchase);
+        var countedAt = purchase.OrderCountedAt ?? ctx.Now;
+        var filled = BuyOrderTotals.FilledSince(ctx.State, pool.Tag, pool.Name, countedAt);
+        pool.FillsLeft ??= Math.Max(0, filled - (purchase.OrderFilledBaseline ?? filled));
+        var credit = pool.TakeFills(purchase.OnOrder.Value);
+        var claim = pool.TakeClaimStep(purchase, ctx);
+        var main = StillNeeded(waiting, purchase.OnOrder.Value - credit, pool, new OrderMark(filled, countedAt));
+        return Present(claim, main);
+    }
+
+    /// <summary>A claim step against the current orders: shown for what is unclaimed now, dropped when nothing is.</summary>
+    public IEnumerable<GuideStep> Reclaimed(GuideStep claim)
+    {
+        var purchase = new StepPurchase { Name = OpenBuyOrders.ClaimName(claim) };
+        return Present(PoolOf(purchase).TakeClaimStep(purchase, ctx), null);
+    }
+
+    private static IEnumerable<GuideStep> Present(GuideStep first, GuideStep second) => new[] { first, second }.Where(s => s != null);
 
     private static bool IsBazaarBuyToDo(GuideStep step)
         => step.Status == GuideStepStatus.Todo && step.Purchase?.Market == PurchaseMarkets.Bazaar && step.Purchase.OnOrder == null
            && (!string.IsNullOrEmpty(step.Purchase.Tag) || !string.IsNullOrWhiteSpace(step.Purchase.Name));
 
     /// <summary>Unclaimed first (owned), then unfilled up to what is left; the rest is still to buy.</summary>
-    private static GuideStep Allocate(GuideStep step, int need, Pool pool)
+    private GuideStep Allocate(GuideStep step, int need, Pool pool)
     {
         var credited = Math.Min(pool.ClaimLeft, need);
         pool.ClaimLeft -= credited;
         var remaining = need - credited;
-        var onOrder = Math.Min(pool.UnfilledLeft, remaining);
-        pool.UnfilledLeft -= onOrder;
+        var onOrder = pool.TakeUnfilled(remaining);
         var toBuy = remaining - onOrder;
         if (toBuy > 0)
             return OpenBuyOrders.Reduced(step, need, toBuy, onOrder);
-        return onOrder > 0 ? OpenBuyOrders.Waiting(step, onOrder, pool.Totals) : null;
+        if (onOrder == 0)
+            return null;
+        var mark = new OrderMark(BuyOrderTotals.FilledSince(ctx.State, pool.Tag, pool.Name, ctx.Now), ctx.Now);
+        return OpenBuyOrders.Waiting(step, need, onOrder, mark);
+    }
+
+    private static GuideStep StillNeeded(GuideStep waiting, int remaining, Pool pool, OrderMark mark)
+    {
+        if (remaining <= 0)
+            return null;
+        var onOrder = pool.TakeUnfilled(remaining);
+        var toBuy = remaining - onOrder;
+        if (toBuy > 0)
+            return OpenBuyOrders.BuyAgain(waiting, toBuy, onOrder);
+        return OpenBuyOrders.Waiting(waiting, waiting.Total ?? remaining, onOrder, mark);
     }
 
     private Pool PoolOf(StepPurchase purchase)
@@ -65,17 +103,34 @@ internal sealed class OrderPools
         var key = tag ?? "name:" + name?.ToLowerInvariant();
         if (pools.TryGetValue(key, out var pool))
             return pool;
-        var totals = BuyOrderTotals.For(ctx.State, tag, name, ctx.Now);
-        var credit = Math.Max(0, totals.Unclaimed - (name == null ? 0 : claimedBefore.GetValueOrDefault(name)));
-        return pools[key] = new Pool(totals) { ClaimLeft = credit, UnfilledLeft = totals.Unfilled };
+        return pools[key] = new Pool(tag, name, BuyOrderTotals.For(ctx.State, tag, name, ctx.Now));
     }
 
-    private sealed class Pool(BuyOrderTotals totals)
+    private sealed class Pool(string tag, string name, BuyOrderTotals totals)
     {
+        public string Tag { get; } = tag;
+        public string Name { get; } = name;
         public BuyOrderTotals Totals { get; } = totals;
-        public int ClaimLeft { get; set; }
-        public int UnfilledLeft { get; set; }
+        public int ClaimLeft { get; set; } = totals.Unclaimed;
+        public int UnfilledLeft { get; private set; } = totals.Unfilled;
+        /// <summary>Fills since the waiting steps were counted that no step took yet; null before the first recheck.</summary>
+        public long? FillsLeft { get; set; }
         private bool claimShown;
+
+        public int TakeFills(int wanted)
+        {
+            var taken = (int)Math.Min(FillsLeft ?? 0, wanted);
+            FillsLeft -= taken;
+            return taken;
+        }
+
+        /// <summary>Up to <paramref name="wanted"/> of the unfilled items not counted by an earlier step.</summary>
+        public int TakeUnfilled(int wanted)
+        {
+            var taken = Math.Min(UnfilledLeft, wanted);
+            UnfilledLeft -= taken;
+            return taken;
+        }
 
         /// <summary>The item's one claim step, for every unclaimed item; null once shown or without any.</summary>
         public GuideStep TakeClaimStep(StepPurchase purchase, RecommendationContext ctx)
@@ -87,3 +142,6 @@ internal sealed class OrderPools
         }
     }
 }
+
+/// <summary>The filled count of an item's orders when a wait was counted (see <see cref="StepPurchase.OrderFilledBaseline"/>).</summary>
+internal readonly record struct OrderMark(long FilledBaseline, DateTime CountedAt);

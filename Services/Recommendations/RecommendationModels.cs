@@ -135,6 +135,12 @@ public class Recommendation
 
     /// <summary>A copy sharing the nested objects, for changing top-level fields of an item a cached plan holds.</summary>
     internal Recommendation ShallowCopy() => (Recommendation)MemberwiseClone();
+
+    /// <summary>
+    /// A queue entry of a stored snapshot (title, value and order steps only): a push may recheck and sort it but never
+    /// shows it as the focus. Not serialized.
+    /// </summary>
+    internal bool IsSlim { get; set; }
 }
 
 /// <summary>A step with progress (TaskStep has no status, so it cannot show progress).</summary>
@@ -144,6 +150,7 @@ public class GuideStep
     public string OnClick { get; set; }
     /// <summary>One of <see cref="GuideStepStatus"/>.</summary>
     public string Status { get; set; }
+    /// <summary>Progress; on a step waiting for its buy order the items no longer to fill of its need (<see cref="Total"/>).</summary>
     public int? Done { get; set; }
     public int? Total { get; set; }
     /// <summary>What the step tells the player to buy; null for every other step. Kept on done steps, consumers filter by <see cref="Status"/>.</summary>
@@ -172,6 +179,14 @@ public class StepPurchase
     /// unclaimed items count as owned and get their own claim step.
     /// </summary>
     public int? OnOrder { get; set; }
+    /// <summary>
+    /// Bookkeeping of a step waiting for its buy order, for displays to ignore: the item's filled order count
+    /// (<see cref="BuyOrderTotals.FilledSince"/>) when the wait was counted. Fills beyond it count toward the step,
+    /// claimed or not.
+    /// </summary>
+    public long? OrderFilledBaseline { get; set; }
+    /// <summary>When <see cref="OrderFilledBaseline"/> was counted; orders closed since then still count their fills.</summary>
+    public DateTime? OrderCountedAt { get; set; }
     /// <summary>One of <see cref="PurchaseMarkets"/>.</summary>
     public string Market { get; set; }
 }

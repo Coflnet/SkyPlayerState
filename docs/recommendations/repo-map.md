@@ -123,7 +123,9 @@ mod ──HTTP──────> SkyApi ───────────┘  c
   stack may still show as missing) and the player's open Bazaar buy orders; `null` when the step does not know it
   (composter and task `/bz` clicks; prep gear "Get X" is 1); 0 on a step waiting for its buy order. `onOrder` (client
   0.28.0) is the unfilled count of the open buy orders the step counts on, capped at what the step still needs and split
-  over the steps of the same item; null without one or when the need is unknown (`OpenBuyOrders`, see plan.md).
+  over the steps of the same item; null without one or when the need is unknown (`OpenBuyOrders`, see plan.md). A waiting
+  step also carries `orderFilledBaseline`/`orderCountedAt` (bookkeeping for the recheck, displays ignore them) and its
+  progress in `GuideStep.done`/`total`.
 - Focus push (WP3, `Services/Recommendations/Push/`): after an update with a `UserId` is applied to a real
   state, `FocusPushService` schedules (400 ms debounce, coalescing) a re-evaluation for players whose mod read
   the focus within 15 min, on a copy taken under the per-player lock. A changed focus is stamped as a new

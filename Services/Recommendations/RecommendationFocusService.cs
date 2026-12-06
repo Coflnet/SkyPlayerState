@@ -89,9 +89,14 @@ public class RecommendationFocusService
         return await Stamp(ctx, snapshot, ReadMode.PushFrom(null));
     }
 
-    /// <summary>A plan made of a snapshot's focus and queue, in their order; every kind in it counts as answered.</summary>
+    /// <summary>
+    /// A plan made of a snapshot's focus and queue, in their order; every kind in it counts as answered. The queue
+    /// entries are marked <see cref="Recommendation.IsSlim"/>: they lack what a focus shows.
+    /// </summary>
     internal static RecommendationPlan PlanOf(FocusSnapshot stored)
     {
+        foreach (var queued in (stored.Queue ?? []).Where(i => i != null))
+            queued.IsSlim = true;
         var items = new[] { stored.Focus }.Concat(stored.Queue ?? []).Where(i => i != null).ToList();
         var tasks = items.Where(i => i.Type == RecommendationTypes.ActiveTask).ToList();
         return new RecommendationPlan
@@ -228,7 +233,7 @@ public class RecommendationFocusService
         var view = await LoadPlan(ctx, deadline, mode, ct);
         var refresher = new KindRefresher(engine, ctx.WithoutTasks(), view, ct);
         var focus = await StillCurrent(current, refresher, ctx)
-            ?? await FirstStillDue(view.Plan, refresher, ctx.Now) ?? view.Plan.ActiveTask;
+            ?? await FirstStillDue(view.Plan, refresher, ctx.Now) ?? FullActiveTask(view.Plan);
         return new FocusSnapshot
         {
             Focus = focus,
@@ -237,15 +242,29 @@ public class RecommendationFocusService
         };
     }
 
-    /// <summary>Without a focus: idle when every provider answered and found nothing, unavailable when data or a provider is missing.</summary>
+    /// <summary>
+    /// The active task, or the first alternative, that is a whole item: in a push the plan's tasks come from the
+    /// stored queue, and the order recheck may have put a slim entry first.
+    /// </summary>
+    internal static Recommendation FullActiveTask(RecommendationPlan plan)
+        => new[] { plan.ActiveTask }.Concat(plan.ActiveTaskAlternatives).FirstOrDefault(i => i is { IsSlim: false });
+
+    /// <summary>
+    /// Without a focus: idle when every provider answered and found nothing, unavailable when data or a provider is
+    /// missing, or when only slim queue entries are left (a push cannot show them; the next GET builds them in full).
+    /// </summary>
     private static string AutomaticStatus(RecommendationContext ctx, PlanView view, Recommendation focus)
     {
         if (focus != null)
             return FocusStatuses.Ok;
         var failed = view.Plan.ProviderStatus.Any(s => s.State is ProviderStates.Failed or ProviderStates.Timeout);
+        var slimLeft = HasSlim(view.Plan);
         // a focus-scope plan lacks the task-list providers, so it cannot tell that nothing is to do
-        return ctx.State == null || view.FocusScope || failed ? FocusStatuses.Unavailable : FocusStatuses.Idle;
+        return ctx.State == null || view.FocusScope || failed || slimLeft ? FocusStatuses.Unavailable : FocusStatuses.Idle;
     }
+
+    private static bool HasSlim(RecommendationPlan plan)
+        => plan.Checklist.Concat(plan.ActiveTaskAlternatives).Append(plan.ActiveTask).Any(i => i is { IsSlim: true });
 
     private async Task<FocusSnapshot> Pinned(RecommendationContext ctx, RecommendationKindInfo kind, string itemId, Deadline deadline,
         ReadMode mode, CancellationToken ct)
@@ -349,8 +368,10 @@ public class RecommendationFocusService
         foreach (var candidate in plan.Checklist.Where(i => i.IsDue(now)).Take(MaxCandidates))
         {
             var evaluation = await refresher.Items(candidate.Kind);
-            if (!evaluation.Ok)
+            if (!evaluation.Ok && !candidate.IsSlim)
                 return candidate; // the re-evaluation failed or ran out of budget: trust the plan
+            if (!evaluation.Ok)
+                continue; // a slim queue entry of a push is never shown as the focus
             var items = evaluation.Items;
             var current = items.FirstOrDefault(i => i.Id == candidate.Id && i.IsDue(now))
                 ?? items.FirstOrDefault(i => i.IsDue(now) && RecommendationTypes.IsChecklist(i.Type));
@@ -395,7 +416,7 @@ public class RecommendationFocusService
     /// </summary>
     internal static string ContentHash(FocusSnapshot snapshot)
     {
-        var content = new { snapshot.Pinned, snapshot.Status, Focus = HashView(snapshot.Focus), Queue = snapshot.Queue.Select(HashView) };
+        var content = new { snapshot.Pinned, snapshot.Status, Focus = HashView(snapshot.Focus), Queue = snapshot.Queue.Select(QueueHashView) };
         var json = JsonSerializer.Serialize(content);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
     }
@@ -413,6 +434,19 @@ public class RecommendationFocusService
         DueAt = DueMinute(item),
         Live = item.LiveStatus != null,
         Steps = item.Steps?.Select(s => new { s.Text, s.Status, s.Done, s.Total }),
+        Value = HashValue(item.Value)
+    };
+
+    /// <summary>
+    /// A queue entry as the display shows it: its order steps are kept for rechecks only, so their texts (which move with
+    /// every inventory or sack change) are left out; only whether it waits or can resume counts.
+    /// </summary>
+    private static object QueueHashView(Recommendation item) => item == null ? null : new
+    {
+        item.Kind, item.Id, item.Type, item.Title, item.Affordable,
+        DueAt = DueMinute(item),
+        Waiting = OpenBuyOrders.IsWaiting(item),
+        Resumable = OpenBuyOrders.IsResumable(item),
         Value = HashValue(item.Value)
     };
 

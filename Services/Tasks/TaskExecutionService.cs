@@ -387,11 +387,12 @@ public class TaskExecutionService
 
     /// <summary>
     /// A read left running (timeout, or the request was cancelled) keeps going, e.g. as a cache fill; a later failure of
-    /// it must not become an unobserved task exception.
+    /// it must not become an unobserved task exception. Anything not completed successfully is observed: a read that
+    /// failed just after the check would otherwise slip through.
     /// </summary>
     internal static void ObserveIfRunning(Task running)
     {
-        if (running is { IsCompleted: false })
+        if (running is { IsCompletedSuccessfully: false })
             _ = running.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
     }
 

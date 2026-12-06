@@ -365,22 +365,29 @@ same slot and the same layout, so there is one guide on screen, not two.
   unclaimed items are owned and get one step "Claim N× X from your Bazaar orders" before the first; unfilled items cover
   what is left up to the step's need (`StepPurchase.OnOrder`, so a 71,680 flip order counts as 64 for a 64 step),
   `Amount` is what is left to buy beyond them ("Buy 40× X, 24 on order"); with nothing left the step waits ("Waiting
-  for your buy order: 24 of 64 Moondew left", status doing, Amount 0, purchase kept so SkyApi can offer the rest
-  instantly). Prep gear "Get X" needs 1. A step whose need is unknown (composter fill, a task's own `/bz` click) keeps
+  for your buy order: 24 of 64 Moondew still to fill": the step's own share and need, never the whole order; status
+  doing, Amount 0, Done/Total its progress, purchase kept so SkyApi can offer the rest instantly). Prep gear "Get X" needs 1. A step whose need is unknown (composter fill, a task's own `/bz` click) keeps
   its instruction with "(N on order)" appended, never waits, and does not keep the item from waiting on another step of
   the same item. The forge and Kat budget count unfilled and unclaimed order items as stock
-  (`PassiveSlotSteps.StockCounts`), so placing the orders a plan asks for does not drop or switch the pick. An item whose only open buy steps wait is not actionable: `DueAt` is
+  (`PassiveSlotSteps.StockCounts`), so placing the orders a plan asks for does not drop or switch the pick; per tag at
+  most what the plan requires (forge: the most one pick needs for every free slot), and an order bigger than that (a flip
+  order) does not count. An item whose only open buy steps wait is not actionable: `DueAt` is
   set `OpenBuyOrders.WaitingRecheck` (3 min) ahead and `LiveStatus` says it waits (a pin keeps it, showing that), the
   automatic focus moves on, a waiting active task makes way for the next actionable alternative
   (`RecommendationPlanBuilder.OrderActiveTasks`), and `NextEventAt` includes active tasks so the display asks again.
   Cached and fallback plans are checked against the current orders on every read (`RecommendationEngine.WithCurrentOrders`
-  → `OpenBuyOrders.Recheck`, which rebuilds each waiting step from what it still needed: a claim, still waiting, or a buy
-  step again when the order is gone without its items), so a filled order makes the item due at once; an item with a
-  claim step to do comes first in the queue and the checklist but never replaces the current focus by itself. Queue
-  entries keep their buy and claim steps (`OpenBuyOrders.OrderSteps`) so a push from the stored snapshot rechecks them
-  too. The waiting `DueAt` moves on every evaluation, so the content and focus hashes leave it out for waiting items
-  (the revision does not change every minute while something waits); companions are dropped when the recheck puts
-  another active task first.
+  → `OpenBuyOrders.Recheck`), so a filled order makes the item due at once. A waiting step stores the item's filled count
+  when it was counted (`StepPurchase.OrderFilledBaseline`, `OrderCountedAt`); the recheck credits what filled since,
+  claimed or not, over the listed orders and those closed since (`BuyOrderTotals.FilledSince`, a fully claimed or
+  cancelled order moves to `ClosedBazaarOffers`), shared out over the item's waiting steps. The rest keeps waiting while
+  orders cover it and is to buy again when they no longer do (cancelled or vanished without fills). Claim steps follow
+  what is unclaimed now (shrink, or drop once claimed). An item with a claim step to do comes first in the queue and the
+  checklist but never replaces the current focus by itself. Queue entries keep their buy and claim steps
+  (`OpenBuyOrders.OrderSteps`) so a push from the stored snapshot rechecks them too; the content hash leaves their step
+  texts out (only whether they wait or can resume counts), and a push never shows such a slim entry as the focus
+  (`Recommendation.IsSlim`; with only slim entries left the push status is unavailable and the next GET builds them).
+  The waiting `DueAt` moves on every evaluation, so the hashes leave it out for waiting items (the revision does not
+  change every minute while something waits); companions are dropped when the recheck puts another active task first.
 - **Newcomer prep (`PrepSteps`):** tasks without personal history (`Breakdown.Source != "player_data"`) buy consumables
   for `PrepSteps.NewcomerSupplyMinutes` (15) minutes, `ceil(rate / 4)`, "Buy N× X (enough for 15 minutes)"; below 1 in
   15 minutes it is "Have 1× X ready". Tasks with history get no prep steps.

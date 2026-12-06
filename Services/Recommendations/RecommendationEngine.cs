@@ -258,12 +258,13 @@ public class RecommendationEngine
         var checklistChanged = !checklist.SequenceEqual(plan.Checklist);
         if (!checklistChanged && ordered.SequenceEqual(tasks))
             return plan;
+        // companions belong to the task they were built for; a waiting task swapped out takes them along
+        var companions = ordered.FirstOrDefault()?.Id == plan.ActiveTask?.Id ? plan.Companions : [];
         var copy = new RecommendationPlan
         {
             Checklist = checklistChanged ? RecommendationPlanBuilder.SortChecklist(checklist, kinds, ctx.Now) : plan.Checklist,
-            ActiveTask = ordered.FirstOrDefault(), ActiveTaskAlternatives = ordered.Skip(1).ToList(),
-            // companions belong to the task they were built for; a waiting task swapped out takes them along
-            Companions = ordered.FirstOrDefault()?.Id == plan.ActiveTask?.Id ? plan.Companions : [], Investments = plan.Investments, Scans = plan.Scans, Suppressed = plan.Suppressed,
+            ActiveTask = ordered.FirstOrDefault(), ActiveTaskAlternatives = ordered.Skip(1).ToList(), Companions = companions,
+            Investments = plan.Investments, Scans = plan.Scans, Suppressed = plan.Suppressed,
             ProviderStatus = plan.ProviderStatus, GeneratedAt = plan.GeneratedAt
         };
         copy.NextEventAt = RecommendationPlanBuilder.NextEventAt(copy, ctx.Now);

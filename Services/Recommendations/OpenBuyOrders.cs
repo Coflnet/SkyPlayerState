@@ -13,15 +13,16 @@ namespace Coflnet.Sky.PlayerState.Recommendations;
 /// step of the item;</item>
 /// <item>unfilled items on open orders cover what is left, up to the step's need (<see cref="StepPurchase.OnOrder"/>);
 /// <see cref="StepPurchase.Amount"/> becomes what is left to buy beyond them ("Buy 40× X, 24 on order");</item>
-/// <item>with nothing left to buy the step waits: "Waiting for your buy order: 24 of 64 Moondew left", status doing,
-/// Amount 0, the purchase kept so a display can offer buying the rest instantly;</item>
+/// <item>with nothing left to buy the step waits: "Waiting for your buy order: 24 of 64 Moondew still to fill", status
+/// doing, Amount 0, Done/Total its progress, the purchase kept so a display can offer buying the rest instantly;</item>
 /// <item>a step whose need is unknown (Amount null: composter fill, a task's own /bz click) keeps its instruction with
 /// "(N on order)" appended, never waits, and does not keep an item from waiting on another step of the same item.</item>
 /// </list>
 /// An item whose only open buy steps wait is not actionable: it is due <see cref="WaitingRecheck"/> later and says so in
-/// <see cref="Recommendation.LiveStatus"/>, and <see cref="Recheck"/> rebuilds its waiting steps from the current orders
-/// (claim, wait, or buy again when the order is gone), making it due as soon as it no longer waits. Steps are matched to
-/// orders by tag; a step without a tag gets one from a step or order that names the same item.
+/// <see cref="Recommendation.LiveStatus"/>. <see cref="Recheck"/> credits what filled since (claimed or not), so a
+/// waiting step becomes a claim, keeps waiting on the rest, or is to buy again when no order covers it any more, and
+/// claim steps follow what is unclaimed now. Steps are matched to orders by tag; a step without a tag gets one from a
+/// step or order that names the same item.
 /// </summary>
 public static class OpenBuyOrders
 {
@@ -45,22 +46,20 @@ public static class OpenBuyOrders
     }
 
     /// <summary>
-    /// An item of an earlier plan checked against the current orders: each waiting step is rebuilt as a buy step of what
-    /// it still needed (its <see cref="StepPurchase.OnOrder"/>) and counted again, so it becomes a claim, keeps waiting or
-    /// is to buy again; claim steps of those items are replaced. Returns <paramref name="item"/> itself when it has no
-    /// waiting step, else a copy, so the cached plan is never changed.
+    /// An item of an earlier plan checked against the current orders: its waiting steps and its claim steps still to do
+    /// are counted again (see <see cref="OrderPools.Rechecked"/>). Returns <paramref name="item"/> itself when it has
+    /// neither, else a copy, so the cached plan is never changed.
     /// </summary>
     public static Recommendation Recheck(Recommendation item, RecommendationContext ctx)
     {
-        if (item?.Steps == null || ctx?.State == null || !item.Steps.Any(IsWaitingStep))
+        if (item?.Steps == null || ctx?.State == null || !item.Steps.Any(NeedsRecheck))
             return item;
         var copy = item.ShallowCopy();
-        var waiting = item.Steps.Where(IsWaitingStep).ToList();
-        var pools = new OrderPools(ctx, item.Steps, ClaimedBefore(item.Steps));
-        copy.Steps = item.Steps.Where(s => !IsClaimFor(s, waiting))
-            .SelectMany(s => IsWaitingStep(s) ? pools.Adjusted(AsBuyStep(s)) : [s]).ToList();
+        var pools = new OrderPools(ctx, item.Steps);
+        copy.Steps = item.Steps.SelectMany(s => Rechecked(s, pools)).ToList();
         if (copy.LiveStatus?.StartsWith(WaitingPrefix, StringComparison.Ordinal) == true)
             copy.LiveStatus = null;
+        KeepClickWithoutClaim(item, copy);
         Finish(copy, ctx);
         if (!IsWaiting(copy) && IsWaiting(item))
             copy.DueAt = null;
@@ -75,7 +74,7 @@ public static class OpenBuyOrders
     }
 
     /// <summary>It has a claim step still to do: an order it waited for (or one for its items) was filled.</summary>
-    public static bool IsResumable(Recommendation item) => item?.Steps?.Any(s => IsClaimStep(s) && s.Status == GuideStepStatus.Todo) == true;
+    public static bool IsResumable(Recommendation item) => item?.Steps?.Any(IsOpenClaim) == true;
 
     /// <summary>The steps a queue entry keeps so <see cref="IsWaiting"/>, <see cref="IsResumable"/> and <see cref="Recheck"/> work on it; null without any.</summary>
     internal static List<GuideStep> OrderSteps(List<GuideStep> steps)
@@ -87,9 +86,18 @@ public static class OpenBuyOrders
     internal static bool IsWaitingStep(GuideStep step)
         => step?.Purchase is { OnOrder: > 0, Amount: 0 } && step.Status == GuideStepStatus.Doing;
 
+    private static bool NeedsRecheck(GuideStep step) => IsWaitingStep(step) || IsOpenClaim(step);
+
+    private static IEnumerable<GuideStep> Rechecked(GuideStep step, OrderPools pools)
+    {
+        if (IsWaitingStep(step))
+            return pools.Rechecked(step);
+        return IsOpenClaim(step) ? pools.Reclaimed(step) : [step];
+    }
+
     private static void Finish(Recommendation item, RecommendationContext ctx)
     {
-        if (item.Steps.FirstOrDefault(s => s.Status != GuideStepStatus.Done) is { } first && IsClaimStep(first))
+        if (FirstOpen(item) is { } first && IsClaimStep(first))
             item.OnClick = first.OnClick;
         if (!IsWaiting(item))
             return;
@@ -97,6 +105,17 @@ public static class OpenBuyOrders
             item.DueAt = ctx.Now + WaitingRecheck;
         item.LiveStatus ??= item.Steps.First(IsWaitingStep).Text;
     }
+
+    /// <summary>The claim click of the item goes with its claim step: the next open step's click takes over.</summary>
+    private static void KeepClickWithoutClaim(Recommendation before, Recommendation after)
+    {
+        if (FirstOpen(before) is not { } first || !IsClaimStep(first) || before.OnClick != first.OnClick)
+            return;
+        if (FirstOpen(after) is { } next && !IsClaimStep(next) && next.OnClick != null)
+            after.OnClick = next.OnClick;
+    }
+
+    private static GuideStep FirstOpen(Recommendation item) => item.Steps?.FirstOrDefault(s => s.Status != GuideStepStatus.Done);
 
     /// <summary>A step still to do that keeps the item actionable: a claim, or a buy that is not just the unknown-amount twin of a waiting step.</summary>
     private static bool Blocks(GuideStep step, List<GuideStep> steps)
@@ -121,17 +140,9 @@ public static class OpenBuyOrders
 
     private static bool IsClaimStep(GuideStep step) => step.Purchase == null && step.Text != null && ClaimText.IsMatch(step.Text);
 
-    /// <summary>A claim step of the item of one of the <paramref name="waiting"/> steps.</summary>
-    private static bool IsClaimFor(GuideStep step, List<GuideStep> waiting)
-        => IsClaimStep(step) && waiting.Any(w => string.Equals(ClaimName(step), w.Purchase.Name?.Trim(), StringComparison.OrdinalIgnoreCase));
+    private static bool IsOpenClaim(GuideStep step) => IsClaimStep(step) && step.Status == GuideStepStatus.Todo;
 
-    private static string ClaimName(GuideStep claim) => ClaimText.Match(claim.Text).Groups[2].Value.Trim();
-
-    /// <summary>Per item name, the unclaimed count the item's claim steps already credited when it was built.</summary>
-    private static Dictionary<string, int> ClaimedBefore(List<GuideStep> steps)
-        => steps.Where(IsClaimStep).Select(s => ClaimText.Match(s.Text))
-            .GroupBy(m => m.Groups[2].Value.Trim(), StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.Sum(m => int.Parse(m.Groups[1].Value)), StringComparer.OrdinalIgnoreCase);
+    internal static string ClaimName(GuideStep claim) => ClaimText.Match(claim.Text).Groups[2].Value.Trim();
 
     internal static GuideStep ClaimStep(StepPurchase purchase, int unclaimed, RecommendationContext ctx)
     {
@@ -145,34 +156,44 @@ public static class OpenBuyOrders
 
     // ── step shapes ──
 
-    /// <summary>A waiting step as the buy step of what it still needed; no click means the Bazaar is in the Hub.</summary>
-    private static GuideStep AsBuyStep(GuideStep waiting)
-    {
-        var need = waiting.Purchase.OnOrder.Value;
-        var text = $"Buy {need}× {waiting.Purchase.Name}";
-        return new GuideStep
-        {
-            Text = waiting.OnClick == null ? $"{text} at the Bazaar in the Hub" : text, OnClick = waiting.OnClick, Status = GuideStepStatus.Todo,
-            Purchase = new StepPurchase { Tag = waiting.Purchase.Tag, Name = waiting.Purchase.Name, Amount = need, Market = waiting.Purchase.Market }
-        };
-    }
-
+    /// <summary>The need count in the text becomes <paramref name="toBuy"/> (only a whole number, not the end of a bigger one), then the note of what is on order.</summary>
     internal static GuideStep Reduced(GuideStep step, int need, int toBuy, int onOrder)
     {
-        var text = step.Text?.Replace($"{need}× ", $"{toBuy}× ") ?? "";
-        step.Text = onOrder > 0 ? $"{text}, {onOrder} on order" : text;
+        var count = new Regex($@"(?<!\d){need}× ");
+        var text = count.Replace(step.Text ?? "", $"{toBuy}× ", 1);
+        step.Text = WithOnOrder(text, onOrder);
         step.Purchase.Amount = toBuy;
         step.Purchase.OnOrder = onOrder > 0 ? onOrder : null;
         return step;
     }
 
-    internal static GuideStep Waiting(GuideStep step, int onOrder, BuyOrderTotals totals) => new()
+    /// <summary>A waiting step whose orders no longer cover it: what is left to buy, at the place its click went (no click: the Bazaar in the Hub).</summary>
+    internal static GuideStep BuyAgain(GuideStep waiting, int toBuy, int onOrder)
     {
-        Text = $"{WaitingPrefix}{totals.Unfilled} of {totals.Ordered} {step.Purchase.Name} left", OnClick = step.OnClick,
-        Status = GuideStepStatus.Doing,
+        var text = $"Buy {toBuy}× {waiting.Purchase.Name}";
+        return new GuideStep
+        {
+            Text = WithOnOrder(waiting.OnClick == null ? $"{text} at the Bazaar in the Hub" : text, onOrder), OnClick = waiting.OnClick,
+            Status = GuideStepStatus.Todo,
+            Purchase = new StepPurchase
+            {
+                Tag = waiting.Purchase.Tag, Name = waiting.Purchase.Name, Amount = toBuy, OnOrder = onOrder > 0 ? onOrder : null,
+                Market = waiting.Purchase.Market
+            }
+        };
+    }
+
+    private static string WithOnOrder(string text, int onOrder) => onOrder > 0 ? $"{text}, {onOrder} on order" : text;
+
+    /// <summary>The step's own share of the orders: <paramref name="onOrder"/> of its <paramref name="need"/> still to fill.</summary>
+    internal static GuideStep Waiting(GuideStep step, int need, int onOrder, OrderMark mark) => new()
+    {
+        Text = $"{WaitingPrefix}{onOrder} of {need} {step.Purchase.Name} still to fill", OnClick = step.OnClick,
+        Status = GuideStepStatus.Doing, Done = need - onOrder, Total = need,
         Purchase = new StepPurchase
         {
-            Tag = step.Purchase.Tag, Name = step.Purchase.Name, Amount = 0, OnOrder = onOrder, Market = step.Purchase.Market
+            Tag = step.Purchase.Tag, Name = step.Purchase.Name, Amount = 0, OnOrder = onOrder, Market = step.Purchase.Market,
+            OrderFilledBaseline = mark.FilledBaseline, OrderCountedAt = mark.CountedAt
         }
     };
 

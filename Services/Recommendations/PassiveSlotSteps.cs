@@ -135,7 +135,8 @@ public static class PassiveSlotSteps
     {
         var allowed = RiskyAllowed(ctx);
         var candidates = picks.Where(p => allowed || PickRisk.Reasons(p).Count == 0);
-        return Assign(candidates, freeSlots, PassiveBudget.Limit(ctx), StockCounts(ctx));
+        var list = candidates.ToList();
+        return Assign(list, freeSlots, PassiveBudget.Limit(ctx), StockCounts(ctx, ForgeRequirement(list, freeSlots)));
     }
 
     /// <summary>The player enabled the <see cref="PassiveSlotProvider.RiskyPicks"/> kind.</summary>
@@ -157,7 +158,7 @@ public static class PassiveSlotSteps
 
     private static double KatSpend(KatPick kat, RecommendationContext ctx)
     {
-        var have = StockCounts(ctx);
+        var have = StockCounts(ctx, KatRequirement(kat));
         var pet = PetOwned(kat, ctx.State) ? 0 : kat.PurchaseCost;
         return pet + kat.UpgradeCost + MissingMaterialCost(kat, have);
     }
@@ -326,16 +327,27 @@ public static class PassiveSlotSteps
     }
 
     /// <summary>
-    /// <see cref="InventoryCounts"/> plus what the Bazaar buy orders bring in (unfilled and unclaimed,
-    /// <see cref="BuyOrderTotals.IncomingByTag"/>): the stock the budget counts, so placing the orders a plan asks for
-    /// (coins locked, purse lower) does not drop or switch the plan.
+    /// <see cref="InventoryCounts"/> plus what the Bazaar buy orders bring in (unfilled and unclaimed, at most the
+    /// <paramref name="required"/> count per tag, see <see cref="BuyOrderTotals.IncomingByTag"/>): the stock the budget
+    /// counts, so placing the orders a plan asks for (coins locked, purse lower) does not drop or switch the plan, while
+    /// a flip order bigger than the plan needs does not make it look free.
     /// </summary>
-    internal static Dictionary<string, int> StockCounts(RecommendationContext ctx)
+    internal static Dictionary<string, int> StockCounts(RecommendationContext ctx, IReadOnlyDictionary<string, int> required)
     {
         var counts = InventoryCounts(ctx.State);
-        AddAll(counts, BuyOrderTotals.IncomingByTag(ctx.State, ctx.Now).Select(p => (p.Key, (long)p.Value)));
+        AddAll(counts, BuyOrderTotals.IncomingByTag(ctx.State, ctx.Now, required).Select(p => (p.Key, (long)p.Value)));
         return counts;
     }
+
+    /// <summary>Per ingredient tag, the most one pick needs to fill every free slot.</summary>
+    private static Dictionary<string, int> ForgeRequirement(IEnumerable<ForgePick> picks, int freeSlots)
+        => picks.SelectMany(p => p.Ingredients.Where(i => !string.IsNullOrEmpty(i.ItemId) && !i.IsCoins()))
+            .GroupBy(i => i.ItemId)
+            .ToDictionary(g => g.Key, g => (int)Math.Min(int.MaxValue, g.Max(i => (long)i.Count * freeSlots)));
+
+    private static Dictionary<string, int> KatRequirement(KatPick kat)
+        => kat.Materials.Where(m => !string.IsNullOrEmpty(m.ItemId))
+            .GroupBy(m => m.ItemId).ToDictionary(g => g.Key, g => g.Sum(m => m.Count));
 
     private static IEnumerable<(string Tag, long Count)> CurrentSackCounts(ExtractedInfo info)
     {

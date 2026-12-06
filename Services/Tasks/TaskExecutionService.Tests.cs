@@ -445,6 +445,43 @@ public class TaskExecutionServicePlayerReadsTests
         unobserved.Should().Be(0);
     }
 
+    [Test]
+    public async Task ObserveIfRunning_AReadThatFailedJustBefore_IsObservedToo()
+    {
+        // regression: a read that failed between the catch and the check counted as completed and was not observed
+        const string message = "failed right before the check";
+        var unobserved = 0;
+        EventHandler<UnobservedTaskExceptionEventArgs> handler = (_, e) =>
+        {
+            if (e.Exception.Flatten().InnerExceptions.Any(x => x.Message == message))
+                Interlocked.Increment(ref unobserved);
+        };
+        TaskScheduler.UnobservedTaskException += handler;
+        try
+        {
+            await ObserveFailed(message);
+            for (var i = 0; i < 3; i++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= handler;
+        }
+
+        unobserved.Should().Be(0);
+    }
+
+    private static async Task ObserveFailed(string message)
+    {
+        var failed = Task.Run(new Action(() => throw new InvalidOperationException(message)));
+        await Task.WhenAny(failed);
+        TaskExecutionService.ObserveIfRunning(failed);
+        await Task.Delay(50);
+    }
+
     private static async Task CancelledRead(TaskExecutionService service)
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));

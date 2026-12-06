@@ -135,7 +135,7 @@ public class PassiveSlotStepsTests
 
         var fill = await Fill(state, Pick("Refined Mithril", ingredients: ("ENCHANTED_MITHRIL", 100)));
 
-        fill.Steps[1].Text.Should().Be("Waiting for your buy order: 200 of 200 Enchanted Mithril left");
+        fill.Steps[1].Text.Should().Be("Waiting for your buy order: 200 of 200 Enchanted Mithril still to fill");
         (fill.Steps[1].Purchase.Amount, fill.Steps[1].Purchase.OnOrder).Should().Be((0, 200));
         fill.IsDue(Now).Should().BeFalse("nothing can be started before the order fills");
         fill.LiveStatus.Should().Be(fill.Steps[1].Text);
