@@ -656,4 +656,94 @@ public class RecommendationFocusServiceTests
 
         (await focus.Get(Player, default)).Focus.Id.Should().Be("b:next");
     }
+
+    // ── waiting for buy orders ──
+
+    /// <summary>An item whose first step buys 64 Moondew, counted against the orders of the evaluated state like a real provider does.</summary>
+    private static Recommendation Buying(RecommendationContext ctx, string kind, string suffix, string type = RecommendationTypes.Slot,
+        double? oneOff = null, double? coinsPerHour = null)
+    {
+        var item = Item(kind, suffix, type, oneOff: oneOff, coinsPerHour: coinsPerHour);
+        item.Steps = [OpenBuyOrdersTests.BuyStep(64), new GuideStep { Text = "Do it", Status = GuideStepStatus.Todo }];
+        OpenBuyOrders.Apply(item, ctx);
+        return item;
+    }
+
+    private StateObject PlayerState() => contexts.States[Player];
+
+    private void OrderMoondew(long filled = 0)
+    {
+        PlayerState().BazaarOffers = [OpenBuyOrdersTests.BuyOrder(64, filled)];
+    }
+
+    [Test]
+    public async Task WaitingChecklistItem_IsSkipped_ForTheNextActionableOne()
+    {
+        OrderMoondew();
+        slotsA.Body = (ctx, _) => Task.FromResult<IReadOnlyList<Recommendation>>([Buying(ctx, "a", "first", oneOff: 1_000_000)]);
+        await engine.GetPlan(Player, default);
+
+        var snapshot = await focus.Get(Player, default);
+
+        snapshot.Focus.Id.Should().Be("b:next", "a:first only waits for its buy order");
+        engine.CachedPlan(Player).NextEventAt.Should().Be(Now + OpenBuyOrders.WaitingRecheck, "the display asks again when the wait is rechecked");
+    }
+
+    [Test]
+    public async Task WaitingActiveTask_FallsBackToTheNextActionableAlternative_AndReturnsToTheQueueTopWhenFilled()
+    {
+        OrderMoondew();
+        slotsA.Returning();
+        slotsB.Returning();
+        tasks.Body = async (ctx, ct) =>
+        {
+            await Task.Delay(TaskListDelay, ct);
+            return [Buying(ctx, "task", "mithril", RecommendationTypes.ActiveTask, coinsPerHour: 2_000_000),
+                Item("task", "gold", RecommendationTypes.ActiveTask, coinsPerHour: 1_000_000)];
+        };
+        var plan = await engine.GetPlan(Player, default);
+        plan.ActiveTask.Id.Should().Be("task:gold");
+        plan.ActiveTaskAlternatives.Select(i => i.Id).Should().Equal("task:mithril");
+        (await focus.Get(Player, default)).Focus.Id.Should().Be("task:gold");
+
+        OrderMoondew(filled: 64); // the cached plan still says it waits
+        var snapshot = await focus.Get(Player, default);
+
+        snapshot.Focus.Id.Should().Be("task:gold", "the current focus is not finished, so it is not taken away");
+        snapshot.Queue.Select(i => i.Id).Should().StartWith("task:mithril");
+        snapshot.Queue[0].DueAt.Should().BeNull();
+    }
+
+    [Test]
+    public async Task FilledOrder_PutsTheItemAtTheQueueTop_AboveBetterDueItems()
+    {
+        OrderMoondew();
+        slotsA.Body = (ctx, _) => Task.FromResult<IReadOnlyList<Recommendation>>([Buying(ctx, "a", "first", oneOff: 10_000)]);
+        slotsB.Returning(Item("b", "next", oneOff: 1_000_000), Item("b", "other", oneOff: 500_000));
+        await engine.GetPlan(Player, default);
+        (await focus.Get(Player, default)).Focus.Id.Should().Be("b:next");
+
+        OrderMoondew(filled: 64);
+        var snapshot = await focus.Get(Player, default);
+
+        snapshot.Focus.Id.Should().Be("b:next");
+        snapshot.Queue.Select(i => i.Id).Should().StartWith("a:first", "b:other");
+    }
+
+    [Test]
+    public async Task PinnedWaitingItem_StaysPinned_AndSaysItWaits()
+    {
+        var state = State();
+        state.BazaarOffers = [OpenBuyOrdersTests.BuyOrder(64)];
+        contexts.States[Player] = state;
+        slotsA.Body = (ctx, _) => Task.FromResult<IReadOnlyList<Recommendation>>([Buying(ctx, "a", "first", oneOff: 1_000_000)]);
+
+        var snapshot = await focus.Pin(Player, state, "a", "a:first", default);
+
+        snapshot.Pinned.Should().BeTrue();
+        snapshot.Status.Should().Be(FocusStatuses.Ok);
+        snapshot.Focus.Id.Should().Be("a:first");
+        snapshot.Focus.LiveStatus.Should().Be("Waiting for your buy order: 64 of 64 Moondew left");
+        (await focus.Get(Player, default)).Focus.Id.Should().Be("a:first", "a pin does not move on while it waits");
+    }
 }

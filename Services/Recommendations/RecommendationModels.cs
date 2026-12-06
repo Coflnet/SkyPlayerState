@@ -130,8 +130,11 @@ public class Recommendation
     /// </summary>
     public SlotPlan Plan { get; set; }
 
-    /// <summary>Actionable at <paramref name="now"/>.</summary>
+    /// <summary>Actionable at <paramref name="now"/>. An item waiting for buy orders is due later (<see cref="OpenBuyOrders"/>).</summary>
     public bool IsDue(DateTime now) => DueAt == null || DueAt <= now;
+
+    /// <summary>A copy sharing the nested objects, for changing top-level fields of an item a cached plan holds.</summary>
+    internal Recommendation ShallowCopy() => (Recommendation)MemberwiseClone();
 }
 
 /// <summary>A step with progress (TaskStep has no status, so it cannot show progress).</summary>
@@ -155,10 +158,16 @@ public class StepPurchase
     /// <summary>In-game display name to search for, without colour codes.</summary>
     public string Name { get; set; }
     /// <summary>
-    /// How many are still missing, counted from the inventory (sacks are not seen, uploads lag by seconds); null when the
-    /// step does not know. On a done step the count it asked for.
+    /// How many are still to buy beyond the inventory and the player's open Bazaar buy orders (sacks are not seen,
+    /// uploads lag by seconds); null when the step does not know. 0 on a step that waits for its buy order
+    /// (<see cref="OnOrder"/>). On a done step the count it asked for.
     /// </summary>
     public int? Amount { get; set; }
+    /// <summary>
+    /// Items still unfilled on the player's open Bazaar buy orders for this item (all of them, also beyond what the step
+    /// needs); null when there is none. Filled but unclaimed items count as owned and get their own claim step.
+    /// </summary>
+    public int? OnOrder { get; set; }
     /// <summary>One of <see cref="PurchaseMarkets"/>.</summary>
     public string Market { get; set; }
 }

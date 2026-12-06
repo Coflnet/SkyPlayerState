@@ -90,12 +90,26 @@ public class PassiveBudgetTests
     }
 
     [Test]
-    public async Task Budget_UnknownPurse_DoesNotCap_AndSaysSo()
+    public async Task Budget_UnknownPurse_AssumesTenMillion_AndSaysSo()
     {
-        var fill = await Fill(ForgeState(6, 0), null, Pick("Jade Belt", 48_000_000));
+        // regression: an unknown purse used to mean no cap, so a 48M craft was suggested in every slot
+        (await Fill(ForgeState(6, 0), null, Pick("Jade Belt", 48_000_000))).Should().BeNull("half of the assumed 10M is 5M");
 
-        fill.Title.Should().Be("Forge 6× Jade Belt");
-        fill.Summary.Should().Contain("purse unknown");
+        var fill = await Fill(ForgeState(6, 0), null, Pick("Cheap Thing", 2_000_000));
+
+        fill.Title.Should().Be("Forge 2× Cheap Thing", "5M buys 2 crafts of 2M");
+        fill.Summary.Should().Contain("Plan: 2 slots, you spend 4M (purse unknown, assuming 10M; cap: 50%)");
+    }
+
+    [Test]
+    public void Limit_IsHalfThePurse_OrHalfOfTheAssumedOne()
+    {
+        var known = State();
+        known.ExtractedInfo.Purse = 76_800_000;
+
+        PassiveBudget.Limit(Context(known)).Should().Be(38_400_000);
+        PassiveBudget.Limit(Context(State())).Should().Be(5_000_000);
+        PassiveBudget.Limit(null).Should().Be(5_000_000);
     }
 
     [Test]
@@ -130,7 +144,7 @@ public class PassiveBudgetTests
         var fill = await Fill(ForgeState(2, Purse), RiskyOn(), Risky(), Pick("Solid", 5_000_000));
 
         fill.Title.Should().Be("Forge 2× Thin Margin");
-        fill.Summary.Should().Contain("Risky: margin is only 3.0% (under 10%)");
+        fill.Summary.Should().Contain("Risky: margin is only 3.0% (under 5%)");
     }
 
     [Test]
@@ -151,6 +165,66 @@ public class PassiveBudgetTests
         PickRisk.Reasons(thin).Should().ContainSingle().Which.Should().Contain("~2 sell per day");
         PickRisk.Reasons(spiking).Should().ContainSingle().Which.Should().Contain("above its usual price");
         PickRisk.Reasons(Pick("C", 1_000_000)).Should().BeEmpty();
+    }
+
+    [Test]
+    public void Risk_MarginUnderFivePercent_IsRisky([Values(0.04, 0.06, 0.09)] double margin)
+    {
+        // regression: margins from 5% to 10% used to count as risky and hid most forge picks
+        PickRisk.Reasons(Pick("A", 1_000_000, margin: margin)).Should().HaveCount(margin < 0.05 ? 1 : 0);
+    }
+
+    [Test]
+    public void Risk_VolumeUnderFivePerDay_IsRisky_ZeroIncluded([Values(0, 4, 5)] double volume)
+        => PickRisk.Reasons(Pick("A", 1_000_000, volume: volume)).Should().HaveCount(volume < 5 ? 1 : 0);
+
+    [Test]
+    public void Risk_PriceAboveMedian_ButProfitableAtTheUsualPrice_IsNotRisky_AndTheHoverSaysItWasAdjusted()
+    {
+        // 25% above the median, 20% margin at the median: the old 20% band called it risky
+        var pick = Pick("Spiky", 1_000_000);
+        pick.SellPrice = 1_500_000;
+        pick.MedianPrice = 1_200_000;
+
+        PickRisk.Reasons(pick).Should().BeEmpty();
+        PickRisk.UsualPriceMargin(pick).Should().BeApproximately(0.2, 1e-9);
+        PassiveSummary.Forge([new PassiveSlotSteps.SlotShare(pick, 1)], Context(State()), riskyAllowed: false)
+            .Should().Contain("Price adjusted: 25% above its usual 1.2M, margin there 20.0%");
+    }
+
+    [Test]
+    public void Risk_PriceAboveMedian_ThinAtTheUsualPrice_IsRisky()
+    {
+        // 12% above the median, which leaves 3% margin: within the old 20% band, now caught
+        var pick = Pick("Spiky", 1_000_000);
+        pick.SellPrice = 1_153_600;
+        pick.MedianPrice = 1_030_000;
+
+        PickRisk.Reasons(pick).Should().ContainSingle().Which.Should().Be("sell price is 12% above its usual price, where the margin is only 3.0%");
+    }
+
+    [Test]
+    public void Risk_PriceBelowMedian_OnlyTheMarginCounts()
+    {
+        var pick = Pick("Dipped", 1_000_000);
+        pick.SellPrice = 1_200_000;
+        pick.MedianPrice = 1_500_000;
+
+        PickRisk.Reasons(pick).Should().BeEmpty("it sells at the lower current price, still 20% margin");
+        PickRisk.UsualPriceMargin(pick).Should().BeNull();
+        PassiveSummary.Forge([new PassiveSlotSteps.SlotShare(pick, 1)], Context(State()), riskyAllowed: false).Should().NotContain("Price adjusted");
+    }
+
+    [Test]
+    public void Risk_AuctionPick_UsualPriceIsAfterTheFee()
+    {
+        var pick = Pick("Auctioned", 1_000_000);
+        pick.SellsOn = "auction";
+        pick.SellPrice = 1_500_000;
+        pick.MedianPrice = 1_030_000; // 1.03M less 3.5% is below the craft cost
+
+        PickRisk.UsualPriceMargin(pick).Should().BeNegative();
+        PickRisk.Reasons(pick).Should().ContainSingle().Which.Should().Contain("above its usual price");
     }
 
     [Test]
@@ -224,7 +298,14 @@ public class PassiveBudgetTests
     public async Task Kat_OwnedPet_CostsOnlyMaterials() => (await KatStart(Kat(purchase: 60_000_000, profit: 10_000_000), Purse, petOwned: true)).Should().NotBeNull();
 
     [Test]
-    public async Task Kat_UnknownPurse_NoCap() => (await KatStart(Kat(purchase: 60_000_000, profit: 10_000_000), 0)).Summary.Should().Contain("purse unknown");
+    public async Task Kat_UnknownPurse_AssumesTenMillion()
+    {
+        (await KatStart(Kat(purchase: 60_000_000, profit: 10_000_000), 0)).Should().BeNull("half of the assumed 10M is 5M");
+
+        var cheap = await KatStart(Kat(purchase: 2_000_000, material: 1_000_000, profit: 1_000_000), 0);
+
+        cheap.Summary.Should().Contain("Plan: you spend 3M (purse unknown, assuming 10M; cap: 50%)");
+    }
 
     [Test]
     public async Task Kat_LowMargin_NeedsTheRiskyKind()

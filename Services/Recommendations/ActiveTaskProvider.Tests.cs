@@ -172,7 +172,7 @@ public class ActiveTaskProviderTests
         var task = MinesTask();
         task.Breakdown.Steps.Insert(0, new TaskStep { Number = 0, Text = "Get Pickaxe first.", FromRequiredItem = true });
         task.Breakdown.RequiredItems = [new RequiredItem { ItemTag = "DIVAN_DRILL", Name = "Divan's Drill", Owned = false }];
-        task.Breakdown.Costs = [new DropInfo { ItemTag = "MOONDEW", Name = "Moondew", RatePerHour = 3 }];
+        task.Breakdown.Costs = [new DropInfo { ItemTag = "MOONDEW", Name = "Moondew", RatePerHour = 12 }];
         var tasks = Source(task);
         tasks.Params.BazaarPrices = [new Coflnet.Sky.Bazaar.Client.Model.ItemPrice { ProductId = "MOONDEW" }];
         var state = State();
@@ -183,8 +183,25 @@ public class ActiveTaskProviderTests
         var item = (await new ActiveTaskProvider().Evaluate(Context(state, tasks), default)).Single();
 
         item.Steps.Select(s => s.Text).Should().Equal(
-            "Get Divan's Drill", "Buy 3× Moondew (enough for 1 hour)", "Warp to Dwarven Mines", "Mine mithril");
+            "Get Divan's Drill", "Buy 3× Moondew (enough for 15 minutes)", "Warp to Dwarven Mines", "Mine mithril");
         item.OnClick.Should().Be("/ahs Divan's Drill", "the first step still to do is the click");
+    }
+
+    [Test]
+    public async Task PrepConsumable_OnOrder_WaitsForTheOrder()
+    {
+        var task = MinesTask();
+        task.Breakdown.Costs = [new DropInfo { ItemTag = "MOONDEW", Name = "Moondew", RatePerHour = 12 }];
+        var tasks = Source(task);
+        tasks.Params.BazaarPrices = [new Coflnet.Sky.Bazaar.Client.Model.ItemPrice { ProductId = "MOONDEW" }];
+        var state = State();
+        state.ExtractedInfo.BoosterCookieExpires = Now.AddDays(1);
+        state.BazaarOffers = [OpenBuyOrdersTests.BuyOrder(3, tag: null)];
+
+        var item = (await new ActiveTaskProvider().Evaluate(Context(state, tasks), default)).Single();
+
+        item.Steps[0].Text.Should().Be("Waiting for your buy order: 3 of 3 Moondew left");
+        item.DueAt.Should().Be(Now + OpenBuyOrders.WaitingRecheck);
     }
 
     [Test]

@@ -73,7 +73,7 @@ public static class PassiveSlotSteps
             var cost = BuyCost(pick, slots, stock);
             remaining -= double.IsInfinity(cost) ? 0 : (long)Math.Ceiling(cost);
             Consume(pick, slots, stock);
-            // an unknown cost only gets here without a budget (purse unknown): it is not shown as a number
+            // an unknown cost only gets here without a budget (callers always pass one): it is not shown as a number
             result.Add(new SlotShare(pick, slots, double.IsInfinity(cost) ? 0 : cost));
             left -= slots;
         }
@@ -128,7 +128,8 @@ public static class PassiveSlotSteps
 
     /// <summary>
     /// What the player gets for the free slots now: risky picks only when the player turned them on, then
-    /// <see cref="Assign"/> with half of the purse (<see cref="PassiveBudget"/>) and the current inventory.
+    /// <see cref="Assign"/> with half of the purse (<see cref="PassiveBudget"/>, an assumed one when it is unknown) and the
+    /// current inventory.
     /// </summary>
     public static List<SlotShare> Plan(IEnumerable<ForgePick> picks, RecommendationContext ctx, int freeSlots)
     {
@@ -151,7 +152,7 @@ public static class PassiveSlotSteps
             return false;
         if (!RiskyAllowed(ctx) && PickRisk.Reasons(kat).Count > 0)
             return false;
-        return PassiveBudget.Limit(ctx) is not long limit || KatSpend(kat, ctx) <= limit;
+        return KatSpend(kat, ctx) <= PassiveBudget.Limit(ctx);
     }
 
     private static double KatSpend(KatPick kat, RecommendationContext ctx)
@@ -215,7 +216,8 @@ public static class PassiveSlotSteps
         item.Title = "Forge " + string.Join(", ", shares.Select(s => $"{s.Slots}× {s.Pick.ItemName}"));
         item.Summary = WithSacksHint(PassiveSummary.Forge(shares, ctx, RiskyAllowed(ctx), SacksHintLines(materials)), materials);
         item.Steps = steps;
-        item.OnClick = NextClickOrNone(steps);
+        OpenBuyOrders.Apply(item, ctx);
+        item.OnClick = NextClickOrNone(item.Steps);
         AlignValue(item, shares[0].Pick);
         return true;
     }
@@ -265,6 +267,7 @@ public static class PassiveSlotSteps
         var pet = PetStep(kat, ctx, inHub);
         item.Steps = inHub ? [hub, pet, .. buys, give] : [pet, .. buys, hub, give];
         item.Summary = WithSacksHint(PassiveSummary.Kat(kat, KatSpend(kat, ctx), PetOwned(kat, ctx.State), ctx, RiskyAllowed(ctx)), materials);
+        OpenBuyOrders.Apply(item, ctx);
         item.OnClick = NextClickOrNone(item.Steps);
         return true;
     }

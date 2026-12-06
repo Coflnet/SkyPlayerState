@@ -68,7 +68,7 @@ public class ActiveTaskProvider : IRecommendationProvider
         var prep = PrepSteps.For(task, ctx, bazaar, doing);
         var steps = Steps(task, doing, ctx, prep, tags);
         var onClick = task.OnClick ?? task.Breakdown?.Warp;
-        return new Recommendation
+        var item = new Recommendation
         {
             Kind = Kind,
             Id = IdOf(task),
@@ -85,6 +85,8 @@ public class ActiveTaskProvider : IRecommendationProvider
             Affordable = Affordable(task.Breakdown?.MissingItemsCost, ctx.Purse),
             DataState = DataStates.Fresh
         };
+        OpenBuyOrders.Apply(item, ctx);
+        return item;
     }
 
     private static ValueEstimate ValueOf(TaskResult task) => new()

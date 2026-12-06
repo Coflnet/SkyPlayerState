@@ -341,16 +341,36 @@ same slot and the same layout, so there is one guide on screen, not two.
   push): a plan that no longer fits the current purse or `risky_picks` drops the item. Forge: a pick gets as many slots as
   fit, a pick that does not fit one craft is skipped for the next of the top 8; if none fits, no `forge:fill` item is
   shown (nothing instead of an unaffordable start). Kat: dropped when it does not fit (the task offers one pick only).
-  Unknown purse: no cap, the hover says "purse unknown".
-- **Risk (`PickRisk`):** risky when the margin (sell price minus craft cost, over craft cost; Kat: profit over pet +
-  materials + fee) is under 10%, or (forge) fewer than 5 sell per day (`Volume`), or (forge) the sell price is more than
-  20% away from SkyCrafts' `Median` price. Sell prices on the auction house count after a 3.5% fee
+  Unknown purse: a purse of `PassiveBudget.AssumedPurse` (10,000,000) is assumed, so the cap is 5m; the hover says
+  "purse unknown, assuming 10M" (2026-12-06; before, an unknown purse meant no cap).
+- **Risk (`PickRisk`, thresholds as constants there, changed 2026-12-06):** risky when the margin (sell price minus craft
+  cost, over craft cost; Kat: profit over pet + materials + fee) is under 5%, or (forge) fewer than 5 sell per day
+  (`Volume`), or (forge) the sell price is more than 10% away from SkyCrafts' `Median` price AND the margin at the usual
+  price is under 5%: such a pick is evaluated again selling at min(current, median) (`PickRisk.UsualPriceMargin`; the
+  ingredients have no median in SkyCrafts' data, so their cost stays current), and the hover adds "Price adjusted: 25%
+  above its usual 1.2M, margin there 20.0%". Below the median only the normal margin counts. Sell prices on the auction house count after a 3.5% fee
   (`PassiveBudget.AuctionFee`), so margin and hover profit are net. Kat's profit is on the task's value basis
   (`min(profit, median) * 0.97`). A pick without prices is never risky and the price deviation is skipped without a
   median, but a volume of 0 counts as risky (nothing sells). Risky picks are excluded unless
   the player enabled the default-off kind `risky_picks` ("Low-margin or volatile picks", group Trading); then they are
   suggested (still budget capped) and the hover says "Risky: <reasons>". The kind is listed in `Suppressed` with
   reason `default_off`; `/cofl op enable risky_picks` turns it on.
+- **Open buy orders (`OpenBuyOrders`, 2026-12-06):** every Bazaar buy step still to do (prep consumables and gear, forge and
+  Kat materials, composter and task `/bz` clicks) counts the player's buy orders from `StateObject.BazaarOffers` (matched
+  by tag, by name for orders without one): filled but unclaimed items are owned and get a step "Claim N× X from your
+  Bazaar orders" before it; unfilled items on open orders are `StepPurchase.OnOrder`, `Amount` is what is left to buy
+  beyond inventory and orders ("Buy 40× X, 24 on order"); with nothing left the step waits ("Waiting for your buy order:
+  24 of 64 Moondew left", status doing, Amount 0, purchase kept so SkyApi can offer the rest instantly). A step with an
+  unknown amount counts as covered by any order. An item whose only open buy steps wait is not actionable: `DueAt` is
+  set `OpenBuyOrders.WaitingRecheck` (3 min) ahead and `LiveStatus` says it waits (a pin keeps it, showing that), the
+  automatic focus moves on, a waiting active task makes way for the next actionable alternative
+  (`RecommendationPlanBuilder.OrderActiveTasks`), and `NextEventAt` includes active tasks so the display asks again.
+  Cached and fallback plans are checked against the current orders on every read (`RecommendationEngine.WithCurrentOrders`
+  → `OpenBuyOrders.Recheck`), so a filled order makes the item due at once; an item with a claim step to do comes first
+  in the queue and the checklist but never replaces the current focus by itself.
+- **Newcomer prep (`PrepSteps`):** tasks without personal history (`Breakdown.Source != "player_data"`) buy consumables
+  for `PrepSteps.NewcomerSupplyMinutes` (15) minutes, `ceil(rate / 4)`, "Buy N× X (enough for 15 minutes)"; below 1 in
+  15 minutes it is "Have 1× X ready". Tasks with history get no prep steps.
 - **Hover (`PassiveSummary`):** `Recommendation.Summary` has at most 8 lines: per craft inputs and cost, sell price,
   market and daily volume, profit and margin, duration, the risk line and the spend against the purse; the sacks hint line
   counts toward the 8. The summary is part of the content hash, so a purse change that only changes the hover pushes.

@@ -183,7 +183,9 @@ public class PassiveSlotProvider : IRecommendationProvider
         var task = await TaskOrNull(ctx, "Composter", ct);
         var item = Slot(Composter, "composter:fill", RecommendationTypes.Slot, "Keep your Composter filled", task, "/warp garden");
         var tags = task == null ? ClickPurchases.TagsByName(null) : ClickPurchases.TagsByName(await ctx.TaskParams());
-        return [WithSteps(item, ComposterSteps(ctx, task, tags))];
+        WithSteps(item, ComposterSteps(ctx, task, tags));
+        OpenBuyOrders.Apply(item, ctx);
+        return [item];
     }
 
     private static List<GuideStep> ComposterSteps(RecommendationContext ctx, TaskResult task, IReadOnlyDictionary<string, string> tags)

@@ -37,7 +37,7 @@ internal static class RecommendationPlanBuilder
     private static void Fill(RecommendationPlan plan, List<Recommendation> visible, IReadOnlyDictionary<string, RecommendationKindInfo> kinds, DateTime now)
     {
         plan.Scans = visible.Where(i => i.Type == RecommendationTypes.Scan).ToList();
-        var activeTasks = visible.Where(i => i.Type == RecommendationTypes.ActiveTask).ToList();
+        var activeTasks = OrderActiveTasks(visible.Where(i => i.Type == RecommendationTypes.ActiveTask), now);
         plan.ActiveTask = activeTasks.FirstOrDefault();
         plan.ActiveTaskAlternatives = activeTasks.Skip(1).ToList();
         plan.Companions = plan.ActiveTask == null ? []
@@ -45,14 +45,29 @@ internal static class RecommendationPlanBuilder
         plan.Investments = visible.Where(i => i.Type == RecommendationTypes.Investment)
             .OrderBy(i => i.Value?.PaybackHours ?? double.MaxValue).ToList();
         plan.Checklist = SortChecklist(visible.Where(i => RecommendationTypes.IsChecklist(i.Type)), kinds, now);
-        plan.NextEventAt = plan.Checklist.Concat(plan.Scans)
-            .Where(i => i.DueAt > now).Select(i => i.DueAt).Min();
+        plan.NextEventAt = NextEventAt(plan, now);
     }
 
-    /// <summary>Due first, then by profit of one cycle per active minute (unknown last), then by coins per hour.</summary>
+    /// <summary>The earliest future due time of the checklist, scans and active tasks (a task waiting for a buy order is due later).</summary>
+    internal static DateTime? NextEventAt(RecommendationPlan plan, DateTime now)
+        => plan.Checklist.Concat(plan.Scans).Append(plan.ActiveTask).Concat(plan.ActiveTaskAlternatives)
+            .Where(i => i?.DueAt > now).Select(i => i.DueAt).Min();
+
+    /// <summary>
+    /// Due tasks first, each group in its given (rank) order: a task waiting for a buy order makes way for the next
+    /// actionable alternative and takes its place back once it is due again.
+    /// </summary>
+    internal static List<Recommendation> OrderActiveTasks(IEnumerable<Recommendation> tasks, DateTime now)
+        => tasks.OrderByDescending(i => i.IsDue(now)).ToList();
+
+    /// <summary>
+    /// Due first; among them an item with a filled buy order to claim (<see cref="OpenBuyOrders.IsResumable"/>), then by
+    /// profit of one cycle per active minute (unknown last), then by coins per hour.
+    /// </summary>
     internal static List<Recommendation> SortChecklist(IEnumerable<Recommendation> items, IReadOnlyDictionary<string, RecommendationKindInfo> kinds, DateTime now)
         => items
             .OrderByDescending(i => i.IsDue(now))
+            .ThenByDescending(OpenBuyOrders.IsResumable)
             .ThenByDescending(i => ProfitPerActiveMinute(i, kinds.GetValueOrDefault(i.Kind)) ?? double.MinValue)
             .ThenByDescending(i => i.Value?.CoinsPerHour ?? double.MinValue)
             .ThenBy(i => i.DueAt ?? DateTime.MinValue)

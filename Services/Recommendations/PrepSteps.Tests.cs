@@ -99,17 +99,17 @@ public class PrepStepsTests
     [Test]
     public void Consumable_OnTheBazaar_IsABuyStepWithTheRoundedUpCount()
     {
-        var cost = new DropInfo { ItemTag = "MOONDEW", Name = "Moondew", RatePerHour = 11.2 };
+        var cost = new DropInfo { ItemTag = "MOONDEW", Name = "Moondew", RatePerHour = 44.8 };
 
         var step = Prep(Task(costs: [cost])).Single();
 
-        (step.Text, step.OnClick, step.Status).Should().Be(("Buy 12× Moondew (enough for 1 hour)", "/bz Moondew", GuideStepStatus.Todo));
+        (step.Text, step.OnClick, step.Status).Should().Be(("Buy 12× Moondew (enough for 15 minutes)", "/bz Moondew", GuideStepStatus.Todo));
     }
 
     [Test]
     public void Consumable_BuyStep_CarriesTheStructuredPurchase()
     {
-        var cost = new DropInfo { ItemTag = "MOONDEW", Name = "Moondew", RatePerHour = 11.2 };
+        var cost = new DropInfo { ItemTag = "MOONDEW", Name = "Moondew", RatePerHour = 44.8 };
 
         Prep(Task(costs: [cost])).Single().Purchase.Should().BeEquivalentTo(
             new StepPurchase { Tag = "MOONDEW", Name = "Moondew", Amount = 12, Market = PurchaseMarkets.Bazaar });
@@ -130,25 +130,25 @@ public class PrepStepsTests
 
         var step = Prep(Task(costs: [cost])).Single();
 
-        (step.Text, step.OnClick).Should().Be(("Have 8× Kuudra Key ready", null));
+        (step.Text, step.OnClick).Should().Be(("Have 2× Kuudra Key ready", null));
     }
 
     [Test]
     public void Consumable_IsDone_WhenTheInventoryHoldsAny_BagsAndSacksAreNotSeen()
     {
-        var cost = new DropInfo { ItemTag = "MOONDEW", Name = "Moondew", RatePerHour = 12 };
+        var cost = new DropInfo { ItemTag = "MOONDEW", Name = "Moondew", RatePerHour = 48 };
         var some = State();
         some.Inventory = [new Item { Tag = "MOONDEW", Count = 3 }, new Item { Tag = "OTHER", Count = 100 }];
 
         var step = Prep(Task(costs: [cost]), WithCookie(some)).Single();
 
-        step.Text.Should().Be("Buy 12× Moondew (enough for 1 hour)");
+        step.Text.Should().Be("Buy 12× Moondew (enough for 15 minutes)");
         step.Status.Should().Be(GuideStepStatus.Done, "the count dropped below 12 but is not 0");
         Prep(Task(costs: [cost]), WithCookie(State())).Single().Status.Should().Be(GuideStepStatus.Todo);
     }
 
     [Test]
-    public void ConsumableBelowOneAnHour_IsHaveOne()
+    public void ConsumableBelowOneIn15Minutes_IsHaveOne()
     {
         var cost = new DropInfo { ItemTag = "MOONDEW", Name = "Moondew", RatePerHour = 0.25 };
 
@@ -156,9 +156,24 @@ public class PrepStepsTests
     }
 
     [Test]
+    public void Newcomer_BuysFor15Minutes_NotAnHour([Values(3.0, 4.0, 10.0)] double ratePerHour)
+    {
+        // regression: a player who never did the task was told to buy an hour of consumables up front
+        var step = Prep(Task(costs: [new DropInfo { ItemTag = "MOONDEW", Name = "Moondew", RatePerHour = ratePerHour }])).Single();
+
+        var expected = ratePerHour switch
+        {
+            3.0 => ("Have 1× Moondew ready", (int?)null),
+            4.0 => ("Buy 1× Moondew (enough for 15 minutes)", 1),
+            _ => ("Buy 3× Moondew (enough for 15 minutes)", 3),
+        };
+        (step.Text, step.Purchase?.Amount).Should().Be(expected);
+    }
+
+    [Test]
     public void WithoutACookie_MarketStepsNameTheHubAndHaveNoClick()
     {
-        var cost = new DropInfo { ItemTag = "MOONDEW", Name = "Moondew", RatePerHour = 12 };
+        var cost = new DropInfo { ItemTag = "MOONDEW", Name = "Moondew", RatePerHour = 48 };
         var items = new[]
         {
             Gear("ABYSMAL_LASSO", "Abysmal Lasso", false), Gear("RETIA_BASICA", "Small Huntrap", false),
@@ -173,7 +188,7 @@ public class PrepStepsTests
             ("Get Small Huntrap at the Auction House in the Hub", null),
             ("Get Pest Trap: Pesthunter Phillip in the Garden (the Auction House is in the Hub)", null),
             ("Get NPC Thing: Talk to the NPC", "/warp hub"),
-            ("Buy 12× Moondew (enough for 1 hour) at the Bazaar in the Hub", null));
+            ("Buy 12× Moondew (enough for 15 minutes) at the Bazaar in the Hub", null));
     }
 
     [Test]
@@ -190,7 +205,7 @@ public class PrepStepsTests
     {
         var cost = new DropInfo { ItemTag = "ENCHANTED_COBBLESTONE", Name = "ENCHANTED_COBBLESTONE", RatePerHour = 2 };
 
-        Prep(Task(costs: [cost])).Single().Text.Should().Be("Have 2× Enchanted Cobblestone ready");
+        Prep(Task(costs: [cost])).Single().Text.Should().Be("Have 1× Enchanted Cobblestone ready");
     }
 
     [Test]
@@ -229,7 +244,7 @@ public class PrepStepsTests
     [Test]
     public void Consumable_WithoutACookie_InTheHub_CarriesThePurchase()
     {
-        var task = Task(costs: [new DropInfo { ItemTag = "MOONDEW", Name = "Moondew", RatePerHour = 12 }]);
+        var task = Task(costs: [new DropInfo { ItemTag = "MOONDEW", Name = "Moondew", RatePerHour = 48 }]);
 
         var step = Prep(task, State()).Single();
 

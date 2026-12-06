@@ -6,12 +6,15 @@ namespace Coflnet.Sky.PlayerState.Recommendations;
 
 /// <summary>
 /// How much of the purse a passive slot recommendation (forge, Kat) may ask the player to spend: at most
-/// <see cref="PurseShare"/>, so coins are left for other tasks. Unknown purse means no cap.
+/// <see cref="PurseShare"/>, so coins are left for other tasks. An unknown purse counts as <see cref="AssumedPurse"/>.
 /// </summary>
 public static class PassiveBudget
 {
     /// <summary>The share of the purse one recommendation may spend.</summary>
     public const double PurseShare = 0.5;
+
+    /// <summary>The purse assumed while the real one is unknown, so the cap is half of it.</summary>
+    public const long AssumedPurse = 10_000_000;
 
     /// <summary>
     /// What an item sold on the auction house loses to listing fee and claim tax, about (1% to 2.5% plus the fee); the
@@ -20,19 +23,23 @@ public static class PassiveBudget
     public const double AuctionFee = 0.035;
 
     /// <summary>What a pick's output sells for after the auction fee (the Bazaar price as it is).</summary>
-    public static double NetSellPrice(ForgePick pick)
-        => string.Equals(pick.SellsOn, "auction", StringComparison.OrdinalIgnoreCase) ? pick.SellPrice * (1 - AuctionFee) : pick.SellPrice;
+    public static double NetSellPrice(ForgePick pick) => NetSellPrice(pick, pick.SellPrice);
 
-    /// <summary>Coins the recommendation may spend, null (no cap) when the purse is unknown.</summary>
-    public static long? Limit(RecommendationContext ctx) => ctx?.Purse is long purse ? (long)(purse * PurseShare) : null;
+    /// <summary><paramref name="sellPrice"/> after the auction fee when the pick sells there.</summary>
+    public static double NetSellPrice(ForgePick pick, double sellPrice)
+        => string.Equals(pick.SellsOn, "auction", StringComparison.OrdinalIgnoreCase) ? sellPrice * (1 - AuctionFee) : sellPrice;
 
-    /// <summary>"you spend 38.1M of your 76.8M purse (cap: 50%)", or the same with "purse unknown".</summary>
+    /// <summary>Coins the recommendation may spend: a share of the purse, of <see cref="AssumedPurse"/> when it is unknown.</summary>
+    public static long Limit(RecommendationContext ctx) => (long)((ctx?.Purse ?? AssumedPurse) * PurseShare);
+
+    /// <summary>"you spend 38.1M of your 76.8M purse (cap: 50%)", or "... (purse unknown, assuming 10M; cap: 50%)".</summary>
     public static string Describe(double spend, RecommendationContext ctx)
     {
         var amount = $"you spend {Coins(spend)}";
+        var cap = $"cap: {Percent(PurseShare, 0)}";
         if (ctx?.Purse is not long purse)
-            return $"{amount} (purse unknown, no spending cap)";
-        return $"{amount} of your {Coins(purse)} purse (cap: {Percent(PurseShare, 0)})";
+            return $"{amount} (purse unknown, assuming {Coins(AssumedPurse)}; {cap})";
+        return $"{amount} of your {Coins(purse)} purse ({cap})";
     }
 
     public static string Coins(double value) => SimpleTaskFormatProvider.FormatPriceShort(value);

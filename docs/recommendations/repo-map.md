@@ -116,10 +116,11 @@ mod ──HTTP──────> SkyApi ───────────┘  c
   Active sessions only: 204 when the name is unknown, the mod did not read the focus within 15 min (`read`), the
   snapshot was forgotten by a preference change (`at` missing) or Redis fails (warning log, no name). `Revision` is the
   stored `rev`. A renamed account's old name keeps pointing at its uuid until the TTL ends. Buy steps (prep gear and consumables, forge and
-  Kat materials, the Kat pet, composter and task `/bz` steps whose tag the items-names api knows) carry `GuideStep.Purchase` `{tag, name, amount, market: "bazaar"|"auction"}`, also when done. `amount` is the REMAINING missing
-  count from the inventory (sacks and storage are not seen, and the inventory upload lags by seconds, so a just bought
-  stack may still show as missing); `null` when the step does not know it (prep "Get X" steps, composter and task `/bz`
-  clicks).
+  Kat materials, the Kat pet, composter and task `/bz` steps whose tag the items-names api knows) carry `GuideStep.Purchase` `{tag, name, amount, onOrder, market: "bazaar"|"auction"}`, also when done. `amount` is the REMAINING
+  count to buy beyond the inventory and the player's open Bazaar buy orders (sacks and storage are not seen, and the
+  inventory upload lags by seconds, so a just bought stack may still show as missing); `null` when the step does not know
+  it (prep "Get X" steps, composter and task `/bz` clicks); 0 on a step waiting for its buy order. `onOrder` (client
+  0.28.0) is the unfilled count of the open buy orders for the item, null without one (`OpenBuyOrders`, see plan.md).
 - Focus push (WP3, `Services/Recommendations/Push/`): after an update with a `UserId` is applied to a real
   state, `FocusPushService` schedules (400 ms debounce, coalescing) a re-evaluation for players whose mod read
   the focus within 15 min, on a copy taken under the per-player lock. A changed focus is stamped as a new
@@ -212,6 +213,7 @@ view and all controls are `/cofl optimize` (alias `op`, `Commands/Guide/`), opt-
 
 - Each service has `Client/generate.sh` with a `VERSION`. CI publishes the NuGet package when that file
   changes on `main`. A new or changed endpoint means bumping `VERSION`.
+- PlayerState.Client 0.28.0 (2026-12-06, `StepPurchase.OnOrder`) is bumped in `Client/generate.sh`; published once merged.
 - Consumers pick the version in their csproj. On 2026-12-05: PlayerState.Client is 0.25.0 in SkyUserState and
   SkyApi, 0.26.0 in SkyModCommands (recommendation routes, published), 0.24.0 in BFF (the mixed versions build);
   Api.Client is 0.8.1.

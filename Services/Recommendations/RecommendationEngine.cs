@@ -95,7 +95,7 @@ public class RecommendationEngine
             await Task.WhenAny(build, Task.Delay(left, ct));
         ct.ThrowIfCancellationRequested();
         if (build.IsCompletedSuccessfully)
-            return build.Result;
+            return WithCurrentOrders(build.Result, ctx);
         return await PartialPlan(ctx, ProviderStates.Pending, ct);
     }
 
@@ -112,7 +112,7 @@ public class RecommendationEngine
         var latest = LatestPlan(ctx, PartialFallbackAge);
         if (latest != null)
         {
-            FillFromLatest(plan, ApplyPreferences(latest, ctx), ctx);
+            FillFromLatest(plan, WithCurrentOrders(ApplyPreferences(latest, ctx), ctx), ctx);
             return plan;
         }
         plan.ProviderStatus.AddRange(TaskListProviders().Select(p => ProviderRun.Without(p, missingState, null, 0).Status));
@@ -239,6 +239,33 @@ public class RecommendationEngine
             Companions = Visible(plan.Companions), Investments = Visible(plan.Investments), Scans = Visible(plan.Scans),
             Suppressed = plan.Suppressed, NextEventAt = plan.NextEventAt, ProviderStatus = plan.ProviderStatus, GeneratedAt = plan.GeneratedAt
         };
+    }
+
+    /// <summary>
+    /// The plan with its items that wait for buy orders checked against the current orders of <paramref name="ctx"/>
+    /// (<see cref="OpenBuyOrders.Recheck"/>) and re-sorted: a cached plan is up to <see cref="PlanCacheDuration"/> old and
+    /// a fallback up to 10 min, so without this a filled order would only count after the next build. Returns the plan
+    /// itself when nothing changed, else a copy; the cached plan is never changed.
+    /// </summary>
+    internal RecommendationPlan WithCurrentOrders(RecommendationPlan plan, RecommendationContext ctx)
+    {
+        if (plan == null || ctx?.State == null)
+            return plan;
+        var checklist = plan.Checklist.Select(i => OpenBuyOrders.Recheck(i, ctx)).ToList();
+        var tasks = new[] { plan.ActiveTask }.Where(i => i != null).Concat(plan.ActiveTaskAlternatives).ToList();
+        var ordered = RecommendationPlanBuilder.OrderActiveTasks(tasks.Select(i => OpenBuyOrders.Recheck(i, ctx)), ctx.Now);
+        var checklistChanged = !checklist.SequenceEqual(plan.Checklist);
+        if (!checklistChanged && ordered.SequenceEqual(tasks))
+            return plan;
+        var copy = new RecommendationPlan
+        {
+            Checklist = checklistChanged ? RecommendationPlanBuilder.SortChecklist(checklist, kinds, ctx.Now) : plan.Checklist,
+            ActiveTask = ordered.FirstOrDefault(), ActiveTaskAlternatives = ordered.Skip(1).ToList(),
+            Companions = plan.Companions, Investments = plan.Investments, Scans = plan.Scans, Suppressed = plan.Suppressed,
+            ProviderStatus = plan.ProviderStatus, GeneratedAt = plan.GeneratedAt
+        };
+        copy.NextEventAt = RecommendationPlanBuilder.NextEventAt(copy, ctx.Now);
+        return copy;
     }
 
     public async Task SetPreference(string playerName, Guid uuid, string kind, string itemId, bool disabled, DateTime? snoozedUntil)

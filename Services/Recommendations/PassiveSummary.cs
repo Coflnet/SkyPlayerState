@@ -49,10 +49,24 @@ public static class PassiveSummary
             lines.Add($"Per craft: {IngredientsText(pick)}");
         if (pick.SellPrice > 0)
             lines.Add($"Sells for {PassiveBudget.Coins(pick.SellPrice)} each ({pick.SellsOn ?? "market"}, ~{PickRisk.Number(pick.VolumePerDay)}/day)");
+        if (UsualPriceLine(pick) is { } usual)
+            lines.Add(usual);
         var profit = PassiveBudget.NetSellPrice(pick) - pick.CraftCost;
         lines.Add($"Profit {Profit(pick)} per craft{MarginText(profit, pick.CraftCost)}, ready in {PassiveBudget.Duration(pick.DurationSeconds)}");
         AddRisk(lines, PickRisk.Reasons(pick), riskyAllowed);
         return lines;
+    }
+
+    /// <summary>
+    /// "Price adjusted: 25% above its usual 960K, margin there 7.5%" when the risk check counted the sale at the usual
+    /// price (<see cref="PickRisk.UsualPriceMargin"/>); null otherwise.
+    /// </summary>
+    private static string UsualPriceLine(ForgePick pick)
+    {
+        if (PickRisk.UsualPriceMargin(pick) is not double margin)
+            return null;
+        var deviation = PassiveBudget.Percent(PickRisk.Deviation(pick), 0);
+        return $"Price adjusted: {deviation} above its usual {PassiveBudget.Coins(pick.MedianPrice)}, margin there {PassiveBudget.Percent(margin, 1)}";
     }
 
     private static string IngredientsText(ForgePick pick)

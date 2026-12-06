@@ -7,7 +7,8 @@ using Coflnet.Sky.PlayerState.Tasks;
 namespace Coflnet.Sky.PlayerState.Recommendations;
 
 /// <summary>
-/// The steps a newcomer must take before the task's own steps: gear known not to be owned and the consumables of an hour.
+/// The steps a newcomer must take before the task's own steps: gear known not to be owned and the consumables of the first
+/// <see cref="NewcomerSupplyMinutes"/> minutes (a player who has not done the task yet should try it before stocking up).
 /// A player who is doing the task now or has history with it (<c>Breakdown.Source == "player_data"</c>) gets none: that
 /// shows they have the gear and know the consumables, and it also keeps the negative rates of player data costs out. What is
 /// unknown (<see cref="RequiredItem.Owned"/> null) or already there produces nothing. Without a booster cookie the Bazaar
@@ -16,6 +17,9 @@ namespace Coflnet.Sky.PlayerState.Recommendations;
 public static class PrepSteps
 {
     private const string PlayerData = "player_data";
+
+    /// <summary>How long the consumables a newcomer is told to buy last.</summary>
+    public const int NewcomerSupplyMinutes = 15;
 
     public static List<GuideStep> For(TaskResult task, RecommendationContext ctx, IReadOnlySet<string> bazaarTags, bool doing)
     {
@@ -70,26 +74,31 @@ public static class PrepSteps
         => click != null && (click.StartsWith("/bz", StringComparison.Ordinal) || click.StartsWith("/ahs", StringComparison.Ordinal));
 
     /// <summary>
-    /// Done once the inventory holds any: bags and sacks are not seen, so a part of the hour's amount proves nothing is
-    /// missing. A rate below 1 an hour is just "have one".
+    /// Done once the inventory holds any: bags and sacks are not seen, so a part of the amount proves nothing is missing.
+    /// A need below 1 in <see cref="NewcomerSupplyMinutes"/> is just "have one".
     /// </summary>
     private static GuideStep ConsumableStep(DropInfo cost, RecommendationContext ctx, IReadOnlySet<string> bazaar, bool inHub)
     {
         var name = ReadableName(cost);
-        var count = (int)Math.Ceiling(cost.RatePerHour);
-        var step = Consumable(cost, name, count, bazaar.Contains(cost.ItemTag), inHub);
+        var need = SupplyNeed(cost.RatePerHour);
+        var step = Consumable(cost, name, need, bazaar.Contains(cost.ItemTag), inHub);
         if (InInventory(ctx, cost.ItemTag) >= 1)
             step.Status = GuideStepStatus.Done;
         return step;
     }
 
-    private static GuideStep Consumable(DropInfo cost, string name, int count, bool onBazaar, bool inHub)
+    /// <summary>Items used up in <see cref="NewcomerSupplyMinutes"/> at <paramref name="ratePerHour"/>.</summary>
+    internal static double SupplyNeed(double ratePerHour) => ratePerHour * NewcomerSupplyMinutes / 60;
+
+    private static GuideStep Consumable(DropInfo cost, string name, double need, bool onBazaar, bool inHub)
     {
-        if (cost.RatePerHour < 1 || !onBazaar)
+        var count = (int)Math.Ceiling(need);
+        if (need < 1 || !onBazaar)
             return Todo($"Have {count}× {name} ready", null);
+        var text = $"Buy {count}× {name} (enough for {NewcomerSupplyMinutes} minutes)";
         if (inHub)
-            return Buy($"Buy {count}× {name} (enough for 1 hour) at the Bazaar in the Hub", null, cost.ItemTag, name, count);
-        return Buy($"Buy {count}× {name} (enough for 1 hour)", $"/bz {name}", cost.ItemTag, name, count);
+            return Buy($"{text} at the Bazaar in the Hub", null, cost.ItemTag, name, count);
+        return Buy(text, $"/bz {name}", cost.ItemTag, name, count);
     }
 
     private static GuideStep Buy(string text, string onClick, string tag, string name, int count)

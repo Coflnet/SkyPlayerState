@@ -252,7 +252,7 @@ public class RecommendationFocusService
     {
         var view = kind.NeedsTaskList || mode.Plan != null
             ? await LoadPlan(ctx, deadline, mode, ct)
-            : new PlanView(RecentPlan(ctx), false);
+            : new PlanView(engine.WithCurrentOrders(RecentPlan(ctx), ctx), false);
         var refresher = new KindRefresher(engine, ctx.WithoutTasks(), view, ct);
         var evaluation = await refresher.Items(kind.Kind);
         var focus = PickPinned(engine.Rank(evaluation.Items, ctx.Now), itemId, ctx.Now);
@@ -286,6 +286,13 @@ public class RecommendationFocusService
     /// cached, so nobody would use it. A push starts none either: every update of an active player would start one.
     /// </summary>
     private async Task<PlanView> LoadPlan(RecommendationContext ctx, Deadline deadline, ReadMode mode, CancellationToken ct)
+    {
+        var view = await LoadPlanAsBuilt(ctx, deadline, mode, ct);
+        return view with { Plan = engine.WithCurrentOrders(view.Plan, ctx) };
+    }
+
+    /// <summary>The plan as it was built; <see cref="LoadPlan"/> checks its waiting items against the current orders.</summary>
+    private async Task<PlanView> LoadPlanAsBuilt(RecommendationContext ctx, Deadline deadline, ReadMode mode, CancellationToken ct)
     {
         if (mode.Plan != null)
             return new PlanView(mode.Plan, false);
@@ -355,7 +362,9 @@ public class RecommendationFocusService
 
     /// <summary>
     /// Due checklist items, the active task, items not due yet, then the other active tasks; items the focus
-    /// re-evaluation found done are dropped and re-evaluated ones are shown as they are now.
+    /// re-evaluation found done are dropped and re-evaluated ones are shown as they are now. Items whose buy order was
+    /// filled (a claim step to do, <see cref="OpenBuyOrders.IsResumable"/>) come first: they waited and are ready
+    /// again, but they never replace the focus by themselves.
     /// </summary>
     private static List<Recommendation> Queue(RecommendationPlan plan, Recommendation focus, KindRefresher refresher, DateTime now)
         => plan.Checklist.Where(i => i.IsDue(now))
@@ -365,6 +374,7 @@ public class RecommendationFocusService
             .Where(i => i != null)
             .Select(refresher.Current)
             .Where(i => i != null && i.Id != focus?.Id)
+            .OrderByDescending(OpenBuyOrders.IsResumable)
             .Take(QueueLength)
             .Select(Slim)
             .ToList();

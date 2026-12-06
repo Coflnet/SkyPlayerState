@@ -14,10 +14,11 @@ public class PassiveSlotStepsTests
     private const string Auction = "0123456789abcdef0123456789abcdef";
     private static readonly PassiveSlotProvider Provider = new();
 
+    /// <summary>Every ingredient costs 1 coin each: an unpriced one never fits the purse cap (an unknown purse counts as 10M).</summary>
     private static ForgePick Pick(string name, double volumePerDay = 1_000_000, params (string Id, int Count)[] ingredients) => new()
     {
         ItemId = name.ToUpperInvariant().Replace(' ', '_'), ItemName = name, DurationSeconds = 3600, VolumePerDay = volumePerDay,
-        Ingredients = ingredients.Select(i => new MaterialNeed { ItemId = i.Id, Count = i.Count }).ToList()
+        Ingredients = ingredients.Select(i => new MaterialNeed { ItemId = i.Id, Count = i.Count, Cost = i.Count }).ToList()
     };
 
     private static StateObject ForgeState(int freeSlots, bool cookie = false, params (string Tag, int Count)[] inventory)
@@ -89,6 +90,20 @@ public class PassiveSlotStepsTests
         fill.Steps.Select(s => s.Text).Should().Equal("Warp to the Forge", "Buy 200× Enchanted Mithril", "Open the Forge",
             "Start Refined Mithril in 2 slot(s)");
         fill.Steps[1].OnClick.Should().Be("/bz Enchanted Mithril");
+    }
+
+    [Test]
+    public async Task ForgeFill_MaterialsAllOnOrder_WaitsForTheOrder_AndIsDueLater()
+    {
+        var state = ForgeState(2, cookie: true);
+        state.BazaarOffers = [OpenBuyOrdersTests.BuyOrder(200, tag: "ENCHANTED_MITHRIL", name: "Enchanted Mithril")];
+
+        var fill = await Fill(state, Pick("Refined Mithril", ingredients: ("ENCHANTED_MITHRIL", 100)));
+
+        fill.Steps[1].Text.Should().Be("Waiting for your buy order: 200 of 200 Enchanted Mithril left");
+        (fill.Steps[1].Purchase.Amount, fill.Steps[1].Purchase.OnOrder).Should().Be((0, 200));
+        fill.IsDue(Now).Should().BeFalse("nothing can be started before the order fills");
+        fill.LiveStatus.Should().Be(fill.Steps[1].Text);
     }
 
     [Test]
@@ -203,10 +218,12 @@ public class PassiveSlotStepsTests
     {
         // regression: "Buy 5000000× Skyblock Coin" could never be finished and bounced the player between Hub and Forge
         var pick = Pick("Gemstone Chamber", ingredients: ("SKYBLOCK_COIN", 5_000_000));
-        pick.Ingredients.Add(new MaterialNeed { ItemId = "REFINED_MITHRIL", Count = 3, Type = "craft" });
+        pick.Ingredients.Add(new MaterialNeed { ItemId = "REFINED_MITHRIL", Count = 3, Type = "craft", Cost = 3 });
         pick.Ingredients.Add(new MaterialNeed { ItemId = "BITS_ITEM", Count = 3, Type = "bits" });
+        var state = ForgeState(1);
+        state.ExtractedInfo.Purse = 1_000_000_000;
 
-        var fill = await Fill(ForgeState(1), pick);
+        var fill = await Fill(state, pick);
 
         fill.Steps.Select(s => s.Text).Should().Equal("Warp to the Forge", "Open the Forge", "Start Gemstone Chamber in 1 slot(s)");
     }
