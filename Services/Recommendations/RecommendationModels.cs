@@ -158,14 +158,18 @@ public class StepPurchase
     /// <summary>In-game display name to search for, without colour codes.</summary>
     public string Name { get; set; }
     /// <summary>
-    /// How many are still to buy beyond the inventory and the player's open Bazaar buy orders (sacks are not seen,
-    /// uploads lag by seconds); null when the step does not know. 0 on a step that waits for its buy order
-    /// (<see cref="OnOrder"/>). On a done step the count it asked for.
+    /// How many are still to buy beyond what the player has (inventory, and the current profile's sack ledger where a step
+    /// counts it, a lower bound; storage is not seen and uploads lag by seconds) and the open Bazaar buy orders; null when
+    /// the step does not know (composter fill, a task's own /bz click). 0 on a step that waits for its buy order
+    /// (<see cref="OnOrder"/>); when that order is gone without its items the step is to buy again with this count.
+    /// On a done step the count it asked for, 0 when nothing is left to buy.
     /// </summary>
     public int? Amount { get; set; }
     /// <summary>
-    /// Items still unfilled on the player's open Bazaar buy orders for this item (all of them, also beyond what the step
-    /// needs); null when there is none. Filled but unclaimed items count as owned and get their own claim step.
+    /// Items of the player's open Bazaar buy orders, still unfilled, that this step counts on: at most what the step
+    /// still needs (an order shared by several steps is split between them, a big flip order does not count in full);
+    /// null when there is none or the step's need is unknown (its text then says how many are on order). Filled but
+    /// unclaimed items count as owned and get their own claim step.
     /// </summary>
     public int? OnOrder { get; set; }
     /// <summary>One of <see cref="PurchaseMarkets"/>.</summary>

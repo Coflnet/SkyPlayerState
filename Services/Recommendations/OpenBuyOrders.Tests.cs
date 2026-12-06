@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using AwesomeAssertions;
@@ -10,9 +11,11 @@ namespace Coflnet.Sky.PlayerState.Recommendations;
 
 public class OpenBuyOrdersTests
 {
-    internal static Offer BuyOrder(long amount, long filled = 0, long? claimed = null, string tag = "MOONDEW", string name = "Moondew", bool expired = false) => new()
+    internal static Offer BuyOrder(long amount, long filled = 0, long? claimed = null, string tag = "MOONDEW", string name = "Moondew",
+        bool expired = false, DateTime? created = null) => new()
     {
-        IsSell = false, ItemTag = tag, ItemName = name, Amount = amount, FilledAmount = filled, ClaimedAmount = claimed, IsExpired = expired
+        IsSell = false, ItemTag = tag, ItemName = name, Amount = amount, FilledAmount = filled, ClaimedAmount = claimed, IsExpired = expired,
+        Created = created ?? Now.AddMinutes(-5)
     };
 
     internal static StateObject WithOrders(params Offer[] orders)
@@ -23,10 +26,10 @@ public class OpenBuyOrdersTests
         return state;
     }
 
-    internal static GuideStep BuyStep(int? amount, string text = "Buy 64× Moondew (enough for 15 minutes)") => new()
+    internal static GuideStep BuyStep(int? amount, string text = "Buy 64× Moondew (enough for 15 minutes)", string tag = "MOONDEW", string name = "Moondew") => new()
     {
-        Text = text, OnClick = "/bz Moondew", Status = GuideStepStatus.Todo,
-        Purchase = new StepPurchase { Tag = "MOONDEW", Name = "Moondew", Amount = amount, Market = PurchaseMarkets.Bazaar }
+        Text = text, OnClick = $"/bz {name}", Status = GuideStepStatus.Todo,
+        Purchase = new StepPurchase { Tag = tag, Name = name, Amount = amount, Market = PurchaseMarkets.Bazaar }
     };
 
     private static Recommendation Buying(params GuideStep[] steps)
@@ -36,12 +39,16 @@ public class OpenBuyOrdersTests
         return item;
     }
 
-    private static Recommendation Applied(StateObject state, params GuideStep[] steps)
+    private static Recommendation Applied(StateObject state, params GuideStep[] steps) => AppliedAt(state, Now, steps);
+
+    private static Recommendation AppliedAt(StateObject state, DateTime now, params GuideStep[] steps)
     {
         var item = Buying(steps);
-        OpenBuyOrders.Apply(item, Context(state));
+        OpenBuyOrders.Apply(item, Context(state, now: now));
         return item;
     }
+
+    private static List<string> Texts(Recommendation item) => item.Steps.Select(s => s.Text).ToList();
 
     // ── totals ──
 
@@ -51,10 +58,10 @@ public class OpenBuyOrdersTests
         var state = WithOrders(
             BuyOrder(64, filled: 40, claimed: 10),
             BuyOrder(100, filled: 30, expired: true),
-            new Offer { IsSell = true, ItemTag = "MOONDEW", ItemName = "Moondew", Amount = 500 },
+            new Offer { IsSell = true, ItemTag = "MOONDEW", ItemName = "Moondew", Amount = 500, Created = Now },
             BuyOrder(7, tag: "OTHER", name: "Other"));
 
-        OpenBuyOrders.For(state, "MOONDEW", "Moondew").Should().Be(new OpenBuyOrders.Totals(24, 64, 60),
+        BuyOrderTotals.For(state, "MOONDEW", "Moondew", Now).Should().Be(new BuyOrderTotals(24, 64, 60),
             "24 left on the open order; the expired one fills no more but its 30 can still be claimed; sell offers do not count");
     }
 
@@ -63,8 +70,25 @@ public class OpenBuyOrdersTests
     {
         var state = WithOrders(BuyOrder(64, tag: null, name: "§aMOONDEW"));
 
-        OpenBuyOrders.For(state, "MOONDEW", "Moondew").Unfilled.Should().Be(64);
-        OpenBuyOrders.For(state, "OTHER_TAG", "Other").Any.Should().BeFalse();
+        BuyOrderTotals.For(state, "MOONDEW", "Moondew", Now).Unfilled.Should().Be(64);
+        BuyOrderTotals.For(state, "OTHER_TAG", "Other", Now).Any.Should().BeFalse();
+    }
+
+    [Test]
+    public void Totals_AnOrderOlderThanSevenDays_NoLongerFills_ButItsFilledItemsCanBeClaimed()
+    {
+        // regression: an order that expired without a chat line (or a cancel whose refund did not match) waited forever
+        var state = WithOrders(BuyOrder(64, filled: 10, created: Now.AddDays(-8)));
+
+        BuyOrderTotals.For(state, "MOONDEW", "Moondew", Now).Should().Be(new BuyOrderTotals(0, 0, 10));
+    }
+
+    [Test]
+    public void IncomingByTag_CountsUnfilledAndUnclaimed_PerTag()
+    {
+        var state = WithOrders(BuyOrder(64, filled: 40, claimed: 10), BuyOrder(5, tag: null, name: "Untagged"));
+
+        BuyOrderTotals.IncomingByTag(state, Now).Should().BeEquivalentTo(new Dictionary<string, int> { ["MOONDEW"] = 54 });
     }
 
     // ── fresh steps ──
@@ -107,6 +131,16 @@ public class OpenBuyOrdersTests
     }
 
     [Test]
+    public void BigFlipOrder_OnOrderIsCappedAtWhatTheStepNeeds()
+    {
+        // regression: a 71,680 coal flip order made OnOrder 71,680 for a 64 coal step, which a display offers to instant-buy
+        var item = Applied(WithOrders(BuyOrder(71_680, tag: "COAL", name: "Coal")), BuyStep(64, "Buy 64× Coal", "COAL", "Coal"));
+
+        item.Steps[0].Purchase.OnOrder.Should().Be(64);
+        item.Steps[0].Text.Should().Be("Waiting for your buy order: 71680 of 71680 Coal left");
+    }
+
+    [Test]
     public void FilledButUnclaimed_CountsAsOwned_AndAddsAClaimStep()
     {
         var item = Applied(WithOrders(BuyOrder(64, filled: 40)), BuyStep(64));
@@ -115,6 +149,7 @@ public class OpenBuyOrdersTests
             ("Claim 40× Moondew from your Bazaar orders", GuideStepStatus.Todo),
             ("Waiting for your buy order: 24 of 64 Moondew left", GuideStepStatus.Doing),
             ("Start it", GuideStepStatus.Todo));
+        item.Steps[1].Purchase.OnOrder.Should().Be(24);
         item.Steps[0].OnClick.Should().Be("/bz");
         item.OnClick.Should().Be("/bz", "the claim comes first");
         OpenBuyOrders.IsWaiting(item).Should().BeFalse("there is something to claim");
@@ -127,7 +162,7 @@ public class OpenBuyOrdersTests
     {
         var item = Applied(WithOrders(BuyOrder(64, filled: 64)), BuyStep(10, "Buy 10× Moondew"));
 
-        item.Steps.Select(s => s.Text).Should().Equal("Claim 64× Moondew from your Bazaar orders", "Start it");
+        Texts(item).Should().Equal("Claim 64× Moondew from your Bazaar orders", "Start it");
     }
 
     [Test]
@@ -142,40 +177,94 @@ public class OpenBuyOrdersTests
     }
 
     [Test]
-    public void UnknownAmount_IsCoveredByAnyOrder()
+    public void Gear_OfAmountOne_WaitsForItsOrder()
     {
-        var item = Applied(WithOrders(BuyOrder(1)), BuyStep(null, "Get Moondew"));
+        var item = Applied(WithOrders(BuyOrder(1)), BuyStep(1, "Get Moondew"));
 
         (item.Steps[0].Purchase.Amount, item.Steps[0].Purchase.OnOrder).Should().Be((0, 1));
         OpenBuyOrders.IsWaiting(item).Should().BeTrue();
     }
 
     [Test]
+    public void UnknownAmount_KeepsTheInstruction_SaysWhatIsOnOrder_AndNeverWaits()
+    {
+        // regression: a composter fill step became "Waiting for your buy order" and made the whole item wait
+        var item = Applied(WithOrders(BuyOrder(64)), BuyStep(null, "Fill it with Moondew"));
+
+        var step = item.Steps[0];
+        (step.Text, step.Status, step.Purchase.Amount, step.Purchase.OnOrder).Should().Be(
+            ("Fill it with Moondew (64 on order)", GuideStepStatus.Todo, (int?)null, (int?)null));
+        OpenBuyOrders.IsWaiting(item).Should().BeFalse();
+        item.DueAt.Should().BeNull();
+    }
+
+    [Test]
     public void AnotherThingToBuy_KeepsTheItemActionable()
     {
-        var other = new GuideStep
-        {
-            Text = "Buy 3× Other", Status = GuideStepStatus.Todo,
-            Purchase = new StepPurchase { Tag = "OTHER", Name = "Other", Amount = 3, Market = PurchaseMarkets.Bazaar }
-        };
-
-        var item = Applied(WithOrders(BuyOrder(64)), BuyStep(64), other);
+        var item = Applied(WithOrders(BuyOrder(64)), BuyStep(64), BuyStep(3, "Buy 3× Other", "OTHER", "Other"));
 
         OpenBuyOrders.IsWaiting(item).Should().BeFalse();
         item.DueAt.Should().BeNull();
     }
 
     [Test]
-    public void DoneAuctionAndRepeatedSteps_AreLeftAlone()
+    public void OrdersAreSharedOut_OverAllStepsOfTheSameItem()
+    {
+        var item = Applied(WithOrders(BuyOrder(80)), BuyStep(64), BuyStep(32, "Buy 32× Moondew"));
+
+        Texts(item).Should().Equal("Waiting for your buy order: 80 of 80 Moondew left", "Buy 16× Moondew, 16 on order", "Start it");
+        item.Steps.Select(s => s.Purchase?.OnOrder).Should().Equal(64, 16, null);
+    }
+
+    [Test]
+    public void NameOnlyStep_GetsTheTagOfTheSameItem_SoTheOrderCountsOnce()
+    {
+        // regression: a tag step and a name-only step of the same item both counted the same order
+        var item = Applied(WithOrders(BuyOrder(64)), BuyStep(64), BuyStep(64, "Buy 64× Moondew", tag: null, name: "moondew"));
+
+        Texts(item).Should().Equal("Waiting for your buy order: 64 of 64 Moondew left", "Buy 64× Moondew", "Start it");
+        item.Steps[1].Purchase.Amount.Should().Be(64);
+    }
+
+    [Test]
+    public void TheTasksOwnBzStep_DoesNotKeepAWaitingPrepStepFromWaiting()
+    {
+        // regression: a prep "Buy X" plus the task's own /bz X step meant the task never counted as waiting
+        var item = Applied(WithOrders(BuyOrder(64)), BuyStep(64), BuyStep(null, "Buy Moondew and use it"));
+
+        OpenBuyOrders.IsWaiting(item).Should().BeTrue();
+        item.Steps[1].Text.Should().Be("Buy Moondew and use it", "the order is used up by the step that knows its need");
+    }
+
+    [Test]
+    public void DoneAndAuctionSteps_AreLeftAlone()
     {
         var done = BuyStep(64);
         done.Status = GuideStepStatus.Done;
         var auction = BuyStep(1, "Buy the pet");
         auction.Purchase.Market = PurchaseMarkets.AuctionHouse;
-        var item = Applied(WithOrders(BuyOrder(64)), done, auction, BuyStep(64), BuyStep(64, "Buy 64× Moondew again"));
+        var item = Applied(WithOrders(BuyOrder(64)), done, auction, BuyStep(64));
 
-        item.Steps.Select(s => s.Text).Should().Equal("Buy 64× Moondew (enough for 15 minutes)", "Buy the pet",
-            "Waiting for your buy order: 64 of 64 Moondew left", "Buy 64× Moondew again", "Start it");
+        Texts(item).Should().Equal("Buy 64× Moondew (enough for 15 minutes)", "Buy the pet",
+            "Waiting for your buy order: 64 of 64 Moondew left", "Start it");
+    }
+
+    [Test]
+    public void WaitingItem_HashesTheSame_OneMinuteLater()
+    {
+        // regression: the waiting due time moved with every evaluation, so the revision changed every minute
+        var state = WithOrders(BuyOrder(64));
+        var first = AppliedAt(state, Now, BuyStep(64));
+        var later = AppliedAt(state, Now.AddMinutes(1), BuyStep(64));
+
+        later.DueAt.Should().NotBe(first.DueAt);
+        Hashes(first).Should().Be(Hashes(later));
+    }
+
+    private static (string Content, string Focus) Hashes(Recommendation focus)
+    {
+        var snapshot = new FocusSnapshot { Focus = focus, Status = FocusStatuses.Ok, Queue = [focus] };
+        return (RecommendationFocusService.ContentHash(snapshot), RecommendationFocusService.FocusHash(snapshot));
     }
 
     // ── recheck ──
@@ -190,7 +279,7 @@ public class OpenBuyOrdersTests
         var now = OpenBuyOrders.Recheck(waiting, Context(state));
 
         now.Should().NotBeSameAs(waiting);
-        now.Steps[0].Text.Should().Be("Claim 64× Moondew from your Bazaar orders");
+        Texts(now).Should().Equal("Claim 64× Moondew from your Bazaar orders", "Start it");
         now.DueAt.Should().BeNull();
         now.LiveStatus.Should().BeNull();
         OpenBuyOrders.IsResumable(now).Should().BeTrue();
@@ -220,22 +309,37 @@ public class OpenBuyOrdersTests
 
         var now = OpenBuyOrders.Recheck(waiting, Context(state));
 
-        now.Steps.Select(s => s.Text).Should().StartWith(
-            "Claim 40× Moondew from your Bazaar orders", "Waiting for your buy order: 24 of 64 Moondew left");
+        Texts(now).Should().Equal("Claim 40× Moondew from your Bazaar orders", "Waiting for your buy order: 24 of 64 Moondew left", "Start it");
+        now.Steps[1].Purchase.OnOrder.Should().Be(24);
         now.IsDue(Now).Should().BeTrue();
     }
 
     [Test]
-    public void Recheck_OrderGone_StepDone_ItemDue()
+    public void Recheck_ClaimFromTheBuild_IsReplaced_NotRepeated()
     {
-        var state = WithOrders(BuyOrder(64));
+        var state = WithOrders(BuyOrder(64, filled: 40));
         var waiting = Applied(state, BuyStep(64));
+        state.BazaarOffers[0].FilledAmount = 64;
+
+        var now = OpenBuyOrders.Recheck(waiting, Context(state));
+
+        Texts(now).Should().Equal("Claim 64× Moondew from your Bazaar orders", "Start it");
+    }
+
+    [Test]
+    public void Recheck_OrderGone_WithoutItsItems_IsToBuyAgain()
+    {
+        // regression: a cancelled order turned the step into a done "no longer open" step, as if nothing was missing
+        var state = WithOrders(BuyOrder(64, filled: 16, claimed: 16));
+        var waiting = Applied(state, BuyStep(48, "Buy 48× Moondew"));
         state.BazaarOffers.Clear();
 
         var now = OpenBuyOrders.Recheck(waiting, Context(state));
 
-        now.Steps[0].Status.Should().Be(GuideStepStatus.Done);
+        var step = now.Steps[0];
+        (step.Text, step.Status, step.Purchase.Amount, step.OnClick).Should().Be(("Buy 48× Moondew", GuideStepStatus.Todo, (int?)48, "/bz Moondew"));
         now.IsDue(Now).Should().BeTrue();
+        OpenBuyOrders.IsWaiting(now).Should().BeFalse();
     }
 
     [Test]
@@ -244,5 +348,18 @@ public class OpenBuyOrdersTests
         var item = Buying(BuyStep(64));
 
         OpenBuyOrders.Recheck(item, Context(WithOrders())).Should().BeSameAs(item);
+    }
+
+    [Test]
+    public void Recheck_WorksOnAQueueEntry_ThatKeptOnlyItsOrderSteps()
+    {
+        var state = WithOrders(BuyOrder(64));
+        var waiting = Applied(state, BuyStep(64));
+        var slim = Item("a", "first");
+        slim.DueAt = Now.AddMinutes(-1);
+        slim.Steps = OpenBuyOrders.OrderSteps(waiting.Steps);
+
+        slim.Steps.Should().ContainSingle("the start step is not about orders");
+        OpenBuyOrders.Recheck(slim, Context(state)).IsDue(Now).Should().BeFalse("its due time passed but the order is still open");
     }
 }

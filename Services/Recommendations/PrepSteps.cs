@@ -53,11 +53,14 @@ public static class PrepSteps
         return Get($"Get {label}", onBazaar ? $"/bz {name}" : $"/ahs {name}", item, name, market);
     }
 
-    /// <summary>A "Get X" step; the purchase carries the item's own name, never the placeable suffix of the text.</summary>
+    /// <summary>
+    /// A "Get X" step for one piece of gear (amount 1, so a buy order for it is counted like any other); the purchase
+    /// carries the item's own name, never the placeable suffix of the text.
+    /// </summary>
     private static GuideStep Get(string text, string onClick, RequiredItem item, string name, string market)
     {
         var step = Todo(text, onClick);
-        step.Purchase = new StepPurchase { Tag = item.ItemTag, Name = name, Amount = null, Market = market };
+        step.Purchase = new StepPurchase { Tag = item.ItemTag, Name = name, Amount = 1, Market = market };
         return step;
     }
 

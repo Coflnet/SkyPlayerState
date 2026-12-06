@@ -22,12 +22,20 @@ public static class PassiveBudget
     /// </summary>
     public const double AuctionFee = 0.035;
 
-    /// <summary>What a pick's output sells for after the auction fee (the Bazaar price as it is).</summary>
+    /// <summary>What a pick's output sells for after the auction fee or the Bazaar sell tax.</summary>
     public static double NetSellPrice(ForgePick pick) => NetSellPrice(pick, pick.SellPrice);
 
-    /// <summary><paramref name="sellPrice"/> after the auction fee when the pick sells there.</summary>
+    /// <summary>
+    /// The Bazaar's sell tax without the Bazaar Flipper reduction (1.25%; the order listener estimates with the reduced
+    /// 1.125%), the conservative end.
+    /// </summary>
+    public const double BazaarSellTax = 0.0125;
+
+    /// <summary><paramref name="sellPrice"/> after the auction fee or the Bazaar sell tax, wherever the pick sells.</summary>
     public static double NetSellPrice(ForgePick pick, double sellPrice)
-        => string.Equals(pick.SellsOn, "auction", StringComparison.OrdinalIgnoreCase) ? sellPrice * (1 - AuctionFee) : sellPrice;
+        => sellPrice * (1 - (SellsOnAuction(pick) ? AuctionFee : BazaarSellTax));
+
+    private static bool SellsOnAuction(ForgePick pick) => string.Equals(pick.SellsOn, "auction", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Coins the recommendation may spend: a share of the purse, of <see cref="AssumedPurse"/> when it is unknown.</summary>
     public static long Limit(RecommendationContext ctx) => (long)((ctx?.Purse ?? AssumedPurse) * PurseShare);

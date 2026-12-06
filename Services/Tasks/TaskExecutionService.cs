@@ -372,15 +372,27 @@ public class TaskExecutionService
         }
         catch (TimeoutException e)
         {
-            // the read keeps running (a cache fill); a later failure of it must not become an unobserved exception
-            _ = running.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
             logger.LogWarning(e, "{name} timed out for {player}; continuing without it", name, playerId);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             logger.LogWarning(e, "{name} unavailable for {player}; continuing without it", name, playerId);
         }
+        finally
+        {
+            ObserveIfRunning(running);
+        }
         return fallback;
+    }
+
+    /// <summary>
+    /// A read left running (timeout, or the request was cancelled) keeps going, e.g. as a cache fill; a later failure of
+    /// it must not become an unobserved task exception.
+    /// </summary>
+    internal static void ObserveIfRunning(Task running)
+    {
+        if (running is { IsCompleted: false })
+            _ = running.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
     }
 
     private async Task<Dictionary<string, string>> GetNames(CancellationToken cancellationToken)

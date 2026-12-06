@@ -1,27 +1,27 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Coflnet.Sky.PlayerState.Bazaar;
-using Coflnet.Sky.PlayerState.Models;
-using Coflnet.Sky.PlayerState.Services;
+using System.Text.RegularExpressions;
 
 namespace Coflnet.Sky.PlayerState.Recommendations;
 
 /// <summary>
-/// The player's Bazaar buy orders (<see cref="StateObject.BazaarOffers"/>, tracked from chat and the orders menu) count
-/// toward what a buy step still needs. For a Bazaar buy step still to do:
+/// The player's Bazaar buy orders (<see cref="BuyOrderTotals"/>) count toward what the buy steps of an item still need.
+/// The orders of one item are shared out over all its Bazaar buy steps still to do, in step order:
 /// <list type="bullet">
-/// <item>filled but unclaimed items count as owned and get a step "Claim N× X from your Bazaar orders" before it;</item>
-/// <item>items still unfilled on open orders are <see cref="StepPurchase.OnOrder"/>; <see cref="StepPurchase.Amount"/>
-/// becomes what is left to buy beyond them;</item>
-/// <item>when nothing is left to buy the step waits: "Waiting for your buy order: 24 of 64 Moondew left", status doing,
+/// <item>filled but unclaimed items count as owned; one step "Claim N× X from your Bazaar orders" comes before the first
+/// step of the item;</item>
+/// <item>unfilled items on open orders cover what is left, up to the step's need (<see cref="StepPurchase.OnOrder"/>);
+/// <see cref="StepPurchase.Amount"/> becomes what is left to buy beyond them ("Buy 40× X, 24 on order");</item>
+/// <item>with nothing left to buy the step waits: "Waiting for your buy order: 24 of 64 Moondew left", status doing,
 /// Amount 0, the purchase kept so a display can offer buying the rest instantly;</item>
-/// <item>a step that does not know its amount (null) counts as covered by any order for its item.</item>
+/// <item>a step whose need is unknown (Amount null: composter fill, a task's own /bz click) keeps its instruction with
+/// "(N on order)" appended, never waits, and does not keep an item from waiting on another step of the same item.</item>
 /// </list>
-/// An item whose only open buy steps wait is not actionable: it is due <see cref="WaitingRecheck"/> later, so the focus
-/// moves on, and <see cref="Recheck"/> makes it due again as soon as its orders are no longer open. Orders match by item
-/// tag, or by name (case-insensitive) for orders whose tag is unknown; one item's orders count for its first step of
-/// that item only.
+/// An item whose only open buy steps wait is not actionable: it is due <see cref="WaitingRecheck"/> later and says so in
+/// <see cref="Recommendation.LiveStatus"/>, and <see cref="Recheck"/> rebuilds its waiting steps from the current orders
+/// (claim, wait, or buy again when the order is gone), making it due as soon as it no longer waits. Steps are matched to
+/// orders by tag; a step without a tag gets one from a step or order that names the same item.
 /// </summary>
 public static class OpenBuyOrders
 {
@@ -29,22 +29,7 @@ public static class OpenBuyOrders
     public static readonly TimeSpan WaitingRecheck = TimeSpan.FromMinutes(3);
     internal const string WaitingPrefix = "Waiting for your buy order: ";
     private const string ClaimSuffix = " from your Bazaar orders";
-
-    /// <summary>The player's buy orders for one item: unfilled on open orders, the size of those orders, filled but unclaimed.</summary>
-    public readonly record struct Totals(int Unfilled, int Ordered, int Unclaimed)
-    {
-        public bool Any => Unfilled > 0 || Unclaimed > 0;
-    }
-
-    public static Totals For(StateObject state, string tag, string name)
-    {
-        var orders = (state?.BazaarOffers ?? []).Where(o => o != null && !o.IsSell && Matches(o, tag, name)).ToList();
-        var filling = orders.Where(o => IsOpen(o) && o.Amount > o.FilledAmount).ToList();
-        return new Totals(
-            Clamp(filling.Sum(o => o.Amount - o.FilledAmount)),
-            Clamp(filling.Sum(o => o.Amount)),
-            Clamp(orders.Sum(o => Math.Max(0, o.FilledAmount - (o.ClaimedAmount ?? 0)))));
-    }
+    private static readonly Regex ClaimText = new(@"^Claim (\d+)× (.+) from your Bazaar orders", RegexOptions.Compiled);
 
     /// <summary>
     /// Counts the orders into the Bazaar buy steps of a freshly built item (call it once per item) and marks it waiting
@@ -54,30 +39,30 @@ public static class OpenBuyOrders
     {
         if (item?.Steps == null || ctx?.State == null)
             return;
-        var applied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        item.Steps = item.Steps.SelectMany(s => Adjusted(s, ctx, applied)).ToList();
-        if (item.Steps.FirstOrDefault(s => s.Status != GuideStepStatus.Done) is { } first && IsClaimStep(first))
-            item.OnClick = first.OnClick;
-        if (IsWaiting(item))
-            MarkWaiting(item, ctx);
+        var pools = new OrderPools(ctx, item.Steps);
+        item.Steps = item.Steps.SelectMany(pools.Adjusted).ToList();
+        Finish(item, ctx);
     }
 
     /// <summary>
-    /// An item of an earlier plan checked against the current orders: its waiting steps are updated (still waiting,
-    /// claim, or done) and an item that no longer waits is due now. Returns <paramref name="item"/> itself when it has
-    /// no waiting step, else a copy, so the cached plan is never changed.
+    /// An item of an earlier plan checked against the current orders: each waiting step is rebuilt as a buy step of what
+    /// it still needed (its <see cref="StepPurchase.OnOrder"/>) and counted again, so it becomes a claim, keeps waiting or
+    /// is to buy again; claim steps of those items are replaced. Returns <paramref name="item"/> itself when it has no
+    /// waiting step, else a copy, so the cached plan is never changed.
     /// </summary>
     public static Recommendation Recheck(Recommendation item, RecommendationContext ctx)
     {
         if (item?.Steps == null || ctx?.State == null || !item.Steps.Any(IsWaitingStep))
             return item;
         var copy = item.ShallowCopy();
-        copy.Steps = item.Steps.SelectMany(s => IsWaitingStep(s) ? Refreshed(s, ctx) : [s]).ToList();
+        var waiting = item.Steps.Where(IsWaitingStep).ToList();
+        var pools = new OrderPools(ctx, item.Steps, ClaimedBefore(item.Steps));
+        copy.Steps = item.Steps.Where(s => !IsClaimFor(s, waiting))
+            .SelectMany(s => IsWaitingStep(s) ? pools.Adjusted(AsBuyStep(s)) : [s]).ToList();
         if (copy.LiveStatus?.StartsWith(WaitingPrefix, StringComparison.Ordinal) == true)
             copy.LiveStatus = null;
-        if (IsWaiting(copy))
-            MarkWaiting(copy, ctx);
-        else if (IsWaiting(item))
+        Finish(copy, ctx);
+        if (!IsWaiting(copy) && IsWaiting(item))
             copy.DueAt = null;
         return copy;
     }
@@ -86,80 +71,69 @@ public static class OpenBuyOrders
     public static bool IsWaiting(Recommendation item)
     {
         var steps = item?.Steps ?? [];
-        return steps.Any(IsWaitingStep) && !steps.Any(IsOpenBuyOrClaim);
+        return steps.Any(IsWaitingStep) && !steps.Any(s => Blocks(s, steps));
     }
 
     /// <summary>It has a claim step still to do: an order it waited for (or one for its items) was filled.</summary>
     public static bool IsResumable(Recommendation item) => item?.Steps?.Any(s => IsClaimStep(s) && s.Status == GuideStepStatus.Todo) == true;
 
+    /// <summary>The steps a queue entry keeps so <see cref="IsWaiting"/>, <see cref="IsResumable"/> and <see cref="Recheck"/> work on it; null without any.</summary>
+    internal static List<GuideStep> OrderSteps(List<GuideStep> steps)
+    {
+        var kept = (steps ?? []).Where(s => s.Purchase != null || IsClaimStep(s)).ToList();
+        return kept.Count == 0 ? null : kept;
+    }
+
     internal static bool IsWaitingStep(GuideStep step)
         => step?.Purchase is { OnOrder: > 0, Amount: 0 } && step.Status == GuideStepStatus.Doing;
 
-    private static bool IsOpenBuyOrClaim(GuideStep step)
-        => step.Status == GuideStepStatus.Todo && (step.Purchase != null || IsClaimStep(step));
-
-    private static bool IsClaimStep(GuideStep step)
-        => step.Purchase == null && step.Text?.StartsWith("Claim ", StringComparison.Ordinal) == true
-           && step.Text.Contains(ClaimSuffix, StringComparison.Ordinal);
-
-    private static void MarkWaiting(Recommendation item, RecommendationContext ctx)
+    private static void Finish(Recommendation item, RecommendationContext ctx)
     {
+        if (item.Steps.FirstOrDefault(s => s.Status != GuideStepStatus.Done) is { } first && IsClaimStep(first))
+            item.OnClick = first.OnClick;
+        if (!IsWaiting(item))
+            return;
         if (!(item.DueAt > ctx.Now))
             item.DueAt = ctx.Now + WaitingRecheck;
         item.LiveStatus ??= item.Steps.First(IsWaitingStep).Text;
     }
 
-    // ── fresh steps ──
-
-    private static IEnumerable<GuideStep> Adjusted(GuideStep step, RecommendationContext ctx, HashSet<string> applied)
+    /// <summary>A step still to do that keeps the item actionable: a claim, or a buy that is not just the unknown-amount twin of a waiting step.</summary>
+    private static bool Blocks(GuideStep step, List<GuideStep> steps)
     {
-        if (!IsBazaarBuyToDo(step) || !applied.Add(Key(step.Purchase)))
-            return [step];
-        var totals = For(ctx.State, step.Purchase.Tag, step.Purchase.Name);
-        if (!totals.Any)
-            return [step];
-        var claim = totals.Unclaimed > 0 ? ClaimStep(step.Purchase, totals.Unclaimed, ctx) : null;
-        return new[] { claim, Remaining(step, totals) }.Where(s => s != null);
+        if (step.Status != GuideStepStatus.Todo)
+            return false;
+        if (IsClaimStep(step))
+            return true;
+        if (step.Purchase == null)
+            return false;
+        return step.Purchase.Amount != null || !steps.Any(w => IsWaitingStep(w) && SameItem(w.Purchase, step.Purchase));
     }
 
-    private static bool IsBazaarBuyToDo(GuideStep step)
-        => step.Status == GuideStepStatus.Todo && step.Purchase?.Market == PurchaseMarkets.Bazaar && step.Purchase.OnOrder == null
-           && Key(step.Purchase) != null;
-
-    private static string Key(StepPurchase purchase) => string.IsNullOrEmpty(purchase.Tag) ? purchase.Name?.Trim() : purchase.Tag;
-
-    /// <summary>The buy step for what the orders leave over, a waiting step when nothing is left, null when the unclaimed items cover it.</summary>
-    private static GuideStep Remaining(GuideStep step, Totals totals)
+    private static bool SameItem(StepPurchase a, StepPurchase b)
     {
-        var need = step.Purchase.Amount;
-        var toBuy = need == null ? 0 : Math.Max(0, need.Value - totals.Unclaimed - totals.Unfilled);
-        if (toBuy > 0)
-            return Reduced(step, need.Value, toBuy, totals.Unfilled);
-        return totals.Unfilled > 0 ? Waiting(step, totals) : null;
+        if (!string.IsNullOrEmpty(a.Tag) && !string.IsNullOrEmpty(b.Tag))
+            return a.Tag == b.Tag;
+        return string.Equals(a.Name?.Trim(), b.Name?.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
-    private static GuideStep Reduced(GuideStep step, int need, int toBuy, int unfilled)
-    {
-        var text = step.Text?.Replace($"{need}× ", $"{toBuy}× ") ?? "";
-        step.Text = unfilled > 0 ? $"{text}, {unfilled} on order" : text;
-        step.Purchase.Amount = toBuy;
-        step.Purchase.OnOrder = unfilled > 0 ? unfilled : null;
-        return step;
-    }
+    // ── claim steps ──
 
-    private static GuideStep Waiting(GuideStep step, Totals totals) => new()
-    {
-        Text = WaitingText(step.Purchase.Name, totals), OnClick = step.OnClick, Status = GuideStepStatus.Doing,
-        Purchase = new StepPurchase
-        {
-            Tag = step.Purchase.Tag, Name = step.Purchase.Name, Amount = 0, OnOrder = totals.Unfilled, Market = step.Purchase.Market
-        }
-    };
+    private static bool IsClaimStep(GuideStep step) => step.Purchase == null && step.Text != null && ClaimText.IsMatch(step.Text);
 
-    private static string WaitingText(string name, Totals totals) => $"{WaitingPrefix}{totals.Unfilled} of {totals.Ordered} {name} left";
+    /// <summary>A claim step of the item of one of the <paramref name="waiting"/> steps.</summary>
+    private static bool IsClaimFor(GuideStep step, List<GuideStep> waiting)
+        => IsClaimStep(step) && waiting.Any(w => string.Equals(ClaimName(step), w.Purchase.Name?.Trim(), StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Claiming works from the Bazaar's order menu: /bz with a cookie, else in the Hub.</summary>
-    private static GuideStep ClaimStep(StepPurchase purchase, int unclaimed, RecommendationContext ctx)
+    private static string ClaimName(GuideStep claim) => ClaimText.Match(claim.Text).Groups[2].Value.Trim();
+
+    /// <summary>Per item name, the unclaimed count the item's claim steps already credited when it was built.</summary>
+    private static Dictionary<string, int> ClaimedBefore(List<GuideStep> steps)
+        => steps.Where(IsClaimStep).Select(s => ClaimText.Match(s.Text))
+            .GroupBy(m => m.Groups[2].Value.Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Sum(m => int.Parse(m.Groups[1].Value)), StringComparer.OrdinalIgnoreCase);
+
+    internal static GuideStep ClaimStep(StepPurchase purchase, int unclaimed, RecommendationContext ctx)
     {
         var inHub = !PassiveSlotSteps.CookieActive(ctx);
         var text = $"Claim {unclaimed}× {purchase.Name}{ClaimSuffix}";
@@ -169,41 +143,44 @@ public static class OpenBuyOrders
         };
     }
 
-    // ── recheck ──
+    // ── step shapes ──
 
-    /// <summary>
-    /// A waiting step against the current orders: a claim step for what was filled since, then still waiting (current
-    /// numbers); done when the orders are gone.
-    /// </summary>
-    private static IEnumerable<GuideStep> Refreshed(GuideStep step, RecommendationContext ctx)
+    /// <summary>A waiting step as the buy step of what it still needed; no click means the Bazaar is in the Hub.</summary>
+    private static GuideStep AsBuyStep(GuideStep waiting)
     {
-        var totals = For(ctx.State, step.Purchase.Tag, step.Purchase.Name);
-        if (!totals.Any)
-            return [NoLongerOpen(step.Purchase)];
-        var claim = totals.Unclaimed > 0 ? ClaimStep(step.Purchase, totals.Unclaimed, ctx) : null;
-        var waiting = totals.Unfilled > 0 ? Waiting(step, totals) : null;
-        return new[] { claim, waiting }.Where(s => s != null);
+        var need = waiting.Purchase.OnOrder.Value;
+        var text = $"Buy {need}× {waiting.Purchase.Name}";
+        return new GuideStep
+        {
+            Text = waiting.OnClick == null ? $"{text} at the Bazaar in the Hub" : text, OnClick = waiting.OnClick, Status = GuideStepStatus.Todo,
+            Purchase = new StepPurchase { Tag = waiting.Purchase.Tag, Name = waiting.Purchase.Name, Amount = need, Market = waiting.Purchase.Market }
+        };
     }
 
-    private static GuideStep NoLongerOpen(StepPurchase purchase) => new()
+    internal static GuideStep Reduced(GuideStep step, int need, int toBuy, int onOrder)
     {
-        Text = $"Your buy order for {purchase.Name} is no longer open", Status = GuideStepStatus.Done,
-        Purchase = new StepPurchase { Tag = purchase.Tag, Name = purchase.Name, Amount = 0, Market = purchase.Market }
+        var text = step.Text?.Replace($"{need}× ", $"{toBuy}× ") ?? "";
+        step.Text = onOrder > 0 ? $"{text}, {onOrder} on order" : text;
+        step.Purchase.Amount = toBuy;
+        step.Purchase.OnOrder = onOrder > 0 ? onOrder : null;
+        return step;
+    }
+
+    internal static GuideStep Waiting(GuideStep step, int onOrder, BuyOrderTotals totals) => new()
+    {
+        Text = $"{WaitingPrefix}{totals.Unfilled} of {totals.Ordered} {step.Purchase.Name} left", OnClick = step.OnClick,
+        Status = GuideStepStatus.Doing,
+        Purchase = new StepPurchase
+        {
+            Tag = step.Purchase.Tag, Name = step.Purchase.Name, Amount = 0, OnOrder = onOrder, Market = step.Purchase.Market
+        }
     };
 
-    // ── orders ──
-
-    /// <summary>Not expired, cancelled or closed: it can still fill.</summary>
-    private static bool IsOpen(Offer order) => !order.IsExpired && order.ClosedAt == null;
-
-    private static bool Matches(Offer order, string tag, string name)
+    /// <summary>An instruction whose amount is unknown keeps its text and says how much is on order; it never waits.</summary>
+    internal static GuideStep Annotated(GuideStep step, int unfilled)
     {
-        if (!string.IsNullOrEmpty(order.ItemTag) && !string.IsNullOrEmpty(tag))
-            return string.Equals(order.ItemTag, tag, StringComparison.Ordinal);
-        return !string.IsNullOrWhiteSpace(name) && string.Equals(Plain(order.ItemName), name.Trim(), StringComparison.OrdinalIgnoreCase);
+        if (unfilled > 0)
+            step.Text = $"{step.Text} ({unfilled} on order)";
+        return step;
     }
-
-    private static string Plain(string name) => name == null ? null : MenuTitleNormalizer.StripColors(name).Trim();
-
-    private static int Clamp(long value) => (int)Math.Clamp(value, 0, int.MaxValue);
 }

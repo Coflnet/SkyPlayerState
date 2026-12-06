@@ -246,8 +246,8 @@ public class PrepStepsTests
 
         steps.Select(s => s.Purchase).Should().BeEquivalentTo(new[]
         {
-            new StepPurchase { Tag = "MOONDEW", Name = "Moondew", Amount = null, Market = PurchaseMarkets.Bazaar },
-            new StepPurchase { Tag = "SWORD", Name = "Shiny Sword", Amount = null, Market = PurchaseMarkets.AuctionHouse },
+            new StepPurchase { Tag = "MOONDEW", Name = "Moondew", Amount = 1, Market = PurchaseMarkets.Bazaar },
+            new StepPurchase { Tag = "SWORD", Name = "Shiny Sword", Amount = 1, Market = PurchaseMarkets.AuctionHouse },
         }, o => o.WithStrictOrdering());
         steps[0].Text.Should().Contain("(if none is placed yet)");
     }

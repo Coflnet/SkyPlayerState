@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Coflnet.Sky.PlayerState.Models;
@@ -409,6 +410,52 @@ public class TaskExecutionServicePlayerReadsTests
 
         second.Snapshot.SkyBlockLevel.Should().Be(250);
         downloads.Should().Be(1, "the timed out download kept running instead of restarting");
+    }
+
+    [Test]
+    public async Task LoadPlayerReads_CancelledWhileTheSnapshotRuns_ItsLaterFailureIsObserved()
+    {
+        // regression: only a timeout observed the read left running, a cancelled request leaked its later failure
+        const string message = "late failure after a cancelled request";
+        var gate = new TaskCompletionSource();
+        var service = Service(Profit(() => Task.FromResult(new List<Period>())), new SlowSnapshotService(() => FailAfter(gate.Task, message)));
+        var unobserved = 0;
+        EventHandler<UnobservedTaskExceptionEventArgs> handler = (_, e) =>
+        {
+            if (e.Exception.Flatten().InnerExceptions.Any(x => x.Message == message))
+                Interlocked.Increment(ref unobserved);
+        };
+        TaskScheduler.UnobservedTaskException += handler;
+        try
+        {
+            await CancelledRead(service);
+            gate.SetResult();
+            await Task.Delay(100);
+            for (var i = 0; i < 3; i++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= handler;
+        }
+
+        unobserved.Should().Be(0);
+    }
+
+    private static async Task CancelledRead(TaskExecutionService service)
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+        var read = () => service.LoadPlayerReads(new StateObject { PlayerId = "Ekwav" }, Guid.NewGuid().ToString("N"), cts.Token);
+        await read.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    private static async Task<PlayerProfileSnapshot> FailAfter(Task gate, string message)
+    {
+        await gate;
+        throw new InvalidOperationException(message);
     }
 
     [Test]

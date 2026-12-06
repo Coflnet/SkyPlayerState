@@ -53,6 +53,31 @@ public class SackLedgerTests
     }
 
     [Test]
+    public void RedeliveredBatchOfAddedAndRemoved_IsAppliedOnce()
+    {
+        // regression: only the last text was remembered, so a redelivered two-message batch applied again
+        var state = Player();
+        Apply(state, "Added items: Moondew x5", At, ("MOONDEW", 5));
+        Apply(state, "Removed items: Moondew x2", At.AddMilliseconds(5), ("MOONDEW", -2));
+
+        Apply(state, "Added items: Moondew x5", At.AddSeconds(1), ("MOONDEW", 5)).Should().BeFalse();
+        Apply(state, "Removed items: Moondew x2", At.AddSeconds(1), ("MOONDEW", -2)).Should().BeFalse();
+
+        state.ExtractedInfo.SackCounts["MOONDEW"].Should().Be(3);
+        state.ExtractedInfo.RecentSackMessages.Should().HaveCount(2, "hashes are kept, not the texts");
+    }
+
+    [Test]
+    public void OnlyTheNewestFewMessagesAreRemembered()
+    {
+        var state = Player();
+        for (var i = 0; i < SackLedger.RememberedMessages + 5; i++)
+            Apply(state, $"m{i}", At.AddMilliseconds(i), ("MOONDEW", 1));
+
+        state.ExtractedInfo.RecentSackMessages.Should().HaveCount(SackLedger.RememberedMessages);
+    }
+
+    [Test]
     public void SameTextAfterTheWindowIsANewChange()
     {
         var state = Player();
@@ -94,7 +119,7 @@ public class SackLedgerTests
 
         roundTrip.SackCounts.Should().BeEquivalentTo(new Dictionary<string, long> { ["MOONDEW"] = 5 });
         roundTrip.SackProfileId.Should().Be(Profile);
-        roundTrip.LastSackMessage.Should().Be("a");
+        roundTrip.RecentSackMessages.Should().ContainSingle().Which.Should().BeEquivalentTo(new SackMessageMark { Hash = SackLedger.Hash("a"), At = At });
         roundTrip.LastSackMessageAt.Should().Be(At);
     }
 }

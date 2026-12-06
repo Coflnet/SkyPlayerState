@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using MessagePack;
 
 namespace Coflnet.Sky.PlayerState.Models;
@@ -329,7 +330,7 @@ public class ExtractedInfo
         NucleusRun = extractedInfo.NucleusRun == null ? null : new NucleusRunState(extractedInfo.NucleusRun);
         SackCounts = extractedInfo.SackCounts == null ? new() : new Dictionary<string, long>(extractedInfo.SackCounts);
         SackProfileId = extractedInfo.SackProfileId;
-        LastSackMessage = extractedInfo.LastSackMessage;
+        RecentSackMessages = extractedInfo.RecentSackMessages?.Select(m => new SackMessageMark { Hash = m.Hash, At = m.At }).ToList() ?? new();
         LastSackMessageAt = extractedInfo.LastSackMessageAt;
     }
 
@@ -523,10 +524,13 @@ public class ExtractedInfo
     /// <summary>Profile the <see cref="SackCounts"/> belong to; a different current profile starts a new ledger.</summary>
     [Key(86)]
     public Guid SackProfileId { get; set; }
-    /// <summary>Text of the last applied sack notification, to drop a redelivery of the same message.</summary>
+    /// <summary>
+    /// Hashes of the sack notifications applied within the redelivery window (a few, newest last), to drop a redelivered
+    /// batch: one batch can hold several notifications ("Added items:" and "Removed items:").
+    /// </summary>
     [Key(87)]
-    public string? LastSackMessage { get; set; }
-    /// <summary>Message time of <see cref="LastSackMessage"/>.</summary>
+    public List<SackMessageMark> RecentSackMessages { get; set; } = new();
+    /// <summary>Message time of the newest applied sack notification.</summary>
     [Key(88)]
     public DateTime LastSackMessageAt { get; set; }
 }
@@ -754,6 +758,16 @@ public class ForgeItem
     public DateTime ForgeEnd;
     [Key(2)]
     public string Tag = string.Empty;
+}
+
+/// <summary>One applied sack notification: a stable hash of its text and its message time.</summary>
+[MessagePackObject]
+public class SackMessageMark
+{
+    [Key(0)]
+    public long Hash { get; set; }
+    [Key(1)]
+    public DateTime At { get; set; }
 }
 
 [MessagePackObject]

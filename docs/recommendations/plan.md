@@ -343,13 +343,14 @@ same slot and the same layout, so there is one guide on screen, not two.
   shown (nothing instead of an unaffordable start). Kat: dropped when it does not fit (the task offers one pick only).
   Unknown purse: a purse of `PassiveBudget.AssumedPurse` (10,000,000) is assumed, so the cap is 5m; the hover says
   "purse unknown, assuming 10M" (2026-12-06; before, an unknown purse meant no cap).
-- **Risk (`PickRisk`, thresholds as constants there, changed 2026-12-06):** risky when the margin (sell price minus craft
+- **Risk (`PickRisk`, thresholds as constants there, changed 2026-12-06):** risky when the margin (net sell price minus craft
   cost, over craft cost; Kat: profit over pet + materials + fee) is under 5%, or (forge) fewer than 5 sell per day
   (`Volume`), or (forge) the sell price is more than 10% away from SkyCrafts' `Median` price AND the margin at the usual
   price is under 5%: such a pick is evaluated again selling at min(current, median) (`PickRisk.UsualPriceMargin`; the
-  ingredients have no median in SkyCrafts' data, so their cost stays current), and the hover adds "Price adjusted: 25%
-  above its usual 1.2M, margin there 20.0%". Below the median only the normal margin counts. Sell prices on the auction house count after a 3.5% fee
-  (`PassiveBudget.AuctionFee`), so margin and hover profit are net. Kat's profit is on the task's value basis
+  ingredients have no median in SkyCrafts' data, so their cost stays current), and the hover adds "At its usual price
+  (1.2M) the margin is 18.5%". Below the median only the normal margin counts. Sell prices count after the auction house
+  fee of 3.5% (`PassiveBudget.AuctionFee`) or the Bazaar sell tax of 1.25% (`PassiveBudget.BazaarSellTax`, the
+  non-reduced rate), so margin and hover profit are net. Kat's profit is on the task's value basis
   (`min(profit, median) * 0.97`). A pick without prices is never risky and the price deviation is skipped without a
   median, but a volume of 0 counts as risky (nothing sells). Risky picks are excluded unless
   the player enabled the default-off kind `risky_picks` ("Low-margin or volatile picks", group Trading); then they are
@@ -357,17 +358,29 @@ same slot and the same layout, so there is one guide on screen, not two.
   reason `default_off`; `/cofl op enable risky_picks` turns it on.
 - **Open buy orders (`OpenBuyOrders`, 2026-12-06):** every Bazaar buy step still to do (prep consumables and gear, forge and
   Kat materials, composter and task `/bz` clicks) counts the player's buy orders from `StateObject.BazaarOffers` (matched
-  by tag, by name for orders without one): filled but unclaimed items are owned and get a step "Claim N× X from your
-  Bazaar orders" before it; unfilled items on open orders are `StepPurchase.OnOrder`, `Amount` is what is left to buy
-  beyond inventory and orders ("Buy 40× X, 24 on order"); with nothing left the step waits ("Waiting for your buy order:
-  24 of 64 Moondew left", status doing, Amount 0, purchase kept so SkyApi can offer the rest instantly). A step with an
-  unknown amount counts as covered by any order. An item whose only open buy steps wait is not actionable: `DueAt` is
+  by tag, by name for orders without one; a step without a tag gets one from a step or an order naming the same item).
+  An order is open while not expired, not closed and younger than 7 days (`BuyOrderTotals.MaxOrderAge`: orders that
+  expired without a chat line, or a cancel whose refund did not match, would otherwise stay open forever). The orders of
+  one item are shared out over all its buy steps in step order, so two steps never count the same order: filled but
+  unclaimed items are owned and get one step "Claim N× X from your Bazaar orders" before the first; unfilled items cover
+  what is left up to the step's need (`StepPurchase.OnOrder`, so a 71,680 flip order counts as 64 for a 64 step),
+  `Amount` is what is left to buy beyond them ("Buy 40× X, 24 on order"); with nothing left the step waits ("Waiting
+  for your buy order: 24 of 64 Moondew left", status doing, Amount 0, purchase kept so SkyApi can offer the rest
+  instantly). Prep gear "Get X" needs 1. A step whose need is unknown (composter fill, a task's own `/bz` click) keeps
+  its instruction with "(N on order)" appended, never waits, and does not keep the item from waiting on another step of
+  the same item. The forge and Kat budget count unfilled and unclaimed order items as stock
+  (`PassiveSlotSteps.StockCounts`), so placing the orders a plan asks for does not drop or switch the pick. An item whose only open buy steps wait is not actionable: `DueAt` is
   set `OpenBuyOrders.WaitingRecheck` (3 min) ahead and `LiveStatus` says it waits (a pin keeps it, showing that), the
   automatic focus moves on, a waiting active task makes way for the next actionable alternative
   (`RecommendationPlanBuilder.OrderActiveTasks`), and `NextEventAt` includes active tasks so the display asks again.
   Cached and fallback plans are checked against the current orders on every read (`RecommendationEngine.WithCurrentOrders`
-  → `OpenBuyOrders.Recheck`), so a filled order makes the item due at once; an item with a claim step to do comes first
-  in the queue and the checklist but never replaces the current focus by itself.
+  → `OpenBuyOrders.Recheck`, which rebuilds each waiting step from what it still needed: a claim, still waiting, or a buy
+  step again when the order is gone without its items), so a filled order makes the item due at once; an item with a
+  claim step to do comes first in the queue and the checklist but never replaces the current focus by itself. Queue
+  entries keep their buy and claim steps (`OpenBuyOrders.OrderSteps`) so a push from the stored snapshot rechecks them
+  too. The waiting `DueAt` moves on every evaluation, so the content and focus hashes leave it out for waiting items
+  (the revision does not change every minute while something waits); companions are dropped when the recheck puts
+  another active task first.
 - **Newcomer prep (`PrepSteps`):** tasks without personal history (`Breakdown.Source != "player_data"`) buy consumables
   for `PrepSteps.NewcomerSupplyMinutes` (15) minutes, `ceil(rate / 4)`, "Buy N× X (enough for 15 minutes)"; below 1 in
   15 minutes it is "Have 1× X ready". Tasks with history get no prep steps.

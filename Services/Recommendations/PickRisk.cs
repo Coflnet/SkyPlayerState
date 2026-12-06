@@ -9,7 +9,7 @@ namespace Coflnet.Sky.PlayerState.Recommendations;
 /// Which forge and Kat picks are risky, and why. Risky picks are only suggested when the player turned on the
 /// <see cref="PassiveSlotProvider.RiskyPicks"/> kind. Rule, from the fields SkyCrafts reports:
 /// <list type="bullet">
-/// <item>margin (sell price, after the auction fee when sold there, minus craft cost, over craft cost) below <see cref="MinMargin"/>: a small price move wipes out the profit;</item>
+/// <item>margin (sell price after the auction fee or the Bazaar sell tax, minus craft cost, over craft cost) below <see cref="MinMargin"/>: a small price move wipes out the profit;</item>
 /// <item>forge only: the output sells fewer than <see cref="MinVolumePerDay"/> per day: the player may not find a buyer;</item>
 /// <item>forge only: the sell price is more than <see cref="MaxPriceDeviation"/> away from the item's median price (a spike
 /// that is likely to revert, or a crash). The pick is then evaluated again at the usual price (<see cref="UsualPriceMargin"/>:

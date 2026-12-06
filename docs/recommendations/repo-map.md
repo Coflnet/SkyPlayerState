@@ -117,10 +117,13 @@ mod ──HTTP──────> SkyApi ───────────┘  c
   snapshot was forgotten by a preference change (`at` missing) or Redis fails (warning log, no name). `Revision` is the
   stored `rev`. A renamed account's old name keeps pointing at its uuid until the TTL ends. Buy steps (prep gear and consumables, forge and
   Kat materials, the Kat pet, composter and task `/bz` steps whose tag the items-names api knows) carry `GuideStep.Purchase` `{tag, name, amount, onOrder, market: "bazaar"|"auction"}`, also when done. `amount` is the REMAINING
-  count to buy beyond the inventory and the player's open Bazaar buy orders (sacks and storage are not seen, and the
-  inventory upload lags by seconds, so a just bought stack may still show as missing); `null` when the step does not know
-  it (prep "Get X" steps, composter and task `/bz` clicks); 0 on a step waiting for its buy order. `onOrder` (client
-  0.28.0) is the unfilled count of the open buy orders for the item, null without one (`OpenBuyOrders`, see plan.md).
+  count to buy beyond the inventory, the current profile's sack ledger where the step counts it (`ExtractedInfo.SackCounts`,
+  a lower bound from `[Sacks]` chat via `SackLedger`, which skips a message redelivered within 10 s by the hashes of the
+  last 8 in `ExtractedInfo.RecentSackMessages`, and starts over on a profile switch; storage is not seen, and the inventory upload lags by seconds, so a just bought
+  stack may still show as missing) and the player's open Bazaar buy orders; `null` when the step does not know it
+  (composter and task `/bz` clicks; prep gear "Get X" is 1); 0 on a step waiting for its buy order. `onOrder` (client
+  0.28.0) is the unfilled count of the open buy orders the step counts on, capped at what the step still needs and split
+  over the steps of the same item; null without one or when the need is unknown (`OpenBuyOrders`, see plan.md).
 - Focus push (WP3, `Services/Recommendations/Push/`): after an update with a `UserId` is applied to a real
   state, `FocusPushService` schedules (400 ms debounce, coalescing) a re-evaluation for players whose mod read
   the focus within 15 min, on a copy taken under the per-player lock. A changed focus is stamped as a new

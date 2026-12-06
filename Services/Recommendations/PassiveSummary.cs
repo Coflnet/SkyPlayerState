@@ -58,15 +58,14 @@ public static class PassiveSummary
     }
 
     /// <summary>
-    /// "Price adjusted: 25% above its usual 960K, margin there 7.5%" when the risk check counted the sale at the usual
-    /// price (<see cref="PickRisk.UsualPriceMargin"/>); null otherwise.
+    /// "At its usual price (960K) the margin is 7.5%" when the sell price is far above the usual one and the risk check
+    /// counted the sale at the usual price (<see cref="PickRisk.UsualPriceMargin"/>); null otherwise.
     /// </summary>
     private static string UsualPriceLine(ForgePick pick)
     {
         if (PickRisk.UsualPriceMargin(pick) is not double margin)
             return null;
-        var deviation = PassiveBudget.Percent(PickRisk.Deviation(pick), 0);
-        return $"Price adjusted: {deviation} above its usual {PassiveBudget.Coins(pick.MedianPrice)}, margin there {PassiveBudget.Percent(margin, 1)}";
+        return $"At its usual price ({PassiveBudget.Coins(pick.MedianPrice)}) the margin is {PassiveBudget.Percent(margin, 1)}";
     }
 
     private static string IngredientsText(ForgePick pick)

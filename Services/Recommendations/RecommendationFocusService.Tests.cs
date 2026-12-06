@@ -731,6 +731,49 @@ public class RecommendationFocusServiceTests
     }
 
     [Test]
+    public async Task QueueEntry_KeepsItsOrderSteps_SoAPushSeesTheFilledOrder()
+    {
+        // regression: queue entries had no steps, so a push from the stored snapshot could not see that an order filled
+        OrderMoondew();
+        slotsA.Body = (ctx, _) => Task.FromResult<IReadOnlyList<Recommendation>>([Buying(ctx, "a", "first", oneOff: 1_000_000)]);
+        await engine.GetPlan(Player, default);
+        var shown = await focus.Get(Player, default);
+        var queued = shown.Queue.Single(i => i.Id == "a:first");
+        queued.Steps.Should().ContainSingle("only the order step is kept");
+        OpenBuyOrders.IsWaiting(queued).Should().BeTrue();
+
+        OrderMoondew(filled: 64);
+        var plan = engine.WithCurrentOrders(RecommendationFocusService.PlanOf(shown), Context(PlayerState()));
+
+        var rechecked = plan.Checklist.Single(i => i.Id == "a:first");
+        OpenBuyOrders.IsResumable(rechecked).Should().BeTrue();
+        rechecked.IsDue(Now).Should().BeTrue();
+    }
+
+    [Test]
+    public void WithCurrentOrders_AnotherActiveTask_DropsTheCompanionsOfTheOldOne()
+    {
+        // regression: the companions built for a waiting task stayed when a filled order put another task first
+        var state = State();
+        state.ExtractedInfo.BoosterCookieExpires = Now.AddDays(1);
+        state.BazaarOffers = [OpenBuyOrdersTests.BuyOrder(64), OpenBuyOrdersTests.BuyOrder(64, tag: "COAL", name: "Coal")];
+        var ctx = Context(state);
+        var mithril = Buying(ctx, "task", "mithril", RecommendationTypes.ActiveTask);
+        var gold = Item("task", "gold", RecommendationTypes.ActiveTask);
+        gold.Steps = [OpenBuyOrdersTests.BuyStep(64, "Buy 64× Coal", "COAL", "Coal"), new GuideStep { Text = "Mine", Status = GuideStepStatus.Todo }];
+        OpenBuyOrders.Apply(gold, ctx);
+        var plan = new RecommendationPlan { ActiveTask = mithril, ActiveTaskAlternatives = [gold], Companions = [Item("pet", "swap")] };
+        engine.WithCurrentOrders(plan, ctx).Companions.Should().ContainSingle("nothing filled yet, the task stays first");
+
+        state.BazaarOffers[1].FilledAmount = 64;
+        var now = engine.WithCurrentOrders(plan, ctx);
+
+        now.ActiveTask.Id.Should().Be("task:gold");
+        now.Companions.Should().BeEmpty();
+        plan.Companions.Should().ContainSingle("the cached plan is not changed");
+    }
+
+    [Test]
     public async Task PinnedWaitingItem_StaysPinned_AndSaysItWaits()
     {
         var state = State();

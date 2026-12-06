@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using AwesomeAssertions;
+using Coflnet.Sky.PlayerState.Bazaar;
 using Coflnet.Sky.PlayerState.Models;
 using Coflnet.Sky.PlayerState.Tasks;
 using NUnit.Framework;
@@ -14,13 +15,15 @@ public class PassiveBudgetTests
     private static readonly PassiveSlotProvider Provider = new();
     private const long Purse = 76_800_000;
 
-    /// <summary>A pick whose single ingredient costs <paramref name="craftCost"/> per craft and sells for 15% more (not risky).</summary>
+    /// <summary>A Bazaar pick whose single ingredient costs <paramref name="craftCost"/> per craft and that makes <paramref name="margin"/> (15%, not risky) after the sell tax.</summary>
     private static ForgePick Pick(string name, double craftCost, double margin = 0.15, double volume = 500, string ingredient = "GLOSSY_GEMSTONE", int count = 32) => new()
     {
         ItemId = name.ToUpperInvariant().Replace(' ', '_'), ItemName = name, DurationSeconds = 3 * 3600, VolumePerDay = volume,
-        CraftCost = craftCost, SellPrice = craftCost * (1 + margin), MedianPrice = craftCost * (1 + margin), SellsOn = "bazaar", ProfitPerHour = 1_000_000,
+        CraftCost = craftCost, SellPrice = GrossFor(craftCost, margin), MedianPrice = GrossFor(craftCost, margin), SellsOn = "bazaar", ProfitPerHour = 1_000_000,
         Ingredients = [new MaterialNeed { ItemId = ingredient, Name = "Glossy Gemstone", Count = count, Cost = craftCost }]
     };
+
+    private static double GrossFor(double craftCost, double margin) => craftCost * (1 + margin) / (1 - PassiveBudget.BazaarSellTax);
 
     private static StateObject ForgeState(int freeSlots, long purse, params (string Tag, int Count)[] inventory)
     {
@@ -79,6 +82,18 @@ public class PassiveBudgetTests
 
         fill.Title.Should().Be("Forge 6× Jade Belt", "everything is in the inventory, nothing to buy");
         fill.Summary.Should().Contain("you spend 0 of your 76.8M purse");
+    }
+
+    [Test]
+    public async Task Budget_MaterialsOnOrder_CountAsStock_SoThePickStays()
+    {
+        // regression: placing the orders the advisor asked for locked the coins, and the lower purse dropped the pick
+        var state = ForgeState(6, 10_000_000);
+        state.BazaarOffers = [OpenBuyOrdersTests.BuyOrder(192, filled: 42, claimed: 0, tag: "GLOSSY_GEMSTONE", name: "Glossy Gemstone")];
+
+        var fill = await Fill(state, null, Pick("Jade Belt", 48_000_000));
+
+        fill.Title.Should().Be("Forge 6× Jade Belt", "all 192 gemstones are on order (150 unfilled, 42 unclaimed), nothing is left to buy");
     }
 
     [Test]
@@ -175,32 +190,42 @@ public class PassiveBudgetTests
     }
 
     [Test]
+    public void Risk_BazaarMargin_IsAfterTheSellTax()
+    {
+        // regression: the margin ignored the Bazaar sell tax, so a 6% gross margin (4.7% after the tax) passed
+        var pick = Pick("A", 1_000_000);
+        pick.SellPrice = pick.MedianPrice = 1_060_000;
+
+        PickRisk.Reasons(pick).Should().Equal("margin is only 4.7% (under 5%)");
+    }
+
+    [Test]
     public void Risk_VolumeUnderFivePerDay_IsRisky_ZeroIncluded([Values(0, 4, 5)] double volume)
         => PickRisk.Reasons(Pick("A", 1_000_000, volume: volume)).Should().HaveCount(volume < 5 ? 1 : 0);
 
     [Test]
     public void Risk_PriceAboveMedian_ButProfitableAtTheUsualPrice_IsNotRisky_AndTheHoverSaysItWasAdjusted()
     {
-        // 25% above the median, 20% margin at the median: the old 20% band called it risky
+        // 25% above the median, 18.5% margin at the median after the sell tax: the old 20% band called it risky
         var pick = Pick("Spiky", 1_000_000);
         pick.SellPrice = 1_500_000;
         pick.MedianPrice = 1_200_000;
 
         PickRisk.Reasons(pick).Should().BeEmpty();
-        PickRisk.UsualPriceMargin(pick).Should().BeApproximately(0.2, 1e-9);
+        PickRisk.UsualPriceMargin(pick).Should().BeApproximately(0.185, 1e-9);
         PassiveSummary.Forge([new PassiveSlotSteps.SlotShare(pick, 1)], Context(State()), riskyAllowed: false)
-            .Should().Contain("Price adjusted: 25% above its usual 1.2M, margin there 20.0%");
+            .Should().Contain("At its usual price (1.2M) the margin is 18.5%");
     }
 
     [Test]
     public void Risk_PriceAboveMedian_ThinAtTheUsualPrice_IsRisky()
     {
-        // 12% above the median, which leaves 3% margin: within the old 20% band, now caught
+        // 12% above the median, which leaves 1.7% margin after the sell tax: within the old 20% band, now caught
         var pick = Pick("Spiky", 1_000_000);
         pick.SellPrice = 1_153_600;
         pick.MedianPrice = 1_030_000;
 
-        PickRisk.Reasons(pick).Should().ContainSingle().Which.Should().Be("sell price is 12% above its usual price, where the margin is only 3.0%");
+        PickRisk.Reasons(pick).Should().ContainSingle().Which.Should().Be("sell price is 12% above its usual price, where the margin is only 1.7%");
     }
 
     [Test]
@@ -212,7 +237,7 @@ public class PassiveBudgetTests
 
         PickRisk.Reasons(pick).Should().BeEmpty("it sells at the lower current price, still 20% margin");
         PickRisk.UsualPriceMargin(pick).Should().BeNull();
-        PassiveSummary.Forge([new PassiveSlotSteps.SlotShare(pick, 1)], Context(State()), riskyAllowed: false).Should().NotContain("Price adjusted");
+        PassiveSummary.Forge([new PassiveSlotSteps.SlotShare(pick, 1)], Context(State()), riskyAllowed: false).Should().NotContain("At its usual price");
     }
 
     [Test]
@@ -252,7 +277,7 @@ public class PassiveBudgetTests
         var lines = fill.Summary.Split('\n');
         lines.Should().HaveCountLessThanOrEqualTo(8);
         lines[0].Should().Be("Per craft: 32× Glossy Gemstone (5M) = 5M");
-        lines[1].Should().Be("Sells for 5.75M each (bazaar, ~500/day)");
+        lines[1].Should().Be("Sells for 5.82M each (bazaar, ~500/day)");
         lines[2].Should().Be("Profit 750K per craft (15.0%), ready in 3 h");
         lines.Should().Contain("Plan: 2 slots, you spend 10M of your 76.8M purse (cap: 50%)");
     }
@@ -266,9 +291,11 @@ public class PassiveBudgetTests
         Materials = [new MaterialNeed { ItemId = "ENCHANTED_RAW_FISH", Count = 20, Name = "Enchanted Raw Fish" }]
     };
 
-    private static async Task<Recommendation> KatStart(KatPick pick, long purse, RecommendationPreferences prefs = null, bool petOwned = false)
+    private static async Task<Recommendation> KatStart(KatPick pick, long purse, RecommendationPreferences prefs = null, bool petOwned = false,
+        params Offer[] orders)
     {
         var state = State();
+        state.BazaarOffers = orders.ToList();
         state.ExtractedInfo.KatStatus = new KatStatus { IsKatActive = false };
         state.ExtractedInfo.BoosterCookieExpires = Now.AddDays(1);
         state.ExtractedInfo.Purse = purse;
@@ -305,6 +332,17 @@ public class PassiveBudgetTests
         var cheap = await KatStart(Kat(purchase: 2_000_000, material: 1_000_000, profit: 1_000_000), 0);
 
         cheap.Summary.Should().Contain("Plan: you spend 3M (purse unknown, assuming 10M; cap: 50%)");
+    }
+
+    [Test]
+    public async Task Kat_MaterialsOnOrder_StillFit_AfterTheOrderLockedTheCoins()
+    {
+        // regression: placing the material order the advisor asked for lowered the purse and dropped the Kat start
+        var pick = Kat(purchase: 2_000_000, material: 5_000_000, profit: 2_000_000);
+
+        (await KatStart(pick, 8_000_000)).Should().BeNull("7M is over half of 8M");
+        (await KatStart(pick, 8_000_000, orders: OpenBuyOrdersTests.BuyOrder(20, tag: "ENCHANTED_RAW_FISH", name: "Enchanted Raw Fish")))
+            .Should().NotBeNull("the ordered fish are paid for already");
     }
 
     [Test]

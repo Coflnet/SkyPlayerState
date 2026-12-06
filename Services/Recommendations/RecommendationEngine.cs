@@ -245,7 +245,8 @@ public class RecommendationEngine
     /// The plan with its items that wait for buy orders checked against the current orders of <paramref name="ctx"/>
     /// (<see cref="OpenBuyOrders.Recheck"/>) and re-sorted: a cached plan is up to <see cref="PlanCacheDuration"/> old and
     /// a fallback up to 10 min, so without this a filled order would only count after the next build. Returns the plan
-    /// itself when nothing changed, else a copy; the cached plan is never changed.
+    /// itself when it has no waiting item and needs no new order, else a copy; the cached plan is never changed. The
+    /// companions stay only while the active task stays the same.
     /// </summary>
     internal RecommendationPlan WithCurrentOrders(RecommendationPlan plan, RecommendationContext ctx)
     {
@@ -261,7 +262,8 @@ public class RecommendationEngine
         {
             Checklist = checklistChanged ? RecommendationPlanBuilder.SortChecklist(checklist, kinds, ctx.Now) : plan.Checklist,
             ActiveTask = ordered.FirstOrDefault(), ActiveTaskAlternatives = ordered.Skip(1).ToList(),
-            Companions = plan.Companions, Investments = plan.Investments, Scans = plan.Scans, Suppressed = plan.Suppressed,
+            // companions belong to the task they were built for; a waiting task swapped out takes them along
+            Companions = ordered.FirstOrDefault()?.Id == plan.ActiveTask?.Id ? plan.Companions : [], Investments = plan.Investments, Scans = plan.Scans, Suppressed = plan.Suppressed,
             ProviderStatus = plan.ProviderStatus, GeneratedAt = plan.GeneratedAt
         };
         copy.NextEventAt = RecommendationPlanBuilder.NextEventAt(copy, ctx.Now);

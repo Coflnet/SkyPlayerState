@@ -129,13 +129,13 @@ public static class PassiveSlotSteps
     /// <summary>
     /// What the player gets for the free slots now: risky picks only when the player turned them on, then
     /// <see cref="Assign"/> with half of the purse (<see cref="PassiveBudget"/>, an assumed one when it is unknown) and the
-    /// current inventory.
+    /// current stock (<see cref="StockCounts"/>: inventory, sacks and incoming buy orders).
     /// </summary>
     public static List<SlotShare> Plan(IEnumerable<ForgePick> picks, RecommendationContext ctx, int freeSlots)
     {
         var allowed = RiskyAllowed(ctx);
         var candidates = picks.Where(p => allowed || PickRisk.Reasons(p).Count == 0);
-        return Assign(candidates, freeSlots, PassiveBudget.Limit(ctx), InventoryCounts(ctx.State));
+        return Assign(candidates, freeSlots, PassiveBudget.Limit(ctx), StockCounts(ctx));
     }
 
     /// <summary>The player enabled the <see cref="PassiveSlotProvider.RiskyPicks"/> kind.</summary>
@@ -157,7 +157,7 @@ public static class PassiveSlotSteps
 
     private static double KatSpend(KatPick kat, RecommendationContext ctx)
     {
-        var have = InventoryCounts(ctx.State);
+        var have = StockCounts(ctx);
         var pet = PetOwned(kat, ctx.State) ? 0 : kat.PurchaseCost;
         return pet + kat.UpgradeCost + MissingMaterialCost(kat, have);
     }
@@ -313,14 +313,41 @@ public static class PassiveSlotSteps
     private static Material ToMaterial(string tag, string name, int required, int have)
         => new(tag, name ?? TaskItemNames.Readable(tag), required, Math.Max(0, required - have));
 
-    /// <summary>What the player already has: inventory plus the sack ledger (a lower bound, see <see cref="ExtractedInfo.SackCounts"/>).</summary>
+    /// <summary>
+    /// What the player already has: inventory plus the sack ledger of the current profile (a lower bound, see
+    /// <see cref="ExtractedInfo.SackCounts"/>); after a profile switch the old profile's ledger does not count.
+    /// </summary>
     internal static Dictionary<string, int> InventoryCounts(StateObject state)
     {
         var counts = (state?.Inventory ?? []).Where(i => !string.IsNullOrEmpty(i?.Tag))
             .GroupBy(i => i.Tag).ToDictionary(g => g.Key, g => g.Sum(i => i.Count ?? 1));
-        foreach (var (tag, count) in state?.ExtractedInfo?.SackCounts ?? [])
-            counts[tag] = (int)Math.Min(int.MaxValue, counts.GetValueOrDefault(tag) + count);
+        AddAll(counts, CurrentSackCounts(state?.ExtractedInfo));
         return counts;
+    }
+
+    /// <summary>
+    /// <see cref="InventoryCounts"/> plus what the Bazaar buy orders bring in (unfilled and unclaimed,
+    /// <see cref="BuyOrderTotals.IncomingByTag"/>): the stock the budget counts, so placing the orders a plan asks for
+    /// (coins locked, purse lower) does not drop or switch the plan.
+    /// </summary>
+    internal static Dictionary<string, int> StockCounts(RecommendationContext ctx)
+    {
+        var counts = InventoryCounts(ctx.State);
+        AddAll(counts, BuyOrderTotals.IncomingByTag(ctx.State, ctx.Now).Select(p => (p.Key, (long)p.Value)));
+        return counts;
+    }
+
+    private static IEnumerable<(string Tag, long Count)> CurrentSackCounts(ExtractedInfo info)
+    {
+        if (info?.SackCounts == null || info.SackProfileId != info.CurrentProfileId)
+            return [];
+        return info.SackCounts.Select(p => (p.Key, p.Value));
+    }
+
+    private static void AddAll(Dictionary<string, int> counts, IEnumerable<(string Tag, long Count)> more)
+    {
+        foreach (var (tag, count) in more)
+            counts[tag] = (int)Math.Min(int.MaxValue, counts.GetValueOrDefault(tag) + count);
     }
 
     /// <summary>

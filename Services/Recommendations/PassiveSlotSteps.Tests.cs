@@ -50,6 +50,18 @@ public class PassiveSlotStepsTests
     }
 
     [Test]
+    public void InventoryCounts_IgnoresTheSackLedgerOfAnotherProfile()
+    {
+        // regression: after a profile switch the old profile's sacks counted until the next [Sacks] message
+        var state = ForgeState(1, inventory: ("MOONDEW", 4));
+        state.ExtractedInfo.SackCounts = new() { ["MOONDEW"] = 8 };
+        state.ExtractedInfo.SackProfileId = System.Guid.NewGuid();
+        state.ExtractedInfo.CurrentProfileId = System.Guid.NewGuid();
+
+        PassiveSlotSteps.InventoryCounts(state)["MOONDEW"].Should().Be(4);
+    }
+
+    [Test]
     public async Task ForgeFill_CountsSackContentsAsOwned()
     {
         var state = ForgeState(2);

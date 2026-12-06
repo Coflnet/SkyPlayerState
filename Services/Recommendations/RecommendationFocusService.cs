@@ -379,10 +379,14 @@ public class RecommendationFocusService
             .Select(Slim)
             .ToList();
 
+    /// <summary>
+    /// Title and value for the display, plus the buy and claim steps (<see cref="OpenBuyOrders.OrderSteps"/>): a push
+    /// re-evaluates from the stored snapshot, whose queue must still show a waiting item and notice its filled order.
+    /// </summary>
     private static Recommendation Slim(Recommendation item) => new()
     {
         Kind = item.Kind, Id = item.Id, Type = item.Type, Title = item.Title, Value = item.Value, DueAt = item.DueAt,
-        Affordable = item.Affordable
+        Affordable = item.Affordable, Steps = OpenBuyOrders.OrderSteps(item.Steps)
     };
 
     /// <summary>
@@ -406,11 +410,18 @@ public class RecommendationFocusService
     private static object HashView(Recommendation item) => item == null ? null : new
     {
         item.Kind, item.Id, item.Type, item.Title, item.Summary, item.Affordable,
-        DueAt = item.DueAt?.Ticks / TimeSpan.TicksPerMinute,
+        DueAt = DueMinute(item),
         Live = item.LiveStatus != null,
         Steps = item.Steps?.Select(s => new { s.Text, s.Status, s.Done, s.Total }),
         Value = HashValue(item.Value)
     };
+
+    /// <summary>
+    /// The due time to the minute; a waiting item's due time is only when to check again (it moves with every
+    /// evaluation), so it hashes as -1 and a wait does not change the revision every minute.
+    /// </summary>
+    private static long? DueMinute(Recommendation item)
+        => OpenBuyOrders.IsWaiting(item) ? -1 : item.DueAt?.Ticks / TimeSpan.TicksPerMinute;
 
     private static object HashValue(ValueEstimate value) => value == null ? null : new
     {
