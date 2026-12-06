@@ -134,7 +134,7 @@ public class PrepStepsTests
     }
 
     [Test]
-    public void Consumable_IsDone_WhenTheInventoryHoldsAny_BagsAndSacksAreNotSeen()
+    public void Consumable_IsDone_WhenTheInventoryHoldsAny()
     {
         var cost = new DropInfo { ItemTag = "MOONDEW", Name = "Moondew", RatePerHour = 48 };
         var some = State();
@@ -145,6 +145,17 @@ public class PrepStepsTests
         step.Text.Should().Be("Buy 12× Moondew (enough for 15 minutes)");
         step.Status.Should().Be(GuideStepStatus.Done, "the count dropped below 12 but is not 0");
         Prep(Task(costs: [cost]), WithCookie(State())).Single().Status.Should().Be(GuideStepStatus.Todo);
+    }
+
+    [Test]
+    public void Consumable_IsDone_WhenTheSacksHoldSome()
+    {
+        // regression: consumables in sacks were not counted, so the player was told to buy what they already had
+        var cost = new DropInfo { ItemTag = "MOONDEW", Name = "Moondew", RatePerHour = 48 };
+        var sacks = State();
+        sacks.ExtractedInfo.SackCounts = new() { ["MOONDEW"] = 40 };
+
+        Prep(Task(costs: [cost]), WithCookie(sacks)).Single().Status.Should().Be(GuideStepStatus.Done);
     }
 
     [Test]

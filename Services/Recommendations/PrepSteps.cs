@@ -74,7 +74,8 @@ public static class PrepSteps
         => click != null && (click.StartsWith("/bz", StringComparison.Ordinal) || click.StartsWith("/ahs", StringComparison.Ordinal));
 
     /// <summary>
-    /// Done once the inventory holds any: bags and sacks are not seen, so a part of the amount proves nothing is missing.
+    /// Done once the inventory or the sacks hold any: bags and storage are not seen and the sack ledger is a lower bound,
+    /// so a part of the amount proves nothing is missing.
     /// A need below 1 in <see cref="NewcomerSupplyMinutes"/> is just "have one".
     /// </summary>
     private static GuideStep ConsumableStep(DropInfo cost, RecommendationContext ctx, IReadOnlySet<string> bazaar, bool inHub)
@@ -111,9 +112,9 @@ public static class PrepSteps
     private static string ReadableName(DropInfo drop)
         => string.IsNullOrEmpty(drop.Name) || drop.Name == drop.ItemTag ? TaskItemNames.Readable(drop.ItemTag) : drop.Name;
 
-    /// <summary>Items of the tag in the inventory; sacks and storage are not known.</summary>
+    /// <summary>Items of the tag in the inventory and the sack ledger; storage and bags are not known.</summary>
     private static long InInventory(RecommendationContext ctx, string tag)
-        => (ctx.State?.Inventory ?? []).Where(i => i?.Tag == tag).Sum(i => (long)(i.Count ?? 1));
+        => tag == null ? 0 : PassiveSlotSteps.InventoryCounts(ctx.State).GetValueOrDefault(tag);
 
     private static GuideStep Todo(string text, string onClick) => new() { Text = text, OnClick = onClick, Status = GuideStepStatus.Todo };
 }
