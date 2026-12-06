@@ -48,7 +48,7 @@ public class FocusPushService : IDisposable
     /// <summary>Wait after the first update of a burst before the evaluation runs.</summary>
     public TimeSpan DebounceDelay { get; set; } = TimeSpan.FromMilliseconds(400);
     /// <summary>A focus read by the mod within this window marks the session active.</summary>
-    public TimeSpan ActiveWindow { get; set; } = TimeSpan.FromMinutes(15);
+    public TimeSpan ActiveWindow { get; set; } = FocusSessionRules.ActiveWindow;
     /// <summary>How long "no active session" is remembered in memory before Redis is asked again.</summary>
     /// <remarks>Also the longest wait before pushes start after an opt-in; the mod's first focus GET draws meanwhile.</remarks>
     public TimeSpan InactiveCacheFor { get; set; } = TimeSpan.FromSeconds(60);

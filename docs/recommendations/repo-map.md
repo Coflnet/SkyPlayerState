@@ -110,6 +110,16 @@ mod ──HTTP──────> SkyApi ───────────┘  c
   mirror on another pod) never replaces a newer one for 2 min. Preferences in the Cassandra table
   `recommendation_prefs` (LOCAL_QUORUM, at most 200 item rows per player); a preference change drops the
   stored snapshot.
+  `GET /Recommendation/player/{playerId}/focus/stored` (client `GetStoredFocus`) returns that stored snapshot
+  without evaluating anything or reading the player state: the name resolves through the Redis key
+  `recfocus:name:{lowercase name}` (written with every stamp, same 6 h TTL; `PlayerDataDeletionService` deletes it with the session, an old name of a renamed account only expires), then one HMGET of `snap`, `read`, `at`, `rev`.
+  Active sessions only: 204 when the name is unknown, the mod did not read the focus within 15 min (`read`), the
+  snapshot was forgotten by a preference change (`at` missing) or Redis fails (warning log, no name). `Revision` is the
+  stored `rev`. A renamed account's old name keeps pointing at its uuid until the TTL ends. Buy steps (prep gear and consumables, forge and
+  Kat materials, the Kat pet, composter and task `/bz` steps whose tag the items-names api knows) carry `GuideStep.Purchase` `{tag, name, amount, market: "bazaar"|"auction"}`, also when done. `amount` is the REMAINING missing
+  count from the inventory (sacks and storage are not seen, and the inventory upload lags by seconds, so a just bought
+  stack may still show as missing); `null` when the step does not know it (prep "Get X" steps, composter and task `/bz`
+  clicks).
 - Focus push (WP3, `Services/Recommendations/Push/`): after an update with a `UserId` is applied to a real
   state, `FocusPushService` schedules (400 ms debounce, coalescing) a re-evaluation for players whose mod read
   the focus within 15 min, on a copy taken under the per-player lock. A changed focus is stamped as a new

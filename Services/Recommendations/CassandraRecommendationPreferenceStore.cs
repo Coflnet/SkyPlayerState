@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,7 +16,7 @@ namespace Coflnet.Sky.PlayerState.Recommendations;
 /// </code>
 /// Snooze-only rows expire a day after the snooze ends; disabled rows stay. No enum or byte columns.
 /// </summary>
-public class CassandraRecommendationPreferenceStore : IRecommendationPreferenceStore
+public class CassandraRecommendationPreferenceStore : IRecommendationPreferenceStore, IWarmable
 {
     private const string Table = "recommendation_prefs";
     private static readonly TimeSpan SnoozeRowGrace = TimeSpan.FromDays(1);
@@ -39,9 +40,23 @@ public class CassandraRecommendationPreferenceStore : IRecommendationPreferenceS
         this.logger = logger;
     }
 
+    /// <summary>Runs the schema setup ahead of the first request; a failure is logged and retried lazily by the first use.</summary>
+    public async Task Warm()
+    {
+        try
+        {
+            await Init();
+        }
+        catch (Exception e)
+        {
+            logger.LogWarning(e, "Could not warm the recommendation preference store, the first request retries the setup");
+        }
+    }
+
     public async Task<RecommendationPreferences> Get(Guid playerUuid)
     {
         await Init();
+        using var activity = RecommendationTelemetry.Source.StartActivity("preferences.read");
         var rows = await session.ExecuteAsync(Bound(select, playerUuid));
         return new RecommendationPreferences { Entries = rows.Select(MapRow).ToList() };
     }
@@ -100,6 +115,7 @@ public class CassandraRecommendationPreferenceStore : IRecommendationPreferenceS
                 return;
             if (initFailure != null && DateTime.UtcNow < retryInitAfter)
                 throw new InvalidOperationException("recommendation preference schema unavailable: " + initFailure.Message, initFailure);
+            using var activity = RecommendationTelemetry.Source.StartActivity("preferences.setup");
             await TryCreateSchema();
         }
         finally
@@ -112,8 +128,7 @@ public class CassandraRecommendationPreferenceStore : IRecommendationPreferenceS
     {
         try
         {
-            await CreateTableIfMissing();
-            await Prepare();
+            await PrepareCreatingTableOnDemand();
             initialized = true;
             initFailure = null;
         }
@@ -126,12 +141,27 @@ public class CassandraRecommendationPreferenceStore : IRecommendationPreferenceS
         }
     }
 
-    private async Task CreateTableIfMissing()
+    /// <summary>
+    /// The table exists everywhere but in a fresh environment, so the statements are prepared first (no schema query);
+    /// only when that fails because the table is missing it is created and the statements are prepared again.
+    /// </summary>
+    private async Task PrepareCreatingTableOnDemand()
     {
-        var exists = await session.ExecuteAsync(new SimpleStatement(
-            "SELECT table_name FROM system_schema.tables WHERE keyspace_name = ? AND table_name = ?", session.Keyspace, Table));
-        if (exists.Any())
+        try
+        {
+            await Prepare();
             return;
+        }
+        catch (InvalidQueryException)
+        {
+            // table (or keyspace) missing: create it below, any other failure is thrown by the second prepare
+        }
+        await CreateTable();
+        await Prepare();
+    }
+
+    private async Task CreateTable()
+    {
         await session.ExecuteAsync(new SimpleStatement($@"CREATE TABLE IF NOT EXISTS {Table} (
             player_uuid uuid, kind text, item_id text, disabled boolean, snoozed_until timestamp, updated_at timestamp,
             PRIMARY KEY (player_uuid, kind, item_id))"));
@@ -140,10 +170,17 @@ public class CassandraRecommendationPreferenceStore : IRecommendationPreferenceS
 
     private async Task Prepare()
     {
-        select = await session.PrepareAsync($"SELECT kind, item_id, disabled, snoozed_until, updated_at FROM {Table} WHERE player_uuid = ?");
-        insert = await session.PrepareAsync($"INSERT INTO {Table} (player_uuid, kind, item_id, disabled, snoozed_until, updated_at) VALUES (?,?,?,?,?,?) USING TTL ?");
-        deleteItem = await session.PrepareAsync($"DELETE FROM {Table} WHERE player_uuid = ? AND kind = ? AND item_id = ?");
-        deleteKind = await session.PrepareAsync($"DELETE FROM {Table} WHERE player_uuid = ? AND kind = ?");
-        deletePlayer = await session.PrepareAsync($"DELETE FROM {Table} WHERE player_uuid = ?");
+        using var activity = RecommendationTelemetry.Source.StartActivity("preferences.prepare");
+        var selectTask = session.PrepareAsync($"SELECT kind, item_id, disabled, snoozed_until, updated_at FROM {Table} WHERE player_uuid = ?");
+        var insertTask = session.PrepareAsync($"INSERT INTO {Table} (player_uuid, kind, item_id, disabled, snoozed_until, updated_at) VALUES (?,?,?,?,?,?) USING TTL ?");
+        var deleteItemTask = session.PrepareAsync($"DELETE FROM {Table} WHERE player_uuid = ? AND kind = ? AND item_id = ?");
+        var deleteKindTask = session.PrepareAsync($"DELETE FROM {Table} WHERE player_uuid = ? AND kind = ?");
+        var deletePlayerTask = session.PrepareAsync($"DELETE FROM {Table} WHERE player_uuid = ?");
+        await Task.WhenAll(selectTask, insertTask, deleteItemTask, deleteKindTask, deletePlayerTask);
+        select = await selectTask;
+        insert = await insertTask;
+        deleteItem = await deleteItemTask;
+        deleteKind = await deleteKindTask;
+        deletePlayer = await deletePlayerTask;
     }
 }

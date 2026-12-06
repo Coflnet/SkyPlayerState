@@ -103,7 +103,24 @@ public class PrepStepsTests
 
         var step = Prep(Task(costs: [cost])).Single();
 
-        (step.Text, step.OnClick, step.Status).Should().Be(("Buy 12× Moondew for an hour", "/bz Moondew", GuideStepStatus.Todo));
+        (step.Text, step.OnClick, step.Status).Should().Be(("Buy 12× Moondew (enough for 1 hour)", "/bz Moondew", GuideStepStatus.Todo));
+    }
+
+    [Test]
+    public void Consumable_BuyStep_CarriesTheStructuredPurchase()
+    {
+        var cost = new DropInfo { ItemTag = "MOONDEW", Name = "Moondew", RatePerHour = 11.2 };
+
+        Prep(Task(costs: [cost])).Single().Purchase.Should().BeEquivalentTo(
+            new StepPurchase { Tag = "MOONDEW", Name = "Moondew", Amount = 12, Market = PurchaseMarkets.Bazaar });
+    }
+
+    [Test]
+    public void Consumable_HaveReadyStep_HasNoPurchase()
+    {
+        var cost = new DropInfo { ItemTag = "KUUDRA_KEY", Name = "Kuudra Key", RatePerHour = 8 };
+
+        Prep(Task(costs: [cost])).Single().Purchase.Should().BeNull();
     }
 
     [Test]
@@ -125,7 +142,7 @@ public class PrepStepsTests
 
         var step = Prep(Task(costs: [cost]), WithCookie(some)).Single();
 
-        step.Text.Should().Be("Buy 12× Moondew for an hour");
+        step.Text.Should().Be("Buy 12× Moondew (enough for 1 hour)");
         step.Status.Should().Be(GuideStepStatus.Done, "the count dropped below 12 but is not 0");
         Prep(Task(costs: [cost]), WithCookie(State())).Single().Status.Should().Be(GuideStepStatus.Todo);
     }
@@ -156,7 +173,7 @@ public class PrepStepsTests
             ("Get Small Huntrap at the Auction House in the Hub", null),
             ("Get Pest Trap: Pesthunter Phillip in the Garden (the Auction House is in the Hub)", null),
             ("Get NPC Thing: Talk to the NPC", "/warp hub"),
-            ("Buy 12× Moondew for an hour at the Bazaar in the Hub", null));
+            ("Buy 12× Moondew (enough for 1 hour) at the Bazaar in the Hub", null));
     }
 
     [Test]
@@ -191,5 +208,42 @@ public class PrepStepsTests
         PrepSteps.For(null, Context(State()), null, false).Should().BeEmpty();
         PrepSteps.BazaarTags(new TaskParams()).Should().BeEmpty();
         PrepSteps.BazaarTags(new TaskParams { BazaarPrices = [new ItemPrice { ProductId = "MOONDEW" }] }).Should().Equal("MOONDEW");
+    }
+
+    [Test]
+    public void MissingGear_CarriesAPurchaseWithTheRawName_AlsoForPlaceableAndInTheHub([Values] bool cookie)
+    {
+        var state = cookie ? WithCookie() : State();
+        var task = Task(items: [Gear("MOONDEW", "Moondew", false, placeable: true), Gear("SWORD", "Shiny Sword", false)]);
+
+        var steps = Prep(task, state);
+
+        steps.Select(s => s.Purchase).Should().BeEquivalentTo(new[]
+        {
+            new StepPurchase { Tag = "MOONDEW", Name = "Moondew", Amount = null, Market = PurchaseMarkets.Bazaar },
+            new StepPurchase { Tag = "SWORD", Name = "Shiny Sword", Amount = null, Market = PurchaseMarkets.AuctionHouse },
+        }, o => o.WithStrictOrdering());
+        steps[0].Text.Should().Contain("(if none is placed yet)");
+    }
+
+    [Test]
+    public void Consumable_WithoutACookie_InTheHub_CarriesThePurchase()
+    {
+        var task = Task(costs: [new DropInfo { ItemTag = "MOONDEW", Name = "Moondew", RatePerHour = 12 }]);
+
+        var step = Prep(task, State()).Single();
+
+        step.OnClick.Should().BeNull();
+        step.Purchase.Should().BeEquivalentTo(new StepPurchase { Tag = "MOONDEW", Name = "Moondew", Amount = 12, Market = PurchaseMarkets.Bazaar });
+    }
+
+    [Test]
+    public void BazaarClick_WithAKnownName_GivesAPurchase_OtherwiseNone()
+    {
+        var tags = new Dictionary<string, string> { ["Enchanted Gunpowder"] = "ENCHANTED_SULPHUR" };
+
+        ClickPurchases.For("/bz Enchanted Gunpowder", tags).Tag.Should().Be("ENCHANTED_SULPHUR");
+        ClickPurchases.For("/bz Unknown", tags).Should().BeNull();
+        ClickPurchases.For("/ah x", tags).Should().BeNull();
     }
 }

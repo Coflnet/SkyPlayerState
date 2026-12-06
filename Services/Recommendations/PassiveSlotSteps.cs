@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Coflnet.Sky.PlayerState.Models;
+using Coflnet.Sky.PlayerState.Services.Gear;
 using Coflnet.Sky.PlayerState.Tasks;
 
 namespace Coflnet.Sky.PlayerState.Recommendations;
@@ -17,41 +18,180 @@ public static class PassiveSlotSteps
 {
     private const string SacksMarker = "\nAlready in your sacks? ";
 
-    /// <summary>Rebuilds title, steps, click and summary of a <c>forge:fill</c> or <c>kat:start</c> item that has a plan.</summary>
-    public static void Apply(Recommendation item, RecommendationContext ctx)
+    /// <summary>
+    /// Rebuilds title, steps, click and summary of a <c>forge:fill</c> or <c>kat:start</c> item that has a plan, against
+    /// the CURRENT purse and risky_picks preference. False when the plan no longer fits (nothing affordable, Kat pick
+    /// too expensive or risky): the item then carries nothing of the plan and the caller drops it. True for an item
+    /// without a plan (nothing to check).
+    /// </summary>
+    public static bool Apply(Recommendation item, RecommendationContext ctx)
     {
         if (item?.Plan == null || ctx == null)
-            return;
+            return true;
         if (item.Id == "forge:fill" && item.Plan.Forge?.Count > 0)
-            ApplyForge(item, ctx);
-        else if (item.Id == "kat:start" && item.Plan.Kat != null)
-            ApplyKat(item, ctx);
+            return ApplyForge(item, ctx);
+        if (item.Id == "kat:start" && item.Plan.Kat != null)
+            return ApplyKat(item, ctx);
+        return true;
+    }
+
+    /// <summary>The item without the plan's value, summary and click, for a plan that no longer fits.</summary>
+    internal static void ClearPlan(Recommendation item)
+    {
+        item.Plan = null;
+        item.Value = null;
+        item.Summary = null;
+        item.OnClick = null;
+        item.Steps = null;
     }
 
     // ── forge ──
 
-    /// <summary>One item and the number of slots it takes.</summary>
-    public sealed record SlotShare(ForgePick Pick, int Slots);
+    /// <summary>One item, the number of slots it takes and what buying its missing inputs costs.</summary>
+    public sealed record SlotShare(ForgePick Pick, int Slots, double BuyCost = 0);
 
     /// <summary>
     /// Fills <paramref name="freeSlots"/> best item first. An item takes at most as many slots as its market absorbs
     /// during one craft (daily volume times the craft duration in days, at least 1), the rest goes to the next best.
+    /// With a <paramref name="budget"/> an item takes only as many slots as the coins for its missing inputs allow
+    /// (<paramref name="have"/> are the inventory counts); an item that does not fit one craft is skipped for the next one.
     /// Slots no pick can take stay empty.
     /// </summary>
-    public static List<SlotShare> Assign(IEnumerable<ForgePick> picks, int freeSlots)
+    public static List<SlotShare> Assign(IEnumerable<ForgePick> picks, int freeSlots, long? budget = null, IReadOnlyDictionary<string, int> have = null)
     {
         var result = new List<SlotShare>();
         var left = freeSlots;
+        var remaining = budget;
+        var stock = new Dictionary<string, int>(have ?? new Dictionary<string, int>());
         foreach (var pick in picks)
         {
             if (left <= 0)
                 break;
-            var slots = Math.Min(left, MarketCap(pick));
-            result.Add(new SlotShare(pick, slots));
+            var slots = AffordableSlots(pick, Math.Min(left, MarketCap(pick)), remaining, stock);
+            if (slots <= 0)
+                continue;
+            var cost = BuyCost(pick, slots, stock);
+            remaining -= double.IsInfinity(cost) ? 0 : (long)Math.Ceiling(cost);
+            Consume(pick, slots, stock);
+            // an unknown cost only gets here without a budget (purse unknown): it is not shown as a number
+            result.Add(new SlotShare(pick, slots, double.IsInfinity(cost) ? 0 : cost));
             left -= slots;
         }
         return result;
     }
+
+    private static int AffordableSlots(ForgePick pick, int wanted, long? remaining, Dictionary<string, int> stock)
+    {
+        if (remaining == null)
+            return wanted;
+        var slots = wanted;
+        while (slots > 0 && BuyCost(pick, slots, stock) > remaining)
+            slots--;
+        return slots;
+    }
+
+    /// <summary>
+    /// Coins for the inputs of <paramref name="slots"/> crafts that the inventory does not cover: every ingredient that
+    /// costs coins (Bazaar, crafted, NPC; not bits, copper or motes). Ingredients without a price make the known sum a
+    /// lower bound only, so the craft cost scaled by the share still to buy is used when it is higher; with neither
+    /// the cost is unknown (<see cref="double.PositiveInfinity"/>) and the pick does not fit any budget.
+    /// </summary>
+    private static double BuyCost(ForgePick pick, int slots, Dictionary<string, int> stock)
+    {
+        var known = 0.0;
+        double needed = 0, missing = 0;
+        var unknownMissing = false;
+        foreach (var ingredient in pick.Ingredients.Where(i => i.CostsCoins()))
+        {
+            var lacking = LackingCount(ingredient, slots, stock);
+            needed += ingredient.Count * slots;
+            missing += lacking;
+            unknownMissing |= lacking > 0 && ingredient.UnitCost <= 0;
+            known += lacking * ingredient.UnitCost;
+        }
+        if (!unknownMissing)
+            return known;
+        if (pick.CraftCost <= 0 || needed <= 0)
+            return double.PositiveInfinity;
+        return Math.Max(known, pick.CraftCost * slots * missing / needed);
+    }
+
+    /// <summary>Units still to pay for: coins are never in the inventory, items are covered by what the player holds.</summary>
+    private static int LackingCount(MaterialNeed ingredient, int slots, Dictionary<string, int> stock)
+        => ingredient.IsCoins() ? ingredient.Count * slots : Math.Max(0, ingredient.Count * slots - stock.GetValueOrDefault(ingredient.ItemId));
+
+    private static void Consume(ForgePick pick, int slots, Dictionary<string, int> stock)
+    {
+        foreach (var ingredient in pick.Ingredients.Where(i => i.CostsCoins() && !i.IsCoins()))
+            stock[ingredient.ItemId] = Math.Max(0, stock.GetValueOrDefault(ingredient.ItemId) - ingredient.Count * slots);
+    }
+
+    /// <summary>
+    /// What the player gets for the free slots now: risky picks only when the player turned them on, then
+    /// <see cref="Assign"/> with half of the purse (<see cref="PassiveBudget"/>) and the current inventory.
+    /// </summary>
+    public static List<SlotShare> Plan(IEnumerable<ForgePick> picks, RecommendationContext ctx, int freeSlots)
+    {
+        var allowed = RiskyAllowed(ctx);
+        var candidates = picks.Where(p => allowed || PickRisk.Reasons(p).Count == 0);
+        return Assign(candidates, freeSlots, PassiveBudget.Limit(ctx), InventoryCounts(ctx.State));
+    }
+
+    /// <summary>The player enabled the <see cref="PassiveSlotProvider.RiskyPicks"/> kind.</summary>
+    public static bool RiskyAllowed(RecommendationContext ctx)
+        => !ctx.Preferences.IsKindHidden(PassiveSlotProvider.RiskyPicksKind, ctx.Now);
+
+    /// <summary>
+    /// A Kat plan the player may be shown: not risky (unless enabled) and its pet, missing materials and fee fit
+    /// the budget. A pet already in the inventory costs nothing.
+    /// </summary>
+    public static bool KatAllowed(KatPick kat, RecommendationContext ctx)
+    {
+        if (kat == null)
+            return false;
+        if (!RiskyAllowed(ctx) && PickRisk.Reasons(kat).Count > 0)
+            return false;
+        return PassiveBudget.Limit(ctx) is not long limit || KatSpend(kat, ctx) <= limit;
+    }
+
+    private static double KatSpend(KatPick kat, RecommendationContext ctx)
+    {
+        var have = InventoryCounts(ctx.State);
+        var pet = PetOwned(kat, ctx.State) ? 0 : kat.PurchaseCost;
+        return pet + kat.UpgradeCost + MissingMaterialCost(kat, have);
+    }
+
+    /// <summary>
+    /// The inventory holds the pet: its tag and its rarity (petInfo tier, else the item footer) match the pick's. A pet
+    /// whose rarity is unknown does not count, so its cost stays in the plan (the conservative side).
+    /// </summary>
+    internal static bool PetOwned(KatPick kat, StateObject state)
+    {
+        if (string.IsNullOrEmpty(kat.ItemTag) || string.IsNullOrEmpty(kat.Rarity))
+            return false;
+        return (state?.Inventory ?? []).Any(i => i?.Tag == kat.ItemTag
+            && string.Equals(GearNormalizer.NormalizePet(i)?.Tier, kat.Rarity, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// What the materials still missing cost, each at its own price (a stack of an expensive and a cheap material is
+    /// not one average). A material without a price takes its share of the total that the priced ones leave over.
+    /// </summary>
+    private static double MissingMaterialCost(KatPick kat, Dictionary<string, int> have)
+    {
+        var priced = kat.Materials.Where(m => m.UnitCost > 0).ToList();
+        var pricedTotal = priced.Sum(m => m.Cost);
+        var cost = priced.Sum(m => Missing(m, have) * m.UnitCost);
+        var unpriced = kat.Materials.Where(m => m.UnitCost <= 0).ToList();
+        var required = unpriced.Sum(m => m.Count);
+        if (required <= 0)
+            return cost;
+        var leftOver = Math.Max(0, kat.MaterialCost - pricedTotal);
+        return cost + leftOver * unpriced.Sum(m => Missing(m, have)) / required;
+    }
+
+    private static int Missing(MaterialNeed material, Dictionary<string, int> have)
+        => Math.Max(0, material.Count - have.GetValueOrDefault(material.ItemId));
 
     internal static int MarketCap(ForgePick pick)
     {
@@ -59,20 +199,33 @@ public static class PassiveSlotSteps
         return (int)Math.Clamp(Math.Floor(perCraft), 1, int.MaxValue);
     }
 
-    private static void ApplyForge(Recommendation item, RecommendationContext ctx)
+    private static bool ApplyForge(Recommendation item, RecommendationContext ctx)
     {
         var slots = ctx.Info?.ForgeItems?.Where(s => s != null).ToList() ?? [];
         var free = slots.Count(s => string.IsNullOrEmpty(s.Tag));
-        var shares = Assign(item.Plan.Forge, free);
+        var shares = Plan(item.Plan.Forge, ctx, free);
         if (shares.Count == 0)
-            return;
-        var needs = shares.SelectMany(s => s.Pick.Ingredients.Select(i => new MaterialNeed { ItemId = i.ItemId, Count = i.Count * s.Slots, Type = i.Type }));
+        {
+            ClearPlan(item);
+            return false;
+        }
+        var needs = shares.SelectMany(s => s.Pick.Ingredients.Select(i => new MaterialNeed { ItemId = i.ItemId, Count = i.Count * s.Slots, Type = i.Type, Name = i.Name }));
         var materials = Materials(needs, ctx);
         var steps = ForgeSteps(ctx, materials, shares);
         item.Title = "Forge " + string.Join(", ", shares.Select(s => $"{s.Slots}× {s.Pick.ItemName}"));
-        item.Summary = WithSacksHint(item.Summary, materials);
+        item.Summary = WithSacksHint(PassiveSummary.Forge(shares, ctx, RiskyAllowed(ctx), SacksHintLines(materials)), materials);
         item.Steps = steps;
         item.OnClick = NextClickOrNone(steps);
+        AlignValue(item, shares[0].Pick);
+        return true;
+    }
+
+    /// <summary>The slot's value is the rate of the pick it now recommends (the task's best one or not).</summary>
+    private static void AlignValue(Recommendation item, ForgePick chosen)
+    {
+        if (item.Value?.CoinsPerHour == null)
+            return;
+        item.Value.CoinsPerHour = chosen.ProfitPerHour;
     }
 
     /// <summary>The first open step's command, null when it has none: a plan item never falls back to the task's warp, which would undo a trip.</summary>
@@ -96,9 +249,14 @@ public static class PassiveSlotSteps
 
     // ── kat ──
 
-    private static void ApplyKat(Recommendation item, RecommendationContext ctx)
+    private static bool ApplyKat(Recommendation item, RecommendationContext ctx)
     {
         var kat = item.Plan.Kat;
+        if (!KatAllowed(kat, ctx))
+        {
+            ClearPlan(item);
+            return false;
+        }
         var inHub = !CookieActive(ctx);
         var materials = Materials(kat.Materials, ctx);
         var buys = materials.Select(m => BuyStep(m, inHub)).ToList();
@@ -106,22 +264,25 @@ public static class PassiveSlotSteps
         var hub = TravelStep.Step(TravelStep.Hub, ctx, RecentMenu.Kat);
         var pet = PetStep(kat, ctx, inHub);
         item.Steps = inHub ? [hub, pet, .. buys, give] : [pet, .. buys, hub, give];
-        item.Summary = WithSacksHint(item.Summary, materials);
+        item.Summary = WithSacksHint(PassiveSummary.Kat(kat, KatSpend(kat, ctx), PetOwned(kat, ctx.State), ctx, RiskyAllowed(ctx)), materials);
         item.OnClick = NextClickOrNone(item.Steps);
+        return true;
     }
 
     /// <summary>
-    /// Done once the inventory holds the pet (by tag: the inventory item carries no rarity). The buy command opens the
+    /// Done once the inventory holds the pet of the pick's rarity (<see cref="PetOwned"/>). The buy command opens the
     /// auction through /viewauction, which works anywhere, so it stays the click even without a cookie.
     /// </summary>
     private static GuideStep PetStep(KatPick kat, RecommendationContext ctx, bool inHub)
     {
-        var owned = InventoryCounts(ctx.State).ContainsKey(kat.ItemTag ?? "");
-        var status = owned ? GuideStepStatus.Done : GuideStepStatus.Todo;
-        if (!inHub)
-            return Step("Buy the pet for the upgrade", PetClick(kat), status);
+        var status = PetOwned(kat, ctx.State) ? GuideStepStatus.Done : GuideStepStatus.Todo;
         var name = TaskItemNames.Readable(kat.ItemTag?.StartsWith("PET_") == true ? kat.ItemTag[4..] : kat.ItemTag);
-        return Step($"Buy the {name} ({kat.Rarity?.ToLowerInvariant()}) at the Auction House in the Hub", PetClick(kat), status);
+        var text = inHub ? $"Buy the {name} ({kat.Rarity?.ToLowerInvariant()}) at the Auction House in the Hub" : "Buy the pet for the upgrade";
+        var step = Step(text, PetClick(kat), status);
+        if (kat.ItemTag == null)
+            return step;
+        step.Purchase = new StepPurchase { Tag = kat.ItemTag, Name = name, Amount = 1, Market = PurchaseMarkets.AuctionHouse };
+        return step;
     }
 
     /// <summary>The buy command with the origin auction, else the origin auction itself, else the auction house.</summary>
@@ -142,14 +303,14 @@ public static class PassiveSlotSteps
         var have = InventoryCounts(ctx.State);
         return needs.Where(n => n.Count > 0 && n.IsBazaarItem())
             .GroupBy(n => n.ItemId)
-            .Select(g => ToMaterial(g.Key, g.Sum(n => n.Count), have.GetValueOrDefault(g.Key)))
+            .Select(g => ToMaterial(g.Key, g.Select(n => n.Name).FirstOrDefault(n => !string.IsNullOrEmpty(n)), g.Sum(n => n.Count), have.GetValueOrDefault(g.Key)))
             .ToList();
     }
 
-    private static Material ToMaterial(string tag, int required, int have)
-        => new(tag, TaskItemNames.Readable(tag), required, Math.Max(0, required - have));
+    private static Material ToMaterial(string tag, string name, int required, int have)
+        => new(tag, name ?? TaskItemNames.Readable(tag), required, Math.Max(0, required - have));
 
-    private static Dictionary<string, int> InventoryCounts(StateObject state)
+    internal static Dictionary<string, int> InventoryCounts(StateObject state)
         => (state?.Inventory ?? []).Where(i => !string.IsNullOrEmpty(i?.Tag))
             .GroupBy(i => i.Tag).ToDictionary(g => g.Key, g => g.Sum(i => i.Count ?? 1));
 
@@ -159,12 +320,17 @@ public static class PassiveSlotSteps
     /// </summary>
     private static GuideStep BuyStep(Material m, bool inHub)
     {
+        var amount = m.Missing > 0 ? m.Missing : m.Required;
         var status = m.Missing > 0 ? GuideStepStatus.Todo : GuideStepStatus.Done;
-        var text = $"Buy {(m.Missing > 0 ? m.Missing : m.Required)}× {m.Name}";
-        return inHub ? Step($"{text} at the Bazaar in the Hub", null, status) : Step(text, $"/bz {m.Name}", status);
+        var text = $"Buy {amount}× {m.Name}";
+        var step = inHub ? Step($"{text} at the Bazaar in the Hub", null, status) : Step(text, $"/bz {m.Name}", status);
+        step.Purchase = new StepPurchase { Tag = m.ItemId, Name = m.Name, Amount = amount, Market = PurchaseMarkets.Bazaar };
+        return step;
     }
 
     /// <summary>The summary without an earlier hint, plus "already in your sacks? /gfs ..." for what is missing.</summary>
+    private static int SacksHintLines(List<Material> materials) => materials.Any(m => m.Missing > 0) ? 1 : 0;
+
     private static string WithSacksHint(string summary, List<Material> materials)
     {
         var basis = summary;

@@ -22,6 +22,7 @@ public class RecommendationControllerTests
     private Mock<IPersistenceService> persistence;
     private RecommendationController controller;
     private InMemoryFocusSessionStore sessions;
+    private ManualTimeProvider clock;
 
     [SetUp]
     public void SetUp()
@@ -33,7 +34,8 @@ public class RecommendationControllerTests
         // the real store answers an unknown name with an empty state, not null
         persistence.Setup(p => p.GetStateObject("Nobody")).ReturnsAsync(new StateObject { PlayerId = "Nobody" });
         sessions = new InMemoryFocusSessionStore();
-        var focus = new RecommendationFocusService(engine, contexts, sessions);
+        var focus = new RecommendationFocusService(engine, contexts, sessions, null, time);
+        clock = time;
         controller = new RecommendationController(engine, focus, prefs, persistence.Object, time);
     }
 
@@ -112,6 +114,103 @@ public class RecommendationControllerTests
         var unpinned = await controller.UnpinFocus(Player, default);
         unpinned.Value.Pinned.Should().BeFalse();
         unpinned.Value.Revision.Should().BeGreaterThan(pinned.Value.Revision);
+    }
+
+    private Task StampStored(bool isRead = true, FocusSnapshot stored = null)
+        => sessions.Stamp(Uuid, new FocusStampRequest("h", 100, System.Text.Json.JsonSerializer.Serialize(stored ?? new FocusSnapshot { Focus = Item("forge", "fill") }),
+            clock.Now, isRead, Player));
+
+    [Test]
+    public async Task StoredFocus_WithAnActiveSession_ReturnsItWithoutEvaluatingOrReadingState()
+    {
+        var item = Item("forge", "fill");
+        item.Steps = [new GuideStep { Text = "Buy", Purchase = new StepPurchase { Tag = "MOONDEW", Name = "Moondew", Amount = 12, Market = PurchaseMarkets.Bazaar } }];
+        await StampStored(stored: new FocusSnapshot { Focus = item });
+
+        var result = await controller.GetStoredFocus(Player.ToUpperInvariant());
+
+        result.Value.Focus.Steps.Single().Purchase.Should().BeEquivalentTo(item.Steps[0].Purchase);
+        result.Value.Revision.Should().Be(1);
+        contexts.Creates.Should().Be(0);
+        provider.Runs.Should().Be(0);
+        persistence.Verify(p => p.GetStateObject(It.IsAny<string>()), Times.Never);
+        (await sessions.LastRead(Uuid)).Should().Be(clock.Now, "a stored read does not count as a read by the mod");
+    }
+
+    [Test]
+    public async Task StoredFocus_ForAPlayerWithoutASession_Is204_WithoutReadingState()
+    {
+        (await controller.GetStoredFocus(Player)).Result.Should().BeOfType<NoContentResult>();
+        (await controller.GetStoredFocus("Nobody")).Result.Should().BeOfType<NoContentResult>();
+
+        contexts.Creates.Should().Be(0);
+        persistence.Verify(p => p.GetStateObject(It.IsAny<string>()), Times.Never);
+        (await sessions.GetSnapshot(Uuid)).Should().BeNull();
+    }
+
+    [Test]
+    public async Task StoredFocus_WhenTheModLastReadLongAgo_Is204()
+    {
+        await StampStored();
+        clock.Advance(FocusSessionRules.ActiveWindow + TimeSpan.FromMinutes(1));
+
+        (await controller.GetStoredFocus(Player)).Result.Should().BeOfType<NoContentResult>();
+    }
+
+    [Test]
+    public async Task StoredFocus_WithoutAnyRead_Is204()
+    {
+        await StampStored(isRead: false);
+
+        (await controller.GetStoredFocus(Player)).Result.Should().BeOfType<NoContentResult>();
+    }
+
+    [Test]
+    public async Task StoredFocus_AfterAPreferenceChange_Is204_UntilTheNextStamp()
+    {
+        await StampStored();
+        await controller.SetKindPreference(Player, "forge", Snooze(60));
+
+        (await controller.GetStoredFocus(Player)).Result.Should().BeOfType<NoContentResult>("the snapshot was built with the old preferences");
+    }
+
+    [Test]
+    public async Task StoredFocus_WhenRedisFails_Is204()
+    {
+        var failing = new Mock<IFocusSessionStore>();
+        failing.Setup(s => s.FindPlayer(It.IsAny<string>())).ThrowsAsync(new InvalidOperationException("redis down"));
+        var focus = new RecommendationFocusService(engine, contexts, failing.Object, null, clock);
+        var broken = new RecommendationController(engine, focus, prefs, persistence.Object, clock);
+
+        (await broken.GetStoredFocus(Player)).Result.Should().BeOfType<NoContentResult>();
+    }
+
+    [Test]
+    public async Task StoredFocus_WhenTheSnapshotReadFails_Is204()
+    {
+        var failing = new Mock<IFocusSessionStore>();
+        failing.Setup(s => s.FindPlayer(It.IsAny<string>())).ReturnsAsync(Uuid);
+        failing.Setup(s => s.GetStored(It.IsAny<Guid>())).ThrowsAsync(new InvalidOperationException("redis down"));
+        var focus = new RecommendationFocusService(engine, contexts, failing.Object, null, clock);
+        var broken = new RecommendationController(engine, focus, prefs, persistence.Object, clock);
+
+        (await broken.GetStoredFocus(Player)).Result.Should().BeOfType<NoContentResult>();
+    }
+
+    [Test]
+    public async Task StoredFocus_WhenTheSnapshotReadHangs_Is204_WithinTheTimeout()
+    {
+        var sessions = new Mock<IFocusSessionStore>();
+        sessions.Setup(s => s.FindPlayer(It.IsAny<string>())).ReturnsAsync(Uuid);
+        sessions.Setup(s => s.GetStored(It.IsAny<Guid>())).Returns(new TaskCompletionSource<StoredFocus>().Task);
+        var focus = new RecommendationFocusService(engine, contexts, sessions.Object, null, clock) { StoredReadTimeout = TimeSpan.FromMilliseconds(100) };
+        var slow = new RecommendationController(engine, focus, prefs, persistence.Object, clock);
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var result = await slow.GetStoredFocus(Player);
+
+        result.Result.Should().BeOfType<NoContentResult>();
+        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(2));
     }
 
     [Test]

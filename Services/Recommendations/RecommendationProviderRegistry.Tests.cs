@@ -14,7 +14,7 @@ namespace Coflnet.Sky.PlayerState.Recommendations;
 public class RecommendationProviderRegistryTests
 {
     private static readonly string[] ExpectedProviders = ["PassiveSlotProvider", "ActiveTaskProvider"];
-    private static readonly string[] ExpectedKinds = ["kat", "forge", "composter", "active_task"];
+    private static readonly string[] ExpectedKinds = ["kat", "forge", "composter", "risky_picks", "active_task"];
 
     private static IRecommendationProvider Create(Type type) => (IRecommendationProvider)Activator.CreateInstance(type);
 
@@ -58,6 +58,7 @@ public class RecommendationProviderRegistryTests
     [Test]
     public void PassiveSlotKinds_AreNotTaskListKinds()
     {
-        new PassiveSlotProvider().Kinds.Should().OnlyContain(k => !k.NeedsTaskList && k.DefaultEnabled);
+        new PassiveSlotProvider().Kinds.Should().OnlyContain(k => !k.NeedsTaskList);
+        new PassiveSlotProvider().Kinds.Where(k => !k.DefaultEnabled).Select(k => k.Kind).Should().Equal("risky_picks");
     }
 }

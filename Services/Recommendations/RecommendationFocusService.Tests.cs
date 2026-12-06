@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Coflnet.Sky.PlayerState.Models;
@@ -23,12 +24,20 @@ public class RecommendationFocusServiceTests
     private InMemoryFocusSessionStore sessions;
     private RecommendationFocusService focus;
 
+    /// <summary>
+    /// The task list answers late, like the real build (~1,700 estimates), so the full build a GET starts in the
+    /// background is still running when the GET returns. A test that needs the finished plan awaits
+    /// <see cref="RecommendationEngine.GetPlan(string, CancellationToken)"/>; without this delay such a test passed only
+    /// while the thread pool happened to finish the build first, and failed intermittently in full-suite runs.
+    /// </summary>
+    private static readonly TimeSpan TaskListDelay = TimeSpan.FromMilliseconds(50);
+
     [SetUp]
     public void SetUp()
     {
         slotsA = new StubProvider(Kind("a")).Returning(Item("a", "first", oneOff: 1_000_000));
         slotsB = new StubProvider(Kind("b")).Returning(Item("b", "next", oneOff: 10_000));
-        tasks = new StubProvider(Kind("task", needsTaskList: true)).Returning(
+        tasks = new StubProvider(Kind("task", needsTaskList: true)).ReturningAfter(TaskListDelay,
             Item("task", "mithril", RecommendationTypes.ActiveTask, coinsPerHour: 2_000_000),
             Item("task", "gold", RecommendationTypes.ActiveTask, coinsPerHour: 1_000_000));
         Build(slotsA, slotsB, tasks);
@@ -70,6 +79,7 @@ public class RecommendationFocusServiceTests
     [Test]
     public async Task Default_AdvancesWhenTheFocusedItemIsDone_AndTheQueueDropsIt()
     {
+        await engine.GetPlan(Player, default);
         (await focus.Get(Player, default)).Focus.Id.Should().Be("a:first");
 
         slotsA.Returning(); // done: the current state no longer shows it
@@ -83,6 +93,7 @@ public class RecommendationFocusServiceTests
     [Test]
     public async Task Default_FollowsAReplacementOfTheSameKind()
     {
+        await engine.GetPlan(Player, default);
         await focus.Get(Player, default);
 
         slotsA.Returning(Item("a", "restart"));
@@ -142,6 +153,7 @@ public class RecommendationFocusServiceTests
     [Test]
     public async Task PinnedTaskListKind_ReusesTheCachedPlanItem()
     {
+        await engine.GetPlan(Player, default);
         await focus.Pin(Player, State(), "task", "task:mithril", default);
         var snapshot = await focus.Get(Player, default);
 
@@ -288,6 +300,7 @@ public class RecommendationFocusServiceTests
     [Test]
     public async Task FallbackPlan_OlderThanTheLimit_IsNotUsed()
     {
+        await engine.GetPlan(Player, default); // finished before the clock moves, so it is too old afterwards
         await focus.Get(Player, default);
 
         time.Advance(focus.MaxFallbackAge + TimeSpan.FromMinutes(1));
@@ -486,7 +499,12 @@ public class RecommendationFocusServiceTests
     [Test]
     public async Task ColdGet_WithAHangingTaskList_AnswersFromTheFocusScopeRightAway()
     {
-        tasks.Body = (_, _) => new TaskCompletionSource<IReadOnlyList<Recommendation>>().Task;
+        var started = new TaskCompletionSource();
+        tasks.Body = (_, _) =>
+        {
+            started.TrySetResult();
+            return new TaskCompletionSource<IReadOnlyList<Recommendation>>().Task;
+        };
         engine.ProviderTimeout = TimeSpan.FromSeconds(30);
 
         var watch = Stopwatch.StartNew();
@@ -494,6 +512,8 @@ public class RecommendationFocusServiceTests
 
         watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1));
         snapshot.Focus.Id.Should().Be("a:first");
+        // the build's provider runs on the thread pool and may start only after the GET returned
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         tasks.Runs.Should().Be(1, "the full build was started in the background");
     }
 

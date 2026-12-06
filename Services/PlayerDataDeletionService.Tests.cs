@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using AwesomeAssertions;
 using Coflnet.Sky.PlayerState.Recommendations;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using NUnit.Framework;
 
 namespace Coflnet.Sky.PlayerState.Services;
@@ -68,6 +69,37 @@ public class PlayerDataDeletionServiceTests
         (await prefs.Get(uuid)).Entries.Should().BeEmpty();
     }
 
+    [Test]
+    public async Task RecommendationData_TheNamePointerOfTheFocusSessionIsDeleted()
+    {
+        var uuid = Guid.NewGuid();
+        var sessions = new InMemoryFocusSessionStore();
+        await sessions.Stamp(uuid, new FocusStampRequest("hash", 1, "{}", DateTime.UtcNow, true, "Ekwav"));
+        var prefs = new InMemoryRecommendationPreferenceStore();
+        var reader = new RecommendationPreferenceReader(prefs, TimeProvider.System, NullLogger<RecommendationPreferenceReader>.Instance);
+        sessions.HasNamePointer("ekwav").Should().BeTrue();
+
+        await PlayerDataDeletionService.DeleteRecommendationData(sessions, prefs, reader, uuid, NullLogger.Instance, "Ekwav");
+
+        sessions.HasNamePointer("Ekwav").Should().BeFalse();
+        (await sessions.FindPlayer("Ekwav")).Should().BeNull();
+    }
+
+    [Test]
+    public async Task RedisFocusStore_Delete_RemovesTheSessionKeyAndTheNameKey()
+    {
+        var uuid = Guid.NewGuid();
+        var db = new Mock<StackExchange.Redis.IDatabase>();
+        db.Setup(d => d.KeyDeleteAsync(It.IsAny<StackExchange.Redis.RedisKey>(), It.IsAny<StackExchange.Redis.CommandFlags>())).ReturnsAsync(true);
+        var redis = new Mock<StackExchange.Redis.IConnectionMultiplexer>();
+        redis.Setup(r => r.GetDatabase(It.IsAny<int>(), It.IsAny<object>())).Returns(db.Object);
+
+        await new RedisFocusSessionStore(redis.Object).Delete(uuid, "EkWav");
+
+        db.Verify(d => d.KeyDeleteAsync((StackExchange.Redis.RedisKey)RedisFocusSessionStore.Key(uuid), It.IsAny<StackExchange.Redis.CommandFlags>()), Times.Once);
+        db.Verify(d => d.KeyDeleteAsync((StackExchange.Redis.RedisKey)"recfocus:name:ekwav", It.IsAny<StackExchange.Redis.CommandFlags>()), Times.Once);
+    }
+
     private class ThrowingFocusStore : IFocusSessionStore
     {
         public Task<FocusPinState> GetPin(Guid playerUuid) => throw new InvalidOperationException("redis down");
@@ -77,6 +109,8 @@ public class PlayerDataDeletionServiceTests
         public Task<string> GetSnapshot(Guid playerUuid) => throw new InvalidOperationException("redis down");
         public Task<FocusSessionView> GetSession(Guid playerUuid) => throw new InvalidOperationException("redis down");
         public Task ForgetSnapshot(Guid playerUuid) => throw new InvalidOperationException("redis down");
-        public Task Delete(Guid playerUuid) => throw new InvalidOperationException("redis down");
+        public Task Delete(Guid playerUuid, string playerName = null) => throw new InvalidOperationException("redis down");
+        public Task<Guid?> FindPlayer(string playerName) => throw new InvalidOperationException("redis down");
+        public Task<StoredFocus> GetStored(Guid playerUuid) => throw new InvalidOperationException("redis down");
     }
 }

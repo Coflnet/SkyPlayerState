@@ -8,6 +8,8 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Coflnet.Sky.PlayerState.Models;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Coflnet.Sky.PlayerState.Recommendations;
 
@@ -34,12 +36,21 @@ public class RecommendationFocusService
     private readonly IRecommendationContextFactory contexts;
     private readonly IFocusSessionStore sessions;
 
-    public RecommendationFocusService(RecommendationEngine engine, IRecommendationContextFactory contexts, IFocusSessionStore sessions)
+    private readonly ILogger logger;
+    private readonly TimeProvider time;
+
+    public RecommendationFocusService(RecommendationEngine engine, IRecommendationContextFactory contexts, IFocusSessionStore sessions,
+        ILogger<RecommendationFocusService> logger = null, TimeProvider time = null)
     {
         this.engine = engine;
         this.contexts = contexts;
         this.sessions = sessions;
+        this.logger = logger ?? NullLogger<RecommendationFocusService>.Instance;
+        this.time = time ?? TimeProvider.System;
     }
+
+    /// <summary>Longest the stored route waits for Redis before it answers "nothing stored".</summary>
+    public TimeSpan StoredReadTimeout { get; set; } = TimeSpan.FromSeconds(1);
 
     /// <summary>
     /// How long after the request started the full plan may still arrive. Zero: a GET never waits for the full
@@ -92,6 +103,38 @@ public class RecommendationFocusService
                 .Select(k => new RecommendationProviderStatus { Kinds = [k], State = ProviderStates.Ok }).ToList(),
             GeneratedAt = stored.GeneratedAt
         };
+    }
+
+    /// <summary>
+    /// The snapshot last stamped for the player, exactly as stored (revision included): a name to uuid key and one hash
+    /// read, no state read, no evaluation, no write, not a read by the mod. Null when the player has no session, the mod
+    /// did not read the focus within <see cref="FocusSessionRules.ActiveWindow"/>, the snapshot was forgotten after a
+    /// preference change, or Redis fails or is slow (logged as a warning, never the player name).
+    /// </summary>
+    public async Task<FocusSnapshot> ReadStored(string playerName)
+    {
+        try
+        {
+            var uuid = await sessions.FindPlayer(playerName).WaitAsync(StoredReadTimeout);
+            return uuid == null ? null : await ReadStored(uuid.Value);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger.LogWarning(e, "stored focus unavailable, answering no snapshot");
+            return null;
+        }
+    }
+
+    /// <summary>The stored snapshot of an active session, see <see cref="ReadStored(string)"/>; throws on a Redis failure.</summary>
+    public async Task<FocusSnapshot> ReadStored(Guid playerUuid)
+    {
+        var stored = await sessions.GetStored(playerUuid).WaitAsync(StoredReadTimeout);
+        if (stored?.ReadAt == null || time.GetUtcNow().UtcDateTime - stored.ReadAt.Value > FocusSessionRules.ActiveWindow)
+            return null;
+        var snapshot = StoredSnapshot(stored.SnapshotJson);
+        if (snapshot != null)
+            snapshot.Revision = stored.Revision;
+        return snapshot;
     }
 
     /// <summary>Forgets the stored snapshot after a preference change, so the next GET evaluates with the new preferences.</summary>
@@ -158,7 +201,7 @@ public class RecommendationFocusService
     private async Task<FocusPublication> Stamp(RecommendationContext ctx, FocusSnapshot snapshot, ReadMode mode)
     {
         var source = ctx.State?.AppliedAt.Ticks ?? 0;
-        var request = new FocusStampRequest(ContentHash(snapshot), source, JsonSerializer.Serialize(snapshot), ctx.Now, mode.IsRead);
+        var request = new FocusStampRequest(ContentHash(snapshot), source, JsonSerializer.Serialize(snapshot), ctx.Now, mode.IsRead, ctx.PlayerName);
         var result = await sessions.Stamp(ctx.PlayerUuid, request);
         var answer = result.NewerSnapshotJson == null ? snapshot : StoredSnapshot(result.NewerSnapshotJson) ?? snapshot;
         answer.Revision = result.Revision;
@@ -352,7 +395,7 @@ public class RecommendationFocusService
 
     private static object HashView(Recommendation item) => item == null ? null : new
     {
-        item.Kind, item.Id, item.Type, item.Title, item.Affordable,
+        item.Kind, item.Id, item.Type, item.Title, item.Summary, item.Affordable,
         DueAt = item.DueAt?.Ticks / TimeSpan.TicksPerMinute,
         Live = item.LiveStatus != null,
         Steps = item.Steps?.Select(s => new { s.Text, s.Status, s.Done, s.Total }),
@@ -457,9 +500,9 @@ public class RecommendationFocusService
         private ProviderEvaluation WithPlanValues(ProviderEvaluation evaluation)
         {
             var planned = PlanItems().GroupBy(i => i.Id).ToDictionary(g => g.Key, g => g.First());
-            foreach (var item in evaluation.Items.Where(i => !TaskValues.HasCoinValue(i)))
-                TaskValues.Borrow(item, planned.GetValueOrDefault(item.Id), focusCtx);
-            return evaluation;
+            var items = evaluation.Items.ToList();
+            TaskValues.BorrowAll(items, planned, focusCtx);
+            return evaluation with { Items = items };
         }
 
         /// <summary>Plan items in rank order: checklist, the active task before its alternatives, then the rest.</summary>

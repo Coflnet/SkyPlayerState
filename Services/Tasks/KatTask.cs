@@ -114,7 +114,7 @@ public class KatTask : ProfitTask
             Details = explanation,
             OnClick = $"/viewauction {best.katData.OriginAuction}",
             BuyCommand = BuyPetCommand(coreData.ItemTag, coreData.BaseRarity.ToString(), best.katData.OriginAuction),
-            KatPick = ToPick(coreData, best.katData.OriginAuction),
+            KatPick = ToPick(best.katData, hours, parameters, profit * feeAndRiskFactor),
             Breakdown = NewGuidanceBreakdown("Pets", "formula")
         };
     }
@@ -144,15 +144,38 @@ public class KatTask : ProfitTask
         return plain.ToLowerInvariant();
     }
 
-    private static KatPick ToPick(KatUpgradeCost core, string originAuction) => new()
+    /// <summary>
+    /// <paramref name="profit"/> is the profit the task values the upgrade with (capped by the median price, after fee and
+    /// risk factor), so hover and risk check are not more optimistic than the shown value; SkyCrafts' own when not given.
+    /// Each material gets its own Bazaar price (the result only has the total).
+    /// </summary>
+    internal static KatPick ToPick(KatUpgradeResult result, double hours, TaskParams parameters, double? profit = null)
     {
-        ItemTag = core.ItemTag,
-        Rarity = core.BaseRarity.ToString(),
-        OriginAuction = originAuction,
-        Materials = new[] { (core.Material, core.Amount), (core.Material2, core.Amount2), (core.Material3, core.Amount3), (core.Material4, core.Amount4) }
-            .Where(m => !string.IsNullOrEmpty(m.Item1) && m.Item2 > 0)
-            .Select(m => new MaterialNeed { ItemId = m.Item1, Count = (int)m.Item2 }).ToList()
-    };
+        var core = result.CoreData;
+        return new KatPick
+        {
+            ItemTag = core.ItemTag,
+            Rarity = core.BaseRarity.ToString(),
+            OriginAuction = result.OriginAuction,
+            PurchaseCost = result.PurchaseCost,
+            MaterialCost = result.MaterialCost,
+            UpgradeCost = result.UpgradeCost,
+            Profit = profit ?? result.Profit,
+            Hours = hours,
+            Materials = new[] { (core.Material, core.Amount), (core.Material2, core.Amount2), (core.Material3, core.Amount3), (core.Material4, core.Amount4) }
+                .Where(m => !string.IsNullOrEmpty(m.Item1) && m.Item2 > 0)
+                .Select(m => new MaterialNeed { ItemId = m.Item1, Count = (int)m.Item2, Cost = MaterialPrice(m.Item1, parameters) * (int)m.Item2, Name = ForgeTask.NameOf(m.Item1, parameters) }).ToList()
+        };
+    }
+
+    /// <summary>One unit at the Bazaar buy price, else the clean price; 0 when unknown.</summary>
+    private static double MaterialPrice(string tag, TaskParams parameters)
+    {
+        var bazaar = parameters?.BazaarPrices?.FirstOrDefault(p => p.ProductId == tag)?.BuyPrice ?? 0;
+        if (bazaar > 0)
+            return bazaar;
+        return parameters?.CleanPrices != null && parameters.CleanPrices.TryGetValue(tag, out var clean) ? clean : 0;
+    }
 
     private const int MaxClickLength = 256;
 

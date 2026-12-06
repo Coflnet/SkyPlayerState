@@ -17,7 +17,17 @@ namespace Coflnet.Sky.PlayerState.Recommendations;
 /// </summary>
 public class PassiveSlotProvider : IRecommendationProvider
 {
-    public const string Kat = "kat", Forge = "forge", Composter = "composter";
+    public const string Kat = "kat", Forge = "forge", Composter = "composter", RiskyPicks = "risky_picks";
+
+    /// <summary>
+    /// Not a source of items: when the player enables it (default off), forge and Kat picks that <see cref="PickRisk"/>
+    /// calls risky (low margin, thin or volatile market) are suggested too. Registered so it shows up as a default-off
+    /// suppressed kind the player can turn on.
+    /// </summary>
+    internal static readonly RecommendationKindInfo RiskyPicksKind = new()
+    {
+        Kind = RiskyPicks, DisplayName = "Low-margin or volatile picks", Group = "Trading", DefaultEnabled = false
+    };
     /// <summary>How long a slot waits for its task value before it is shown without one.</summary>
     internal static TimeSpan ValueBudget { get; set; } = TimeSpan.FromSeconds(15);
 
@@ -26,6 +36,7 @@ public class PassiveSlotProvider : IRecommendationProvider
         new() { Kind = Kat, DisplayName = "Kat pet upgrades", Group = "Pets", DefaultActiveMinutesMin = 1, DefaultActiveMinutesMax = 3 },
         new() { Kind = Forge, DisplayName = "Forge", Group = "Mining", DefaultActiveMinutesMin = 1, DefaultActiveMinutesMax = 2 },
         new() { Kind = Composter, DisplayName = "Composter", Group = "Garden", DefaultActiveMinutesMin = 1, DefaultActiveMinutesMax = 2 },
+        RiskyPicksKind,
     ];
 
     public async Task<IReadOnlyList<Recommendation>> Evaluate(RecommendationContext ctx, CancellationToken ct)
@@ -49,7 +60,7 @@ public class PassiveSlotProvider : IRecommendationProvider
         if (status == null)
             return [KatScan(ctx, "Check on Kat", "Talk to Kat at Pet Care in the Hub so the advisor knows whether she is busy.")];
         if (!status.IsKatActive)
-            return [await KatStart(ctx, ct)];
+            return (await KatStart(ctx, ct)) is { } start ? [start] : [];
         if (status.KatEnd == default)
             return [KatScan(ctx, "Check when Kat is done", $"Talk to Kat to see when your {status.ItemName} is ready.")];
         return [status.KatEnd > ctx.Now ? KatBusy(status) : KatCollect(ctx, status)];
@@ -58,6 +69,7 @@ public class PassiveSlotProvider : IRecommendationProvider
     private static Recommendation KatScan(RecommendationContext ctx, string title, string summary)
         => Scan(ctx, Kat, title, summary, TravelStep.Hub, "Talk to Kat at Pet Care", RecentMenu.Kat);
 
+    /// <summary>The start item; null when its pick is risky (and not enabled) or does not fit half of the purse.</summary>
     private static async Task<Recommendation> KatStart(RecommendationContext ctx, CancellationToken ct)
     {
         var task = await TaskOrNull(ctx, "Kat", ct);
@@ -106,8 +118,8 @@ public class PassiveSlotProvider : IRecommendationProvider
         var result = new List<Recommendation>();
         if (finished > 0)
             result.Add(ForgeCollect(ctx, finished));
-        if (free > 0)
-            result.Add(await ForgeFill(ctx, slots.Count - free, slots.Count, ct));
+        if (free > 0 && await ForgeFill(ctx, slots.Count - free, slots.Count, ct) is { } fill)
+            result.Add(fill);
         if (result.Count == 0 && running.Count > 0)
             result.Add(ForgeBusy(running));
         return result;
@@ -126,12 +138,13 @@ public class PassiveSlotProvider : IRecommendationProvider
         ]);
     }
 
+    /// <summary>The fill item; null when picks exist but none is allowed (risky, off by default) or affordable (half of the purse).</summary>
     private static async Task<Recommendation> ForgeFill(RecommendationContext ctx, int used, int total, CancellationToken ct)
     {
         var task = await TaskOrNull(ctx, "Forge", ct);
         var item = Slot(Forge, "forge:fill", RecommendationTypes.Slot, $"Start {total - used} free forge slot(s)", task, "/warp forge");
         item.Plan = task?.ForgePicks?.Count > 0 ? new SlotPlan { Forge = task.ForgePicks } : null;
-        if (item.Plan != null && PassiveSlotSteps.Assign(item.Plan.Forge, total - used).Count > 0)
+        if (item.Plan != null)
             return Planned(item, ctx);
         return WithSteps(item,
         [
@@ -145,12 +158,9 @@ public class PassiveSlotProvider : IRecommendationProvider
         ]);
     }
 
-    /// <summary>The item with the concrete steps of its plan.</summary>
+    /// <summary>The item with the concrete steps of its plan; null when the plan does not fit the purse or the risk preference.</summary>
     private static Recommendation Planned(Recommendation item, RecommendationContext ctx)
-    {
-        PassiveSlotSteps.Apply(item, ctx);
-        return item;
-    }
+        => PassiveSlotSteps.Apply(item, ctx) ? item : null;
 
     private static Recommendation ForgeBusy(List<ForgeItem> running)
     {
@@ -172,10 +182,11 @@ public class PassiveSlotProvider : IRecommendationProvider
             return [Scan(ctx, Composter, "Open your Composter", "Open the Composter in your Garden once so its upgrades and fill level are known.", TravelStep.Garden, "Open the Composter", RecentMenu.Composter)];
         var task = await TaskOrNull(ctx, "Composter", ct);
         var item = Slot(Composter, "composter:fill", RecommendationTypes.Slot, "Keep your Composter filled", task, "/warp garden");
-        return [WithSteps(item, ComposterSteps(ctx, task))];
+        var tags = task == null ? ClickPurchases.TagsByName(null) : ClickPurchases.TagsByName(await ctx.TaskParams());
+        return [WithSteps(item, ComposterSteps(ctx, task, tags))];
     }
 
-    private static List<GuideStep> ComposterSteps(RecommendationContext ctx, TaskResult task)
+    private static List<GuideStep> ComposterSteps(RecommendationContext ctx, TaskResult task, IReadOnlyDictionary<string, string> tags)
     {
         var steps = new List<GuideStep>
         {
@@ -188,8 +199,15 @@ public class PassiveSlotProvider : IRecommendationProvider
             steps.Add(Step("Fill it with crop matter and fuel", null, GuideStepStatus.Todo));
             return steps;
         }
-        steps.AddRange(purchases.Select(click => Step($"Fill it with {click["/bz ".Length..]}", click, GuideStepStatus.Todo)));
+        steps.AddRange(purchases.Select(click => FillStep(click, tags)));
         return steps;
+    }
+
+    private static GuideStep FillStep(string click, IReadOnlyDictionary<string, string> tags)
+    {
+        var step = Step($"Fill it with {click["/bz ".Length..]}", click, GuideStepStatus.Todo);
+        step.Purchase = ClickPurchases.For(click, tags);
+        return step;
     }
 
     /// <summary>The distinct <c>/bz &lt;item&gt;</c> clicks of a task (its own and its steps'), in order.</summary>

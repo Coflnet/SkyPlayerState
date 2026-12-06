@@ -178,10 +178,7 @@ public class TaskExecutionService
         // be requested once the state (and thus the uuid to resolve it from) has loaded - it cannot
         // be kicked off eagerly alongside the shared reads.
         var resolvedId = ResolveId(state, playerId);
-        var history = await LoadHistory(resolvedId, cancellationToken);
-
-        var (ownedTags, ownedIncomplete) = await LoadOwnedTags(state, cancellationToken);
-        var snapshot = await LoadProfileSnapshot(resolvedId, cancellationToken);
+        var (history, ownedTags, ownedIncomplete, snapshot) = await LoadPlayerReads(state, resolvedId, cancellationToken);
 
         var prices = await shared.Prices;
         var bazaarPrices = await shared.BazaarPrices;
@@ -256,6 +253,23 @@ public class TaskExecutionService
     /// </summary>
     internal static bool StorageIsComplete(List<StorageService.StorageItem> items) => items is { Count: > 0 };
 
+    internal sealed record PlayerReads(List<TrackedProfitService.Period> History, HashSet<string> OwnedTags, bool OwnedIncomplete,
+        PlayerProfileSnapshot Snapshot);
+
+    /// <summary>
+    /// The player's history, owned tags and profile snapshot, read at the same time: they are independent, so the request waits
+    /// for the slowest one instead of the sum. Each read keeps its own timeout and fallback.
+    /// </summary>
+    internal async Task<PlayerReads> LoadPlayerReads(StateObject state, string resolvedId, CancellationToken cancellationToken)
+    {
+        var historyTask = LoadHistory(resolvedId, cancellationToken);
+        var ownedTask = LoadOwnedTags(state, cancellationToken);
+        var snapshotTask = LoadProfileSnapshot(resolvedId, cancellationToken);
+        await Task.WhenAll(historyTask, ownedTask, snapshotTask);
+        var (owned, incomplete) = await ownedTask;
+        return new PlayerReads(await historyTask, owned, incomplete, await snapshotTask);
+    }
+
     private async Task<(HashSet<string> Owned, bool Incomplete)> LoadOwnedTags(StateObject state, CancellationToken cancellationToken)
     {
         if (state == null)
@@ -263,24 +277,34 @@ public class TaskExecutionService
         var storage = serviceProvider?.GetService(typeof(StorageService)) as StorageService;
         var uuid = state.McInfo?.Uuid ?? Guid.Empty;
         var profile = state.Profiles?.FirstOrDefault()?.Uuid ?? Guid.Empty;
-        List<IEnumerable<Models.Item>> containers = null;
-        var incomplete = true;
-        if (storage != null && uuid != Guid.Empty && profile != Guid.Empty)
-        {
-            var items = await LoadOptional(() => storage.GetStorageItems(uuid, profile), (List<StorageService.StorageItem>)null,
-                "player storage", state.PlayerId, PlayerDataReadTimeout, cancellationToken);
-            if (StorageIsComplete(items))
-            {
-                containers = items.Select(i => (IEnumerable<Models.Item>)i.Items).ToList();
-                incomplete = false;
-            }
-        }
-        // upgraded gear (Storm's Chestplate) counts as its base; without the map ownership works as before
-        var upgrades = serviceProvider?.GetService(typeof(ItemUpgradeService)) as ItemUpgradeService;
-        var upgradeBases = upgrades == null ? null
-            : await LoadOptional(() => upgrades.GetBases(cancellationToken), (IReadOnlyDictionary<string, HashSet<string>>)null,
-                "item upgrade map", state.PlayerId, OptionalReadTimeout, cancellationToken);
+        // storage and the upgrade map are independent: both reads run at the same time
+        var upgradeTask = LoadUpgradeBases(state, cancellationToken);
+        var containers = await LoadContainers(state, storage, uuid, profile, cancellationToken);
+        var incomplete = containers == null;
+        var upgradeBases = await upgradeTask;
         return (GearOwnership.BuildOwnedTags(state, containers, upgradeBases), incomplete);
+    }
+
+    private async Task<List<IEnumerable<Models.Item>>> LoadContainers(StateObject state, StorageService storage, Guid uuid, Guid profile,
+        CancellationToken cancellationToken)
+    {
+        if (storage == null || uuid == Guid.Empty || profile == Guid.Empty)
+            return null;
+        var items = await LoadOptional(() => storage.GetStorageItems(uuid, profile), (List<StorageService.StorageItem>)null,
+            "player storage", state.PlayerId, PlayerDataReadTimeout, cancellationToken);
+        if (!StorageIsComplete(items))
+            return null;
+        return items.Select(i => (IEnumerable<Models.Item>)i.Items).ToList();
+    }
+
+    /// <summary>Upgraded gear (Storm's Chestplate) counts as its base; without the map ownership works as before.</summary>
+    private async Task<IReadOnlyDictionary<string, HashSet<string>>> LoadUpgradeBases(StateObject state, CancellationToken cancellationToken)
+    {
+        var upgrades = serviceProvider?.GetService(typeof(ItemUpgradeService)) as ItemUpgradeService;
+        if (upgrades == null)
+            return null;
+        return await LoadOptional(() => upgrades.GetBases(cancellationToken), (IReadOnlyDictionary<string, HashSet<string>>)null,
+            "item upgrade map", state.PlayerId, OptionalReadTimeout, cancellationToken);
     }
 
     /// <summary>

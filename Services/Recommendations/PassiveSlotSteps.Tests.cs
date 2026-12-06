@@ -25,7 +25,7 @@ public class PassiveSlotStepsTests
         var state = State();
         state.ExtractedInfo.ForgeItems = Enumerable.Range(0, freeSlots).Select(_ => new ForgeItem()).ToList();
         state.ExtractedInfo.BoosterCookieExpires = cookie ? Now.AddDays(1) : default;
-        state.Inventory = inventory.Select(i => new Item { Tag = i.Tag, Count = i.Count }).ToList();
+        state.Inventory = inventory.Select(i => InventoryItem(i.Tag, i.Count)).ToList();
         return state;
     }
 
@@ -92,6 +92,29 @@ public class PassiveSlotStepsTests
     }
 
     [Test]
+    public async Task ForgeFill_MaterialBuyStep_CarriesTheBazaarPurchase()
+    {
+        var fill = await Fill(ForgeState(2, cookie: true), Pick("Refined Mithril", ingredients: ("ENCHANTED_MITHRIL", 100)));
+
+        fill.Steps[1].Purchase.Should().BeEquivalentTo(
+            new StepPurchase { Tag = "ENCHANTED_MITHRIL", Name = "Enchanted Mithril", Amount = 200, Market = PurchaseMarkets.Bazaar });
+        fill.Steps.Where(s => s.Purchase != null).Should().ContainSingle();
+    }
+
+    [Test]
+    public async Task Kat_PetAndMaterialSteps_CarryPurchases([Values] bool cookie)
+    {
+        var start = await KatStart(cookie, KatPickOf(("ENCHANTED_RAW_FISH", 20)), ("ENCHANTED_RAW_FISH", 5));
+
+        var purchases = start.Steps.Where(s => s.Purchase != null).Select(s => s.Purchase).ToList();
+        purchases.Should().BeEquivalentTo(new[]
+        {
+            new StepPurchase { Tag = "PET_BEE", Name = "Bee", Amount = 1, Market = PurchaseMarkets.AuctionHouse },
+            new StepPurchase { Tag = "ENCHANTED_RAW_FISH", Name = "Enchanted Raw Fish", Amount = 15, Market = PurchaseMarkets.Bazaar },
+        }, o => o.WithStrictOrdering());
+    }
+
+    [Test]
     public async Task ForgeFill_NothingMissing_HasNoHubDetour_AndTheBuyStepIsDone()
     {
         var fill = await Fill(ForgeState(2, false, ("ENCHANTED_MITHRIL", 150), ("ENCHANTED_MITHRIL", 50)),
@@ -140,7 +163,7 @@ public class PassiveSlotStepsTests
         var state = State();
         state.ExtractedInfo.KatStatus = new KatStatus { IsKatActive = false };
         state.ExtractedInfo.BoosterCookieExpires = cookie ? Now.AddDays(1) : default;
-        state.Inventory = inventory.Select(i => new Item { Tag = i.Tag, Count = i.Count }).ToList();
+        state.Inventory = inventory.Select(i => InventoryItem(i.Tag, i.Count)).ToList();
         var tasks = new FakeTaskSource();
         tasks.Results["Kat"] = new TaskResult { Name = "Kat", ProfitPerHour = 1, KatPick = pick, BuyCommand = "ignored", Message = "Upgrade" };
         return (await Provider.Evaluate(Context(state, tasks), default)).Single(i => i.Id == "kat:start");
@@ -227,7 +250,7 @@ public class PassiveSlotStepsTests
         state.ExtractedInfo.KatStatus = new KatStatus { IsKatActive = false };
         state.ExtractedInfo.CurrentLocation = "Village";
         state.ExtractedInfo.CurrentLocationSeenAt = Now.AddSeconds(-5);
-        state.Inventory = [new Item { Tag = "PET_BEE", Count = 1 }];
+        state.Inventory = [InventoryItem("PET_BEE", 1)];
         var tasks = new FakeTaskSource();
         tasks.Results["Kat"] = new TaskResult { Name = "Kat", ProfitPerHour = 1, KatPick = KatPickOf(("ENCHANTED_RAW_FISH", 2)), OnClick = "/viewauction x" };
 

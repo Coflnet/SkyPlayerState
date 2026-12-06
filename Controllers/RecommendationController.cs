@@ -147,6 +147,24 @@ public class RecommendationController : ControllerBase
         return await focus.Get(playerId, player.State, cancellationToken);
     }
 
+    /// <summary>
+    /// The focus snapshot the advisor last stored for the player, without evaluating anything: no state read, no task
+    /// parameters, no plan, no write, not counted as a read by the mod. 204 unless the player has an active advisor
+    /// session (the mod read the focus within 15 min) with a snapshot built with the current preferences. The name is
+    /// resolved through a name to uuid key written with the snapshot, so a player who never used the advisor costs one
+    /// Redis read.
+    /// </summary>
+    [HttpGet("player/{playerId}/focus/stored")]
+    [ProducesResponseType(typeof(FocusSnapshot), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<ActionResult<FocusSnapshot>> GetStoredFocus(string playerId)
+    {
+        var stored = await focus.ReadStored(playerId);
+        if (stored == null)
+            return NoContent();
+        return stored;
+    }
+
     /// <summary>Pins a kind or one of its recommendations; a pinned focus does not advance on its own.</summary>
     [HttpPut("player/{playerId}/focus")]
     [ProducesResponseType(typeof(FocusSnapshot), StatusCodes.Status200OK)]

@@ -191,7 +191,7 @@ public class Startup
         services.AddHostedService<Services.SkyblockStatusMonitor>();
         // export the fold/estimate spans (and the existing consumer spans) to jaeger.
         // AddOpenTelemetry().WithTracing is additive to the config AddJaeger set up.
-        services.AddOpenTelemetry().WithTracing(b => b.AddSource(Tasks.TaskTelemetry.SourceName).AddSource(BazaarOrderSync.SourceName));
+        services.AddOpenTelemetry().WithTracing(b => b.AddSource(Tasks.TaskTelemetry.SourceName).AddSource(BazaarOrderSync.SourceName).AddSource(Recommendations.RecommendationTelemetry.SourceName));
         Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions
             .TryAddSingleton(services, Tasks.TaskTelemetry.Source);
         RegisterScyllaSession(services);

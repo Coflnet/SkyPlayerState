@@ -143,6 +143,30 @@ public class GuideStep
     public string Status { get; set; }
     public int? Done { get; set; }
     public int? Total { get; set; }
+    /// <summary>What the step tells the player to buy; null for every other step. Kept on done steps, consumers filter by <see cref="Status"/>.</summary>
+    public StepPurchase Purchase { get; set; }
+}
+
+/// <summary>The item a buy step names, structured so a display can offer "click to search".</summary>
+public class StepPurchase
+{
+    /// <summary>Item tag, for a pet its pet tag.</summary>
+    public string Tag { get; set; }
+    /// <summary>In-game display name to search for, without colour codes.</summary>
+    public string Name { get; set; }
+    /// <summary>
+    /// How many are still missing, counted from the inventory (sacks are not seen, uploads lag by seconds); null when the
+    /// step does not know. On a done step the count it asked for.
+    /// </summary>
+    public int? Amount { get; set; }
+    /// <summary>One of <see cref="PurchaseMarkets"/>.</summary>
+    public string Market { get; set; }
+}
+
+public static class PurchaseMarkets
+{
+    public const string Bazaar = "bazaar";
+    public const string AuctionHouse = "auction";
 }
 
 /// <summary>What the guide display shows.</summary>

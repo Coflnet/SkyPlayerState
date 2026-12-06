@@ -128,12 +128,30 @@ internal sealed class StubProvider : IRecommendationProvider
         Body = (_, _) => Task.FromResult<IReadOnlyList<Recommendation>>(items);
         return this;
     }
+
+    /// <summary>Like <see cref="Returning"/>, but answers only after <paramref name="delay"/>, like a slow task list.</summary>
+    public StubProvider ReturningAfter(TimeSpan delay, params Recommendation[] items)
+    {
+        Body = async (_, ct) =>
+        {
+            await Task.Delay(delay, ct);
+            return items;
+        };
+        return this;
+    }
 }
 
 internal static class RecommendationFixtures
 {
     public static readonly DateTime Now = new(2026, 12, 5, 12, 0, 0, DateTimeKind.Utc);
     public const string Player = "Ekwav";
+
+    /// <summary>An inventory item; a PET_ tag carries its petInfo with <paramref name="tier"/>, like the real item does.</summary>
+    public static Item InventoryItem(string tag, int count, string tier = "COMMON") => new()
+    {
+        Tag = tag, Count = count,
+        ExtraAttributes = tag.StartsWith("PET_") ? new() { ["petInfo"] = $"{{\"type\":\"{tag[4..]}\",\"tier\":\"{tier}\"}}" } : null
+    };
     public static readonly Guid Uuid = Guid.Parse("11111111-2222-3333-4444-555555555555");
 
     public static RecommendationKindInfo Kind(string kind, bool needsTaskList = false, double activeMinutes = 2)

@@ -12,14 +12,21 @@ public record FocusPinState(string Kind, string ItemId);
 /// A snapshot to stamp. <paramref name="SourceTicks"/> orders the state it was built from
 /// (<see cref="Models.StateObject.AppliedAt"/>): a snapshot of an older state never replaces one of a newer state.
 /// <paramref name="IsRead"/> marks a read by the mod (GET, pin, unpin), which keeps the session active for pushes.
+/// <paramref name="PlayerName"/> (optional) is remembered as a name to uuid key with the session's TTL, see <see cref="IFocusSessionStore.FindPlayer"/>.
 /// </summary>
-public record FocusStampRequest(string ContentHash, long SourceTicks, string SnapshotJson, DateTime Now, bool IsRead);
+public record FocusStampRequest(string ContentHash, long SourceTicks, string SnapshotJson, DateTime Now, bool IsRead, string PlayerName = null);
 
 /// <summary>
 /// The outcome of a stamp: the revision, whether the content was new, and the stored snapshot (json) when it was
 /// built from a newer state than the request's, which the caller must answer with instead of its own.
 /// </summary>
 public record FocusStampResult(long Revision, bool Changed, string NewerSnapshotJson = null);
+
+/// <summary>
+/// The stored snapshot as the stored route needs it, read in one round trip: the json, when the mod last read the focus
+/// (null never) and the revision.
+/// </summary>
+public record StoredFocus(string SnapshotJson, DateTime? ReadAt, long Revision);
 
 /// <summary>The pin and the last stamped snapshot (json, null when none), read in one round trip.</summary>
 public record FocusSessionView(FocusPinState Pin, string SnapshotJson);
@@ -44,6 +51,16 @@ public interface IFocusSessionStore
     /// from the stored one, stores hash and snapshot and increments the revision. Restarts the TTL. Never touches the pin.
     /// </summary>
     Task<FocusStampResult> Stamp(Guid playerUuid, FocusStampRequest request);
+    /// <summary>
+    /// The uuid of a player name (any case) a snapshot was stamped for within the TTL; null for a player that has no
+    /// session. One key read, no state read.
+    /// </summary>
+    Task<Guid?> FindPlayer(string playerName);
+    /// <summary>
+    /// Snapshot, last read and revision in one read; null when no snapshot is stored or it was forgotten after a
+    /// preference change (it was built with the old preferences).
+    /// </summary>
+    Task<StoredFocus> GetStored(Guid playerUuid);
     /// <summary>When the mod last read the focus (GET, pin, unpin); null without a session.</summary>
     Task<DateTime?> LastRead(Guid playerUuid);
     /// <summary>The last stamped snapshot (json), null when none is stored.</summary>
@@ -53,13 +70,16 @@ public interface IFocusSessionStore
     /// preferences), but it is kept as the memory of the current focus. Pin and revision stay.
     /// </summary>
     Task ForgetSnapshot(Guid playerUuid);
-    Task Delete(Guid playerUuid);
+    /// <summary>Removes the session and the name pointer <paramref name="playerName"/> (recfocus:name:...) when given.</summary>
+    Task Delete(Guid playerUuid, string playerName = null);
 }
 
 /// <summary>Timing rules shared by the stores.</summary>
 public static class FocusSessionRules
 {
     public static readonly TimeSpan Ttl = TimeSpan.FromHours(6);
+    /// <summary>A session whose focus the mod read within this window is active (receives pushes, stored route answers).</summary>
+    public static readonly TimeSpan ActiveWindow = TimeSpan.FromMinutes(15);
     /// <summary>
     /// How long a stored snapshot of a newer state wins over a request built from an older one. Covers the state
     /// mirror (60 s TTL, synced at most once per second and only on an update) and the Cassandra save throttle (8 s).
@@ -74,6 +94,7 @@ public class RedisFocusSessionStore(IConnectionMultiplexer redis) : IFocusSessio
     private static readonly RedisValue[] PinFields = ["pinKind", "pinId"];
     private static readonly RedisValue[] SessionFields = ["pinKind", "pinId", "snap"];
     private static readonly RedisValue[] PreferenceFields = ["src", "at"];
+    private static readonly RedisValue[] StoredFields = ["snap", "read", "at", "rev"];
 
     internal const string SetPinScript = @"
 if ARGV[1] == '' then
@@ -135,6 +156,8 @@ return finish({rev, 0})";
 
     public async Task<FocusStampResult> Stamp(Guid playerUuid, FocusStampRequest request)
     {
+        if (!string.IsNullOrEmpty(request.PlayerName))
+            await redis.GetDatabase().StringSetAsync(NameKey(request.PlayerName), playerUuid.ToString("N"), Ttl);
         var result = await redis.GetDatabase().ScriptEvaluateAsync(StampScript, new RedisKey[] { Key(playerUuid) },
             new RedisValue[]
             {
@@ -158,6 +181,21 @@ return finish({rev, 0})";
         return DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime;
     }
 
+    public async Task<Guid?> FindPlayer(string playerName)
+    {
+        var value = await redis.GetDatabase().StringGetAsync(NameKey(playerName));
+        return !value.IsNullOrEmpty && Guid.TryParseExact(value.ToString(), "N", out var uuid) ? uuid : null;
+    }
+
+    public async Task<StoredFocus> GetStored(Guid playerUuid)
+    {
+        var values = await redis.GetDatabase().HashGetAsync(Key(playerUuid), StoredFields);
+        if (values[0].IsNullOrEmpty || values[2].IsNullOrEmpty)
+            return null;
+        var read = values[1].TryParse(out long seconds) ? DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime : (DateTime?)null;
+        return new StoredFocus(values[0].ToString(), read, values[3].TryParse(out long revision) ? revision : 0);
+    }
+
     public async Task<string> GetSnapshot(Guid playerUuid)
     {
         var value = await redis.GetDatabase().HashGetAsync(Key(playerUuid), "snap");
@@ -166,9 +204,17 @@ return finish({rev, 0})";
 
     public Task ForgetSnapshot(Guid playerUuid) => redis.GetDatabase().HashDeleteAsync(Key(playerUuid), PreferenceFields);
 
-    public Task Delete(Guid playerUuid) => redis.GetDatabase().KeyDeleteAsync(Key(playerUuid));
+    public async Task Delete(Guid playerUuid, string playerName = null)
+    {
+        var db = redis.GetDatabase();
+        await db.KeyDeleteAsync(Key(playerUuid));
+        if (!string.IsNullOrEmpty(playerName))
+            await db.KeyDeleteAsync(NameKey(playerName));
+    }
 
     internal static string Key(Guid playerUuid) => $"recfocus:{playerUuid:N}";
+
+    internal static string NameKey(string playerName) => $"recfocus:name:{playerName.ToLowerInvariant()}";
 
     /// <summary>
     /// The source as microseconds since 1970: Lua numbers are doubles, exact only up to 2^53, and today's
@@ -184,6 +230,7 @@ return finish({rev, 0})";
 public class InMemoryFocusSessionStore : IFocusSessionStore
 {
     private readonly ConcurrentDictionary<Guid, Session> sessions = new();
+    private readonly ConcurrentDictionary<string, Guid> names = new();
 
     /// <summary>How often the pin fields were written.</summary>
     public int PinWrites { get; private set; }
@@ -210,8 +257,20 @@ public class InMemoryFocusSessionStore : IFocusSessionStore
         return Task.CompletedTask;
     }
 
+    public Task<Guid?> FindPlayer(string playerName)
+        => Task.FromResult(names.TryGetValue(playerName.ToLowerInvariant(), out var uuid) && sessions.ContainsKey(uuid) ? (Guid?)uuid : null);
+
+    public Task<StoredFocus> GetStored(Guid playerUuid)
+    {
+        sessions.TryGetValue(playerUuid, out var session);
+        lock (sessions)
+            return Task.FromResult(session?.Stored());
+    }
+
     public Task<FocusStampResult> Stamp(Guid playerUuid, FocusStampRequest request)
     {
+        if (!string.IsNullOrEmpty(request.PlayerName))
+            names[request.PlayerName.ToLowerInvariant()] = playerUuid;
         var session = sessions.GetOrAdd(playerUuid, _ => new Session());
         lock (sessions)
             return Task.FromResult(session.Stamp(request));
@@ -240,11 +299,16 @@ public class InMemoryFocusSessionStore : IFocusSessionStore
         return Task.CompletedTask;
     }
 
-    public Task Delete(Guid playerUuid)
+    public Task Delete(Guid playerUuid, string playerName = null)
     {
         sessions.TryRemove(playerUuid, out _);
+        if (!string.IsNullOrEmpty(playerName))
+            names.TryRemove(playerName.ToLowerInvariant(), out _);
         return Task.CompletedTask;
     }
+
+    /// <summary>The name pointer exists (whether or not its session does); for tests of the deletion.</summary>
+    internal bool HasNamePointer(string playerName) => names.ContainsKey(playerName.ToLowerInvariant());
 
     private sealed class Session
     {
@@ -255,8 +319,12 @@ public class InMemoryFocusSessionStore : IFocusSessionStore
         private long source = -1;
         private string snapshot;
         private DateTime storedAt;
+        private bool forgotten;
 
         public string Snapshot => snapshot;
+
+        /// <summary>Null without a snapshot or after it was forgotten (Redis: no <c>at</c> field).</summary>
+        public StoredFocus Stored() => snapshot == null || forgotten ? null : new StoredFocus(snapshot, ReadAt, revision);
 
         public FocusStampResult Stamp(FocusStampRequest request)
         {
@@ -283,15 +351,21 @@ public class InMemoryFocusSessionStore : IFocusSessionStore
             source = request.SourceTicks;
             snapshot = request.SnapshotJson;
             storedAt = request.Now;
+            forgotten = false;
         }
 
         /// <summary>Keeps the snapshot as the focus memory, it only stops winning over requests.</summary>
-        public void ForgetSnapshot() => source = -1;
+        public void ForgetSnapshot()
+        {
+            source = -1;
+            forgotten = true;
+        }
 
         public void DropSnapshot()
         {
             snapshot = null;
             source = -1;
+            forgotten = false;
         }
     }
 }

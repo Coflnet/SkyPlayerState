@@ -43,9 +43,18 @@ public static class PrepSteps
         if (item.Source != null)
             return SourceStep($"Get {label}: {item.Source.Text}", item.Source.Click, inHub);
         var onBazaar = bazaar.Contains(item.ItemTag);
+        var market = onBazaar ? PurchaseMarkets.Bazaar : PurchaseMarkets.AuctionHouse;
         if (inHub)
-            return Todo($"Get {label} at the {(onBazaar ? "Bazaar" : "Auction House")} in the Hub", null);
-        return Todo($"Get {label}", onBazaar ? $"/bz {name}" : $"/ahs {name}");
+            return Get($"Get {label} at the {(onBazaar ? "Bazaar" : "Auction House")} in the Hub", null, item, name, market);
+        return Get($"Get {label}", onBazaar ? $"/bz {name}" : $"/ahs {name}", item, name, market);
+    }
+
+    /// <summary>A "Get X" step; the purchase carries the item's own name, never the placeable suffix of the text.</summary>
+    private static GuideStep Get(string text, string onClick, RequiredItem item, string name, string market)
+    {
+        var step = Todo(text, onClick);
+        step.Purchase = new StepPurchase { Tag = item.ItemTag, Name = name, Amount = null, Market = market };
+        return step;
     }
 
     /// <summary>A source's own click stays, except a Bazaar or Auction House command that does not work without a cookie.</summary>
@@ -79,8 +88,15 @@ public static class PrepSteps
         if (cost.RatePerHour < 1 || !onBazaar)
             return Todo($"Have {count}× {name} ready", null);
         if (inHub)
-            return Todo($"Buy {count}× {name} for an hour at the Bazaar in the Hub", null);
-        return Todo($"Buy {count}× {name} for an hour", $"/bz {name}");
+            return Buy($"Buy {count}× {name} (enough for 1 hour) at the Bazaar in the Hub", null, cost.ItemTag, name, count);
+        return Buy($"Buy {count}× {name} (enough for 1 hour)", $"/bz {name}", cost.ItemTag, name, count);
+    }
+
+    private static GuideStep Buy(string text, string onClick, string tag, string name, int count)
+    {
+        var step = Todo(text, onClick);
+        step.Purchase = new StepPurchase { Tag = tag, Name = name, Amount = count, Market = PurchaseMarkets.Bazaar };
+        return step;
     }
 
     private static string ReadableName(DropInfo drop)

@@ -330,6 +330,31 @@ same slot and the same layout, so there is one guide on screen, not two.
 - **Gating and control.** Shown only on mod versions with the display (`BazaarOrderDisplay.Supports`) and to
   prem+; a `ModSettings` flag hides it, like `HideBazaarOrderDisplay` does for slot 2.
 
+### Passive slot budget and risk (forge, Kat)
+
+- **Budget:** a forge or Kat recommendation never asks the player to spend more than `PassiveBudget.PurseShare` (50%)
+  of `RecommendationContext.Purse`. Cost = coins for what is missing (Bazaar inputs not in the inventory, at current
+  prices, every coin-cost ingredient (crafted and NPC ones too, not bits/copper/motes; an unpriced ingredient makes the
+  craft cost scaled by the missing share the lower bound, no price at all means unaffordable); Kat: pet unless owned
+  (tag AND rarity match, an unknown rarity counts as not owned), each missing material at its own price, Kat's fee).
+  The budget and the risk preference are checked again whenever a plan is re-applied (focus scope, partial plan,
+  push): a plan that no longer fits the current purse or `risky_picks` drops the item. Forge: a pick gets as many slots as
+  fit, a pick that does not fit one craft is skipped for the next of the top 8; if none fits, no `forge:fill` item is
+  shown (nothing instead of an unaffordable start). Kat: dropped when it does not fit (the task offers one pick only).
+  Unknown purse: no cap, the hover says "purse unknown".
+- **Risk (`PickRisk`):** risky when the margin (sell price minus craft cost, over craft cost; Kat: profit over pet +
+  materials + fee) is under 10%, or (forge) fewer than 5 sell per day (`Volume`), or (forge) the sell price is more than
+  20% away from SkyCrafts' `Median` price. Sell prices on the auction house count after a 3.5% fee
+  (`PassiveBudget.AuctionFee`), so margin and hover profit are net. Kat's profit is on the task's value basis
+  (`min(profit, median) * 0.97`). A pick without prices is never risky and the price deviation is skipped without a
+  median, but a volume of 0 counts as risky (nothing sells). Risky picks are excluded unless
+  the player enabled the default-off kind `risky_picks` ("Low-margin or volatile picks", group Trading); then they are
+  suggested (still budget capped) and the hover says "Risky: <reasons>". The kind is listed in `Suppressed` with
+  reason `default_off`; `/cofl op enable risky_picks` turns it on.
+- **Hover (`PassiveSummary`):** `Recommendation.Summary` has at most 8 lines: per craft inputs and cost, sell price,
+  market and daily volume, profit and margin, duration, the risk line and the spend against the purse; the sacks hint line
+  counts toward the 8. The summary is part of the content hash, so a purse change that only changes the hover pushes.
+
 ## Stage 2 model: upgrades and unlocks
 
 - **Stat upgrades** ("+20 mining speed"): `delta = personalRate × (RawMultiplier(shares, Factors(stats + Δ),

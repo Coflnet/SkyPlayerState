@@ -183,7 +183,7 @@ public class ActiveTaskProviderTests
         var item = (await new ActiveTaskProvider().Evaluate(Context(state, tasks), default)).Single();
 
         item.Steps.Select(s => s.Text).Should().Equal(
-            "Get Divan's Drill", "Buy 3× Moondew for an hour", "Warp to Dwarven Mines", "Mine mithril");
+            "Get Divan's Drill", "Buy 3× Moondew (enough for 1 hour)", "Warp to Dwarven Mines", "Mine mithril");
         item.OnClick.Should().Be("/ahs Divan's Drill", "the first step still to do is the click");
     }
 

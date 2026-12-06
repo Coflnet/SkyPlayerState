@@ -124,8 +124,8 @@ public class RecommendationEngine
     private void FillFromLatest(RecommendationPlan plan, RecommendationPlan latest, RecommendationContext ctx)
     {
         var planned = latest.Checklist.Concat(latest.Scans).GroupBy(i => i.Id).ToDictionary(g => g.Key, g => g.First());
-        foreach (var item in plan.Checklist.Concat(plan.Scans).Where(i => !TaskValues.HasCoinValue(i)))
-            TaskValues.Borrow(item, planned.GetValueOrDefault(item.Id), ctx);
+        TaskValues.BorrowAll(plan.Checklist, planned, ctx);
+        TaskValues.BorrowAll(plan.Scans, planned, ctx);
         plan.ActiveTask = latest.ActiveTask;
         plan.ActiveTaskAlternatives = latest.ActiveTaskAlternatives;
         plan.Companions = latest.Companions;

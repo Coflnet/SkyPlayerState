@@ -28,7 +28,13 @@ public static class RecommendationProviderRegistry
             services.AddSingleton(type);
             services.AddSingleton(typeof(IRecommendationProvider), p => p.GetRequiredService(type));
         }
-        services.AddSingleton<IRecommendationPreferenceStore, CassandraRecommendationPreferenceStore>();
+        services.AddSingleton<CassandraRecommendationPreferenceStore>();
+        services.AddSingleton<IWarmable>(p => p.GetRequiredService<CassandraRecommendationPreferenceStore>());
+        services.AddHostedService<PreferenceStoreWarmup>();
+        services.AddSingleton<IPreferenceVersions, RedisPreferenceVersions>();
+        services.AddSingleton<IRecommendationPreferenceStore>(p => new CachedRecommendationPreferenceStore(
+            p.GetRequiredService<CassandraRecommendationPreferenceStore>(), p.GetRequiredService<IPreferenceVersions>(),
+            p.GetRequiredService<TimeProvider>(), p.GetRequiredService<ILogger<CachedRecommendationPreferenceStore>>()));
         services.AddSingleton<RecommendationPreferenceReader>();
         services.AddSingleton<IFocusSessionStore, RedisFocusSessionStore>();
         services.AddSingleton<IRecommendationContextFactory, RecommendationContextFactory>();

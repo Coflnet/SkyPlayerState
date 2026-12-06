@@ -311,3 +311,84 @@ public class TaskExecutionServiceIdResolutionTests
         history.Should().NotBeNull().And.BeEmpty("a failed history read must degrade to empty LocationProfit, not throw");
     }
 }
+
+/// <summary>The independent player reads of the TaskParams build run at the same time, each with its own timeout and fallback.</summary>
+public class TaskExecutionServicePlayerReadsTests
+{
+    private static readonly TimeSpan ReadTime = TimeSpan.FromMilliseconds(200);
+
+    private sealed class SlowSnapshotService(Func<Task<PlayerProfileSnapshot>> get) : ProfileSnapshotService
+    {
+        public override Task<PlayerProfileSnapshot> Get(string uuid) => get();
+    }
+
+    private static TaskExecutionService Service(Mock<TrackedProfitService> profit, ProfileSnapshotService snapshots)
+    {
+        var provider = new Mock<IServiceProvider>();
+        provider.Setup(p => p.GetService(typeof(ProfileSnapshotService))).Returns(snapshots);
+        return new TaskExecutionService(null, profit.Object, null, null, null, new TaskRegistry(), null, provider.Object,
+            NullLogger<TaskExecutionService>.Instance);
+    }
+
+    private static Mock<TrackedProfitService> Profit(Func<Task<List<Period>>> get)
+    {
+        var profit = new Mock<TrackedProfitService>((global::Cassandra.ISession)null);
+        profit.Setup(p => p.GetHistoryForPlayer(It.IsAny<string>(), It.IsAny<DateTime?>(), It.IsAny<int>())).Returns(get);
+        return profit;
+    }
+
+    private static async Task<List<Period>> SlowHistory()
+    {
+        await Task.Delay(ReadTime);
+        return [new Period()];
+    }
+
+    private static async Task<PlayerProfileSnapshot> SlowSnapshot()
+    {
+        await Task.Delay(ReadTime);
+        return new PlayerProfileSnapshot();
+    }
+
+    [Test]
+    public async Task LoadPlayerReads_RunsTheReadsAtTheSameTime()
+    {
+        var service = Service(Profit(SlowHistory), new SlowSnapshotService(SlowSnapshot));
+        var uuid = Guid.NewGuid().ToString("N");
+
+        var stopwatch = Stopwatch.StartNew();
+        var reads = await service.LoadPlayerReads(new StateObject { PlayerId = "Ekwav" }, uuid, default);
+        stopwatch.Stop();
+
+        reads.History.Should().HaveCount(1);
+        reads.Snapshot.Should().NotBeNull();
+        stopwatch.Elapsed.Should().BeLessThan(ReadTime * 1.9, "two 200 ms reads in parallel take about 200 ms, in series 400 ms");
+    }
+
+    [Test]
+    public async Task LoadPlayerReads_HangingHistory_TimesOutWithoutLosingTheOtherReads()
+    {
+        var never = new TaskCompletionSource<List<Period>>();
+        var service = Service(Profit(() => never.Task), new SlowSnapshotService(SlowSnapshot));
+        var uuid = Guid.NewGuid().ToString("N");
+
+        var stopwatch = Stopwatch.StartNew();
+        var reads = await service.LoadPlayerReads(new StateObject { PlayerId = "Ekwav" }, uuid, default);
+        stopwatch.Stop();
+
+        reads.History.Should().BeEmpty("the history read keeps its 1 s timeout and empty fallback");
+        reads.Snapshot.Should().NotBeNull();
+        stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1.8));
+    }
+
+    [Test]
+    public async Task LoadPlayerReads_FailingSnapshot_FallsBackToNull()
+    {
+        var service = Service(Profit(SlowHistory), new SlowSnapshotService(() => throw new Exception("sky-profiles down")));
+        var uuid = Guid.NewGuid().ToString("N");
+
+        var reads = await service.LoadPlayerReads(new StateObject { PlayerId = "Ekwav" }, uuid, default);
+
+        reads.Snapshot.Should().BeNull();
+        reads.History.Should().HaveCount(1);
+    }
+}

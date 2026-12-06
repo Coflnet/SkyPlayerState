@@ -111,31 +111,32 @@ public class PlayerDataDeletionService
         await taskAggregateService.DeletePlayerStats(dashless);
         // gear observations, keyed by the dashless uuid
         await gearObservations.DeletePlayer(playerUuid);
-        await DeleteRecommendationData(focusSessions, recommendationPreferences, recommendationPreferenceReader, playerUuid, logger);
+        await DeleteRecommendationData(focusSessions, recommendationPreferences, recommendationPreferenceReader, playerUuid, logger, playerId);
         summary.UuidDataDeleted = true;
         logger.LogInformation("Deleted all data of player {playerId} ({uuid})", playerId, playerUuid);
         return summary;
     }
 
     /// <summary>
-    /// The focus session in redis and this pod's last-known preference copy first, then the snoozes/disables
+    /// The focus session in redis (with its recfocus:name: pointer) and this pod's last-known preference copy first, then the snoozes/disables
     /// (recommendation_prefs), so a failing preference store does not leave the others behind.
     /// </summary>
     internal static async Task DeleteRecommendationData(Recommendations.IFocusSessionStore focusSessions,
-        Recommendations.IRecommendationPreferenceStore preferences, Recommendations.RecommendationPreferenceReader reader, Guid playerUuid, ILogger logger)
+        Recommendations.IRecommendationPreferenceStore preferences, Recommendations.RecommendationPreferenceReader reader, Guid playerUuid, ILogger logger,
+        string playerName = null)
     {
-        await DeleteFocusSessionBestEffort(focusSessions, playerUuid, logger);
+        await DeleteFocusSessionBestEffort(focusSessions, playerUuid, playerName, logger);
         reader.Forget(playerUuid);
         await preferences.DeletePlayer(playerUuid);
         reader.Forget(playerUuid); // a read during the delete may have remembered the old copy again
     }
 
     /// <summary>The key expires after 6 h anyway, so a redis error must not fail the deletion (a retry would repeat everything).</summary>
-    private static async Task DeleteFocusSessionBestEffort(Recommendations.IFocusSessionStore focusSessions, Guid playerUuid, ILogger logger)
+    private static async Task DeleteFocusSessionBestEffort(Recommendations.IFocusSessionStore focusSessions, Guid playerUuid, string playerName, ILogger logger)
     {
         try
         {
-            await focusSessions.Delete(playerUuid);
+            await focusSessions.Delete(playerUuid, StateObject.IsAnonymous(playerName) ? null : playerName);
         }
         catch (Exception e)
         {

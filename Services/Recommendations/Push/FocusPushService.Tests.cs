@@ -53,7 +53,9 @@ internal sealed class CountingSessionStore(IFocusSessionStore inner) : IFocusSes
     }
     public Task<string> GetSnapshot(Guid playerUuid) => inner.GetSnapshot(playerUuid);
     public Task ForgetSnapshot(Guid playerUuid) => inner.ForgetSnapshot(playerUuid);
-    public Task Delete(Guid playerUuid) => inner.Delete(playerUuid);
+    public Task Delete(Guid playerUuid, string playerName = null) => inner.Delete(playerUuid, playerName);
+    public Task<Guid?> FindPlayer(string playerName) => inner.FindPlayer(playerName);
+    public Task<StoredFocus> GetStored(Guid playerUuid) => inner.GetStored(playerUuid);
 }
 
 public class FocusPushServiceTests

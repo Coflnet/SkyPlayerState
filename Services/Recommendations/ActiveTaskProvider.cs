@@ -31,8 +31,10 @@ public class ActiveTaskProvider : IRecommendationProvider
             return [];
         var tasks = await ctx.AllTasks();
         var ordered = tasks.Where(IsCandidate).OrderByDescending(t => t.ProfitPerHour);
-        var bazaar = PrepSteps.BazaarTags(await ctx.TaskParams());
-        return TakeVisible(ordered, ctx).Select(t => ToRecommendation(t, ctx, bazaar)).ToList();
+        var parameters = await ctx.TaskParams();
+        var bazaar = PrepSteps.BazaarTags(parameters);
+        var tags = ClickPurchases.TagsByName(parameters);
+        return TakeVisible(ordered, ctx).Select(t => ToRecommendation(t, ctx, bazaar, tags)).ToList();
     }
 
     /// <summary>
@@ -59,11 +61,12 @@ public class ActiveTaskProvider : IRecommendationProvider
 
     internal static string IdOf(TaskResult task) => $"{Kind}:{task.Name}";
 
-    private static Recommendation ToRecommendation(TaskResult task, RecommendationContext ctx, IReadOnlySet<string> bazaar)
+    private static Recommendation ToRecommendation(TaskResult task, RecommendationContext ctx, IReadOnlySet<string> bazaar,
+        IReadOnlyDictionary<string, string> tags)
     {
         var doing = IsDoing(task, ctx);
         var prep = PrepSteps.For(task, ctx, bazaar, doing);
-        var steps = Steps(task, doing, ctx, prep);
+        var steps = Steps(task, doing, ctx, prep, tags);
         var onClick = task.OnClick ?? task.Breakdown?.Warp;
         return new Recommendation
         {
@@ -133,7 +136,8 @@ public class ActiveTaskProvider : IRecommendationProvider
     /// steps. With a known warp the travel step replaces the task's own step that only repeats the warp, and the static
     /// "Get X first" lines are dropped, as the prep steps say it for what the player is actually missing.
     /// </summary>
-    private static List<GuideStep> Steps(TaskResult task, bool doing, RecommendationContext ctx, List<GuideStep> prep)
+    private static List<GuideStep> Steps(TaskResult task, bool doing, RecommendationContext ctx, List<GuideStep> prep,
+        IReadOnlyDictionary<string, string> tags)
     {
         var status = doing ? GuideStepStatus.Doing : GuideStepStatus.Todo;
         var warp = task.Breakdown?.Warp;
@@ -142,7 +146,7 @@ public class ActiveTaskProvider : IRecommendationProvider
             steps.Add(TravelStep.Step(TravelStep.For(task.Breakdown.Island, warp), ctx));
         steps.AddRange((task.Breakdown?.Steps ?? [])
             .Where(s => !s.FromRequiredItem && (string.IsNullOrEmpty(warp) || s.OnClick != warp))
-            .Select(s => new GuideStep { Text = s.Text, OnClick = s.OnClick, Status = status }));
+            .Select(s => new GuideStep { Text = s.Text, OnClick = s.OnClick, Status = status, Purchase = ClickPurchases.For(s.OnClick, tags) }));
         return steps;
     }
 }

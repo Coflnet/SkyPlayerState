@@ -50,3 +50,84 @@ public class CassandraRecommendationPreferenceStoreTests
         CassandraRecommendationPreferenceStore.InitRetryDelay.Should().BeLessThanOrEqualTo(TimeSpan.FromSeconds(30));
     }
 }
+
+public class CassandraRecommendationPreferenceStoreWarmupTests
+{
+    private int prepareCalls, inFlight, maxInFlight, schemaQueries;
+
+    [SetUp]
+    public void Reset() => prepareCalls = inFlight = maxInFlight = schemaQueries = 0;
+
+    private CassandraRecommendationPreferenceStore Store(bool failFirstWarm = false)
+    {
+        var session = new Mock<ISession>();
+        session.SetupGet(s => s.Keyspace).Returns("test");
+        var prepared = new Mock<PreparedStatement>();
+        prepared.Setup(p => p.Bind(It.IsAny<object[]>())).Returns(() => new Mock<BoundStatement>().Object);
+        var failures = failFirstWarm ? 1 : 0;
+        session.Setup(s => s.PrepareAsync(It.IsAny<string>())).Returns(async () =>
+        {
+            var now = System.Threading.Interlocked.Increment(ref inFlight);
+            System.Threading.Interlocked.Increment(ref prepareCalls);
+            maxInFlight = Math.Max(maxInFlight, now);
+            await Task.Delay(50);
+            System.Threading.Interlocked.Decrement(ref inFlight);
+            if (System.Threading.Interlocked.Decrement(ref failures) >= 0)
+                throw new InvalidOperationException("cassandra down");
+            return prepared.Object;
+        });
+        session.Setup(s => s.ExecuteAsync(It.IsAny<IStatement>())).Callback<IStatement>(st =>
+        {
+            if (st is SimpleStatement simple && simple.QueryString.Contains("system_schema"))
+                schemaQueries++;
+        }).ReturnsAsync(new RowSet());
+        return new CassandraRecommendationPreferenceStore(session.Object, new ManualTimeProvider(Now),
+            NullLogger<CassandraRecommendationPreferenceStore>.Instance);
+    }
+
+    [Test]
+    public async Task Warm_PreparesAllStatementsConcurrently_WithoutSchemaQuery_AndFirstGetDoesNotSetUpAgain()
+    {
+        var store = Store();
+
+        await store.Warm();
+        var afterWarm = prepareCalls;
+        await store.Get(Uuid);
+
+        afterWarm.Should().Be(5);
+        prepareCalls.Should().Be(5, "the first Get uses the warmed statements");
+        maxInFlight.Should().BeGreaterThan(1, "the prepares overlap");
+        schemaQueries.Should().Be(0, "an existing table needs no schema query");
+    }
+
+    [Test]
+    public async Task Warm_Failure_DoesNotThrow_AndTheFirstUseRetriesAfterTheDelay()
+    {
+        var store = Store(failFirstWarm: true);
+        var original = CassandraRecommendationPreferenceStore.InitRetryDelay;
+        CassandraRecommendationPreferenceStore.InitRetryDelay = TimeSpan.Zero;
+        try
+        {
+            await store.Warm();
+            await store.Get(Uuid);
+        }
+        finally
+        {
+            CassandraRecommendationPreferenceStore.InitRetryDelay = original;
+        }
+    }
+
+    [Test]
+    public async Task WarmupService_RunsTheStoreWarmup_AndSurvivesAFailingOne()
+    {
+        var store = new Mock<IWarmable>();
+        store.Setup(s => s.Warm()).Returns(Task.CompletedTask);
+        await new PreferenceStoreWarmup(store.Object, NullLogger<PreferenceStoreWarmup>.Instance).StartAsync(default);
+        store.Verify(s => s.Warm(), Times.Once);
+
+        var broken = new Mock<IWarmable>();
+        broken.Setup(s => s.Warm()).ThrowsAsync(new Exception("boom"));
+        var act = () => new PreferenceStoreWarmup(broken.Object, NullLogger<PreferenceStoreWarmup>.Instance).StartAsync(default);
+        await act.Should().NotThrowAsync();
+    }
+}

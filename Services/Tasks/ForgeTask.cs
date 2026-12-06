@@ -75,7 +75,7 @@ public class ForgeTask : ProfitTask
                       string.Join("\n", best.CraftData.Ingredients.Select(i => $"{i.ItemId} x{i.Count} ({parameters.Formatter.FormatPrice(i.Cost)})"))
                       + $"\nClick to warp to forge",
             OnClick = WarpCommand,
-            ForgePicks = ranked.Take(MaxPicks).Select(ToPick).ToList(),
+            ForgePicks = ranked.Take(MaxPicks).Select(f => ToPick(f, parameters)).ToList(),
             Breakdown = NewGuidanceBreakdown("Forge", "formula")
         };
     }
@@ -83,17 +83,28 @@ public class ForgeTask : ProfitTask
     /// <summary>Enough alternatives to fill every slot of a player (up to 7) with items of a limited market.</summary>
     private const int MaxPicks = 8;
 
-    private static ForgePick ToPick(ForgeFlip flip) => new()
+    internal static ForgePick ToPick(ForgeFlip flip, TaskParams parameters) => new()
     {
         ItemId = flip.CraftData.ItemId,
         ItemName = flip.CraftData.ItemName,
         DurationSeconds = (int)flip.Duration,
         ProfitPerHour = flip.ProfitPerHour,
         VolumePerDay = Convert.ToDouble(flip.CraftData.Volume),
+        CraftCost = flip.CraftData.CraftCost,
+        SellPrice = flip.CraftData.SellPrice,
+        MedianPrice = flip.CraftData.Median,
+        SellsOn = SoldOn(flip.CraftData.ItemId, parameters),
         Ingredients = (flip.CraftData.Ingredients ?? [])
             .Where(i => !string.IsNullOrEmpty(i.ItemId))
-            .Select(i => new MaterialNeed { ItemId = i.ItemId, Count = (int)i.Count, Type = i.Type }).ToList()
+            .Select(i => new MaterialNeed { ItemId = i.ItemId, Count = (int)i.Count, Type = i.Type, Cost = i.Cost, Name = NameOf(i.ItemId, parameters) }).ToList()
     };
+
+    private static string SoldOn(string itemId, TaskParams parameters)
+        => parameters?.BazaarPrices?.Any(p => p.ProductId == itemId) == true ? "bazaar" : "auction";
+
+    /// <summary>The items-names api name of a tag, null without one.</summary>
+    internal static string NameOf(string tag, TaskParams parameters)
+        => parameters?.Names != null && tag != null && parameters.Names.TryGetValue(tag, out var name) && !string.IsNullOrWhiteSpace(name) ? name : null;
 
     public override string Description => "Forge the most profitable item in the Forge of the Dwarven Mines (/warp forge, needs Heart of the Mountain 2) and sell it on the Bazaar or Auction House. Crafts run for minutes to days, so it is mostly passive.";
 }

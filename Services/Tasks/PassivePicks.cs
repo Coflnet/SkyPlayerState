@@ -10,8 +10,21 @@ public class MaterialNeed
     public int Count { get; set; }
     /// <summary>Source of the ingredient as SkyCrafts reports it ("craft", "npc", "bits", "copper", "mote", or null/other for the Bazaar).</summary>
     public string Type { get; set; }
+    /// <summary>In-game name from the item names api; null when unknown (callers fall back to the readable tag).</summary>
+    public string Name { get; set; }
+    /// <summary>Coins the <see cref="Count"/> items cost at current prices; 0 when unknown.</summary>
+    public double Cost { get; set; }
+    /// <summary>Coins one item costs; 0 when unknown.</summary>
+    public double UnitCost => Count > 0 ? Cost / Count : 0;
 
     private static readonly string[] NotBazaar = ["craft", "npc", "bits", "copper", "mote"];
+    private static readonly string[] NotCoins = ["bits", "copper", "mote"];
+
+    /// <summary>The ingredient is paid for with coins (Bazaar, crafted or NPC, or coins themselves); not bits, copper or motes.</summary>
+    public bool CostsCoins() => !string.IsNullOrEmpty(ItemId) && !NotCoins.Contains(Type?.ToLowerInvariant());
+
+    /// <summary>The ingredient is the purse itself, never an inventory item.</summary>
+    public bool IsCoins() => ItemId?.StartsWith("SKYBLOCK_COIN", System.StringComparison.OrdinalIgnoreCase) == true;
 
     /// <summary>
     /// True when the player buys it on the Bazaar and it shows up in the inventory: not coins (the purse is no item)
@@ -36,6 +49,14 @@ public class ForgePick
     public double ProfitPerHour { get; set; }
     /// <summary>Items the market sells per day; bounds how many units are worth crafting at once.</summary>
     public double VolumePerDay { get; set; }
+    /// <summary>Coins one craft costs (all ingredients); 0 when unknown.</summary>
+    public double CraftCost { get; set; }
+    /// <summary>Coins the output sells for; 0 when unknown.</summary>
+    public double SellPrice { get; set; }
+    /// <summary>Longer-term median sell price of the output; 0 when unknown.</summary>
+    public double MedianPrice { get; set; }
+    /// <summary>"bazaar" or "auction", where the output is sold.</summary>
+    public string SellsOn { get; set; }
     public List<MaterialNeed> Ingredients { get; set; } = [];
 }
 
@@ -46,5 +67,15 @@ public class KatPick
     public string Rarity { get; set; }
     /// <summary>The auction the estimate was priced from (uuid, may be dashed).</summary>
     public string OriginAuction { get; set; }
+    /// <summary>Coins the pet costs on the auction house (the origin auction's price).</summary>
+    public double PurchaseCost { get; set; }
+    /// <summary>Coins all materials cost at current prices; each material's own share is in <see cref="Materials"/>.</summary>
+    public double MaterialCost { get; set; }
+    /// <summary>Coins Kat charges for the upgrade.</summary>
+    public double UpgradeCost { get; set; }
+    /// <summary>Profit of one upgrade on the value basis of the task (SkyCrafts' profit capped by the median price, times 0.97 for fee and risk).</summary>
+    public double Profit { get; set; }
+    /// <summary>Hours the upgrade takes (Kat's Favorite applied).</summary>
+    public double Hours { get; set; }
     public List<MaterialNeed> Materials { get; set; } = [];
 }
