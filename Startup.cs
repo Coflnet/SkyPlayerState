@@ -119,7 +119,7 @@ public class Startup
         services.AddSingleton(p => new MinionExperience(() => p.GetRequiredService<Coflnet.Sky.Core.Services.HypixelItemService>(),
             p.GetRequiredService<ILogger<MinionExperience>>()));
         services.AddSingleton<IMinionExperience>(p => p.GetRequiredService<MinionExperience>());
-        // the item data comes from api.hypixel.net, which production egress does not allow yet; HypixelItemService retries
+        // the item data comes from api.hypixel.net (production egress allows it since fleet b6eee154); HypixelItemService retries
         // without end once started, so the warm-up only runs when MINION_ITEM_EXP=true (without it, pet advice has no exp figures)
         if (Configuration["MINION_ITEM_EXP"] == "true")
             services.AddHostedService<MinionExperienceWarmup>();
