@@ -109,6 +109,12 @@ mod ──HTTP──────> SkyApi ───────────┘  c
   "Visitor's Logbook" per profile into `ExtractedInfo.Visitors` (key 102); `GardenVisitorsProvider` (`garden_visitors`, group "Garden") values offers
   with `VisitorValuation` (copper x `CopperValue.Current` + priceable item rewards - price of requested items, bazaar instant-buy price for items to buy via `RecommendationContext.BuyPrices`) and
   reads only state. Offers expire after 8 min or on the "OFFER ACCEPTED" chat line (`VisitorParser.OfferLifetime`). Fixtures `Mock/visitorOffers.json`, `Mock/visitorLogbook.json`.
+- Greenhouse (WP10): `GreenhouseListener` + `GreenhouseParser` read the "Crop Diagnostics" menu (growth cycle from Age, Stage and Next Stage) and
+  the "(n/2) All Mutations" pages (ANALYZED/DISCOVERED/UNKNOWN per mutation) per profile into `ExtractedInfo.Greenhouse` (key 109; key 110 reserved);
+  the entry exists only after one of them proved a Greenhouse. The grid (what grows where) is world state and never reaches SkyUserState. Mutation
+  data (rarity, surfaces, stages, recipe, drops, copper) is the embedded `Services/Greenhouse/greenhouse-mutations.json` (`GreenhouseCatalog`,
+  provenance inside, balance changes often). `GreenhouseProvider` (`greenhouse`, group "Garden") emits the top 3 mutations as investments (rate per plant slot,
+  parent cost, payback) and never scans. SkyBazaarFlipper's `MutationFlipService` (`api/flip/copper`) is not called.
 - Update order: SkyApi may defer an inventory update by up to ~6 s (waiting for the user id), so an older update can
   reach Kafka after a newer one. `UpdateMessage.ReceivedAt` (when the mod's request started) is the real order.
   **A listener that overwrites stored data last-write-wins must compare `ReceivedAt`** and skip the write when the
@@ -245,7 +251,7 @@ view and all controls are `/cofl optimize` (alias `op`, `Commands/Guide/`), opt-
 | Bazaar orders of a player | SkyUserState `Bazaar/` (`StateObject.BazaarOffers`) | PlayerState.Client |
 | Composter | SkyUserState `ComposterService`, `ComposterTask` (profit), `ComposterListener`/`ComposterParser` (state `ExtractedInfo.Composter`), `ComposterOutlook` + `PassiveSlotProvider.Composter.cs` (advice) | state, task result |
 | Coins per copper | SkyUserState `Services/Tasks/CopperValue.cs` | `GET /Bit/copper` |
-| Mutation to copper | SkyBazaarFlipper `MutationFlipService` | `api/flip/copper` |
+| Mutation to copper | SkyBazaarFlipper `MutationFlipService` | `api/flip/copper` (not used by `GreenhouseProvider`, which has its own data file) |
 | Minions | BFF `Services/MinionCalculator.cs`, `minion_data.json`; SkyApi `api/minions/best` | Api.Client |
 | Minion setup advice (WP8c) | SkyApi `Controllers/MinionController.cs` `POST api/minions/evaluate`, `Services/MinionSetupEvaluator.cs`, `MinionSetupData.cs` (named fuel/upgrade/hopper effects, UNVERIFIED), `MinionMarketService.cs`; SkyUserState `MinionSetupProvider`, `MinionSetupCache`, `IMinionSetupEvaluator` | Api.Client 0.9.0 |
 | Pet leveling | SkyApi `Services/PetLevelingService.cs` | Api.Client `api/flip/pet/leveling` |

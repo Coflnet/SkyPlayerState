@@ -26,6 +26,8 @@
     <EmbeddedResource Include="Services\Tasks\Gear\profiles\*.json" LogicalName="Coflnet.Sky.PlayerState.Tasks.Gear.profiles.%(Filename).json" />
     <!-- Special gear effects counted into the gear score (Services/Gear/GearEffectTable.cs), from the effects research dossier. -->
     <EmbeddedResource Include="Services\Gear\gear-effects.json" LogicalName="Coflnet.Sky.PlayerState.Services.Gear.gear-effects.json" />
+    <!-- Greenhouse mutations (Services/Greenhouse/GreenhouseCatalog.cs): in-game menu samples plus a wiki mirror, 2026-12-07. -->
+    <EmbeddedResource Include="Services\Greenhouse\greenhouse-mutations.json" LogicalName="Coflnet.Sky.PlayerState.Services.Greenhouse.greenhouse-mutations.json" />
   </ItemGroup>
 
   <ItemGroup>

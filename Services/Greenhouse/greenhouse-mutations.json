@@ -1,0 +1,1537 @@
+{
+ "provenance": {
+  "date": "2026-12-07",
+  "baseCrops": "In-game Crop Guide menu, production MenuSample store, sampled 2026-12-07 (stages and base drop per harvest). Bazaar tags are the SkyBlock item tags; MOONFLOWER is UNVERIFIED (the guide groups Sunflower and Moonflower).",
+  "mutations": "surfaces, stages, recipe and drops: lore of the analyzed mutations in the in-game All Mutations menu, production MenuSample store, sampled 2026-12-07 (post 2026-10-06 patch). rarity and copperPerAnalysis: community wiki mirror hypixelskyblock.minecraft.wiki (Mutations and Crop Analyzer pages), fetched 2026-12-07.",
+  "unverified": "copperPerAnalysis is UNVERIFIED: a Mass Analyze menu of 2026-12-07 shows higher values for some mutations (Gloomgourd and Scourroot 8 each, Glasscorn 2,800, PlantBoy Advance 490). Drop amounts are what the menu showed on 2026-12-07; whether Farming Fortune and effects scale them is unknown. Garden Greenhouse balance changes often (patches 2026-08-20, 2026-10-06, 2026-11-17): re-sample the menus when it does.",
+  "stagesZero": "stages 0 means the mutation is harvestable as soon as it spawned (no growth stages).",
+  "npcPrice": "npcPrice (coins per piece when sold to an NPC): Hypixel API /v2/resources/skyblock/items npc_sell_price, lastUpdated 2026-12-02 (after the 0.27.3 cut). enchantedTag is the compacted item worth 160 pieces; all 14 tags are verified against the NotEnoughUpdates repo (commit e3038321d, 160:1 recipes).",
+  "spawnChance": "spawnChance is the per-cycle chance an empty soil slot sprouts the mutation when its recipe is met, from the wiki mirror (a weight, valid only when no other mutation competes for the slot) and UNVERIFIED. size is the footprint N of N x N from the in-game lore.",
+  "advise": "advise false: no plain recipe spreads it (Jerryflower, Shellfruit) or it needs a special setup (Godseed needs every positive effect), so the provider never recommends it.",
+  "plants": "plants (optional, per recipe ingredient) is how many plants of a multi-slot parent the recipe needs when its count is in blocks: a 2x2 or 3x3 plant fills several blocks (dossier: 2 Snoozling blocks = 1 Snoozling, 4 Snoozling blocks = 2, 3 Noctilume blocks = 2, 2 PlantBoy blocks = 1). UNVERIFIED; used for the cost only.",
+  "priced": "Recipe ingredients with a bazaarTag that are not growable crops (no stages, e.g. Fermento) are bought, so the provider prices them at the instant-buy price."
+ },
+ "baseCrops": [
+  {
+   "id": "WHEAT",
+   "name": "Wheat",
+   "bazaarTag": "WHEAT",
+   "stages": 8,
+   "baseDrop": 72,
+   "enchantedTag": "ENCHANTED_WHEAT",
+   "npcPrice": 2.5
+  },
+  {
+   "id": "CARROT",
+   "name": "Carrot",
+   "bazaarTag": "CARROT_ITEM",
+   "stages": 8,
+   "baseDrop": 175,
+   "enchantedTag": "ENCHANTED_CARROT",
+   "npcPrice": 1.5
+  },
+  {
+   "id": "POTATO",
+   "name": "Potato",
+   "bazaarTag": "POTATO_ITEM",
+   "stages": 8,
+   "baseDrop": 150,
+   "enchantedTag": "ENCHANTED_POTATO",
+   "npcPrice": 1.5
+  },
+  {
+   "id": "PUMPKIN",
+   "name": "Pumpkin",
+   "bazaarTag": "PUMPKIN",
+   "stages": 11,
+   "baseDrop": 68,
+   "enchantedTag": "ENCHANTED_PUMPKIN",
+   "npcPrice": 3
+  },
+  {
+   "id": "SUGAR_CANE",
+   "name": "Sugar Cane",
+   "bazaarTag": "SUGAR_CANE",
+   "stages": 8,
+   "baseDrop": 136,
+   "enchantedTag": "ENCHANTED_SUGAR",
+   "npcPrice": 1.5
+  },
+  {
+   "id": "MELON",
+   "name": "Melon Slice",
+   "bazaarTag": "MELON",
+   "stages": 11,
+   "baseDrop": 320,
+   "enchantedTag": "ENCHANTED_MELON",
+   "npcPrice": 0.5
+  },
+  {
+   "id": "CACTUS",
+   "name": "Cactus",
+   "bazaarTag": "CACTUS",
+   "stages": 8,
+   "baseDrop": 132,
+   "enchantedTag": "ENCHANTED_CACTUS_GREEN",
+   "npcPrice": 1.5
+  },
+  {
+   "id": "COCOA_BEANS",
+   "name": "Cocoa Beans",
+   "bazaarTag": "INK_SACK:3",
+   "stages": 6,
+   "baseDrop": 120,
+   "enchantedTag": "ENCHANTED_COCOA",
+   "npcPrice": 1
+  },
+  {
+   "id": "RED_MUSHROOM",
+   "name": "Red Mushroom",
+   "bazaarTag": "RED_MUSHROOM",
+   "stages": 6,
+   "baseDrop": 30,
+   "enchantedTag": "ENCHANTED_RED_MUSHROOM",
+   "npcPrice": 3.5
+  },
+  {
+   "id": "BROWN_MUSHROOM",
+   "name": "Brown Mushroom",
+   "bazaarTag": "BROWN_MUSHROOM",
+   "stages": 6,
+   "baseDrop": 30,
+   "enchantedTag": "ENCHANTED_BROWN_MUSHROOM",
+   "npcPrice": 3.5
+  },
+  {
+   "id": "NETHER_WART",
+   "name": "Nether Wart",
+   "bazaarTag": "NETHER_STALK",
+   "stages": 8,
+   "baseDrop": 108,
+   "enchantedTag": "ENCHANTED_NETHER_STALK",
+   "npcPrice": 1.5
+  },
+  {
+   "id": "SUNFLOWER",
+   "name": "Sunflower",
+   "bazaarTag": "DOUBLE_PLANT",
+   "stages": 15,
+   "baseDrop": 232,
+   "enchantedTag": "ENCHANTED_SUNFLOWER",
+   "npcPrice": 2
+  },
+  {
+   "id": "MOONFLOWER",
+   "name": "Moonflower",
+   "bazaarTag": "MOONFLOWER",
+   "stages": 15,
+   "baseDrop": 232,
+   "enchantedTag": "ENCHANTED_MOONFLOWER",
+   "npcPrice": 2
+  },
+  {
+   "id": "WILD_ROSE",
+   "name": "Wild Rose",
+   "bazaarTag": "WILD_ROSE",
+   "stages": 15,
+   "baseDrop": 200,
+   "enchantedTag": "ENCHANTED_WILD_ROSE",
+   "npcPrice": 2
+  },
+  {
+   "id": "FERMENTO",
+   "name": "Fermento",
+   "bazaarTag": "FERMENTO"
+  },
+  {
+   "id": "FIRE",
+   "name": "Fire"
+  },
+  {
+   "id": "DEAD_PLANT",
+   "name": "Dead Plant"
+  }
+ ],
+ "mutations": [
+  {
+   "tag": "ASHWREATH",
+   "name": "Ashwreath",
+   "rarity": "COMMON",
+   "surfaces": [
+    "SOUL_SAND"
+   ],
+   "stages": 0,
+   "recipe": [
+    {
+     "item": "NETHER_WART",
+     "count": 2
+    },
+    {
+     "item": "FIRE",
+     "count": 2
+    }
+   ],
+   "drops": [
+    {
+     "item": "NETHER_WART",
+     "amount": 180
+    }
+   ],
+   "copperPerAnalysis": 5,
+   "spawnChance": 0.15,
+   "size": 1
+  },
+  {
+   "tag": "CHOCONUT",
+   "name": "Choconut",
+   "rarity": "COMMON",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 0,
+   "recipe": [
+    {
+     "item": "COCOA_BEANS",
+     "count": 2
+    }
+   ],
+   "drops": [
+    {
+     "item": "COCOA_BEANS",
+     "amount": 200
+    }
+   ],
+   "copperPerAnalysis": 5,
+   "spawnChance": 0.3,
+   "size": 1
+  },
+  {
+   "tag": "DUSTGRAIN",
+   "name": "Dustgrain",
+   "rarity": "COMMON",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 0,
+   "recipe": [
+    {
+     "item": "WHEAT",
+     "count": 2
+    }
+   ],
+   "drops": [
+    {
+     "item": "WHEAT",
+     "amount": 100
+    }
+   ],
+   "copperPerAnalysis": 5,
+   "spawnChance": 0.3,
+   "size": 1
+  },
+  {
+   "tag": "GLOOMGOURD",
+   "name": "Gloomgourd",
+   "rarity": "COMMON",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 0,
+   "recipe": [
+    {
+     "item": "PUMPKIN",
+     "count": 1
+    },
+    {
+     "item": "MELON",
+     "count": 1
+    }
+   ],
+   "drops": [
+    {
+     "item": "MELON",
+     "amount": 160
+    },
+    {
+     "item": "PUMPKIN",
+     "amount": 34
+    }
+   ],
+   "copperPerAnalysis": 5,
+   "spawnChance": 0.3,
+   "size": 1
+  },
+  {
+   "tag": "LONELILY",
+   "name": "Lonelily",
+   "rarity": "COMMON",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 0,
+   "recipe": [],
+   "recipeNote": "0 adjacent crops",
+   "drops": [
+    {
+     "item": "CARROT",
+     "amount": 613
+    },
+    {
+     "item": "POTATO",
+     "amount": 525
+    },
+    {
+     "item": "PUMPKIN",
+     "amount": 298
+    }
+   ],
+   "copperPerAnalysis": 25,
+   "spawnChance": 0.06,
+   "size": 1
+  },
+  {
+   "tag": "SCOURROOT",
+   "name": "Scourroot",
+   "rarity": "COMMON",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 0,
+   "recipe": [
+    {
+     "item": "POTATO",
+     "count": 1
+    },
+    {
+     "item": "CARROT",
+     "count": 1
+    }
+   ],
+   "drops": [
+    {
+     "item": "CARROT",
+     "amount": 119
+    },
+    {
+     "item": "POTATO",
+     "amount": 102
+    }
+   ],
+   "copperPerAnalysis": 5,
+   "spawnChance": 0.3,
+   "size": 1
+  },
+  {
+   "tag": "SHADEVINE",
+   "name": "Shadevine",
+   "rarity": "COMMON",
+   "surfaces": [
+    "SAND",
+    "FARMLAND"
+   ],
+   "stages": 0,
+   "recipe": [
+    {
+     "item": "CACTUS",
+     "count": 1
+    },
+    {
+     "item": "SUGAR_CANE",
+     "count": 1
+    }
+   ],
+   "drops": [
+    {
+     "item": "CACTUS",
+     "amount": 78
+    },
+    {
+     "item": "SUGAR_CANE",
+     "amount": 104
+    }
+   ],
+   "copperPerAnalysis": 5,
+   "spawnChance": 0.3,
+   "size": 1
+  },
+  {
+   "tag": "VEILSHROOM",
+   "name": "Veilshroom",
+   "rarity": "COMMON",
+   "surfaces": [
+    "MYCELIUM"
+   ],
+   "stages": 0,
+   "recipe": [
+    {
+     "item": "RED_MUSHROOM",
+     "count": 1
+    },
+    {
+     "item": "BROWN_MUSHROOM",
+     "count": 1
+    }
+   ],
+   "drops": [
+    {
+     "item": "BROWN_MUSHROOM",
+     "amount": 28
+    },
+    {
+     "item": "RED_MUSHROOM",
+     "amount": 28
+    }
+   ],
+   "copperPerAnalysis": 5,
+   "spawnChance": 0.3,
+   "size": 1
+  },
+  {
+   "tag": "WITHERBLOOM",
+   "name": "Witherbloom",
+   "rarity": "COMMON",
+   "surfaces": [
+    "SOUL_SAND"
+   ],
+   "stages": 0,
+   "recipe": [
+    {
+     "item": "DEAD_PLANT",
+     "count": 4
+    }
+   ],
+   "drops": [
+    {
+     "item": "WILD_ROSE",
+     "amount": 184
+    }
+   ],
+   "copperPerAnalysis": 20,
+   "spawnChance": 0.3,
+   "size": 1
+  },
+  {
+   "tag": "CHOCOBERRY",
+   "name": "Chocoberry",
+   "rarity": "UNCOMMON",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 6,
+   "recipe": [
+    {
+     "item": "CHOCONUT",
+     "count": 6
+    },
+    {
+     "item": "GLOOMGOURD",
+     "count": 2
+    }
+   ],
+   "drops": [
+    {
+     "item": "COCOA_BEANS",
+     "amount": 440
+    },
+    {
+     "item": "MELON",
+     "amount": 1760
+    },
+    {
+     "item": "PUMPKIN",
+     "amount": 187
+    }
+   ],
+   "copperPerAnalysis": 30,
+   "spawnChance": 0.25,
+   "size": 1
+  },
+  {
+   "tag": "CINDERSHADE",
+   "name": "Cindershade",
+   "rarity": "UNCOMMON",
+   "surfaces": [
+    "SOUL_SAND"
+   ],
+   "stages": 8,
+   "recipe": [
+    {
+     "item": "ASHWREATH",
+     "count": 4
+    },
+    {
+     "item": "WITHERBLOOM",
+     "count": 4
+    }
+   ],
+   "drops": [
+    {
+     "item": "NETHER_WART",
+     "amount": 1020
+    },
+    {
+     "item": "WILD_ROSE",
+     "amount": 680
+    }
+   ],
+   "copperPerAnalysis": 40,
+   "spawnChance": 0.25,
+   "size": 1
+  },
+  {
+   "tag": "COALROOT",
+   "name": "Coalroot",
+   "rarity": "UNCOMMON",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 8,
+   "recipe": [
+    {
+     "item": "ASHWREATH",
+     "count": 5
+    },
+    {
+     "item": "SCOURROOT",
+     "count": 3
+    }
+   ],
+   "drops": [
+    {
+     "item": "CARROT",
+     "amount": 1190
+    },
+    {
+     "item": "NETHER_WART",
+     "amount": 510
+    },
+    {
+     "item": "POTATO",
+     "amount": 510
+    }
+   ],
+   "copperPerAnalysis": 40,
+   "spawnChance": 0.25,
+   "size": 1
+  },
+  {
+   "tag": "CREAMBLOOM",
+   "name": "Creambloom",
+   "rarity": "UNCOMMON",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 6,
+   "recipe": [
+    {
+     "item": "CHOCONUT",
+     "count": 8
+    }
+   ],
+   "drops": [
+    {
+     "item": "COCOA_BEANS",
+     "amount": 2240
+    }
+   ],
+   "copperPerAnalysis": 30,
+   "spawnChance": 0.25,
+   "size": 1
+  },
+  {
+   "tag": "DUSKBLOOM",
+   "name": "Duskbloom",
+   "rarity": "UNCOMMON",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 8,
+   "recipe": [
+    {
+     "item": "MOONFLOWER",
+     "count": 2
+    },
+    {
+     "item": "SHADEVINE",
+     "count": 2
+    },
+    {
+     "item": "SUNFLOWER",
+     "count": 2
+    },
+    {
+     "item": "DUSTGRAIN",
+     "count": 2
+    }
+   ],
+   "drops": [
+    {
+     "item": "MOONFLOWER",
+     "amount": 720
+    },
+    {
+     "item": "SUNFLOWER",
+     "amount": 720
+    },
+    {
+     "item": "WHEAT",
+     "amount": 360
+    }
+   ],
+   "copperPerAnalysis": 40,
+   "spawnChance": 0.25,
+   "size": 1
+  },
+  {
+   "tag": "THORNSHADE",
+   "name": "Thornshade",
+   "rarity": "UNCOMMON",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 8,
+   "recipe": [
+    {
+     "item": "WILD_ROSE",
+     "count": 4
+    },
+    {
+     "item": "VEILSHROOM",
+     "count": 4
+    }
+   ],
+   "drops": [
+    {
+     "item": "BROWN_MUSHROOM",
+     "amount": 190
+    },
+    {
+     "item": "RED_MUSHROOM",
+     "amount": 190
+    },
+    {
+     "item": "WILD_ROSE",
+     "amount": 800
+    }
+   ],
+   "copperPerAnalysis": 40,
+   "spawnChance": 0.25,
+   "size": 1
+  },
+  {
+   "tag": "BLASTBERRY",
+   "name": "Blastberry",
+   "rarity": "RARE",
+   "surfaces": [
+    "SAND"
+   ],
+   "stages": 6,
+   "recipe": [
+    {
+     "item": "CHOCOBERRY",
+     "count": 5
+    },
+    {
+     "item": "ASHWREATH",
+     "count": 3
+    }
+   ],
+   "drops": [
+    {
+     "item": "COCOA_BEANS",
+     "amount": 800
+    },
+    {
+     "item": "NETHER_WART",
+     "amount": 1200
+    }
+   ],
+   "copperPerAnalysis": 120,
+   "note": "Explodes on harvest or decay and destroys adjacent crops.",
+   "spawnChance": 0.25,
+   "size": 1
+  },
+  {
+   "tag": "CHEESEBITE",
+   "name": "Cheesebite",
+   "rarity": "RARE",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 10,
+   "recipe": [
+    {
+     "item": "CREAMBLOOM",
+     "count": 4
+    },
+    {
+     "item": "FERMENTO",
+     "count": 4
+    }
+   ],
+   "drops": [
+    {
+     "item": "BROWN_MUSHROOM",
+     "amount": 253
+    },
+    {
+     "item": "CACTUS",
+     "amount": 800
+    },
+    {
+     "item": "RED_MUSHROOM",
+     "amount": 253
+    },
+    {
+     "item": "SUGAR_CANE",
+     "amount": 1067
+    }
+   ],
+   "copperPerAnalysis": 80,
+   "note": "Attracts rats at set stages.",
+   "spawnChance": 0.25,
+   "size": 1
+  },
+  {
+   "tag": "CHLORONITE",
+   "name": "Chloronite",
+   "rarity": "RARE",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 10,
+   "recipe": [
+    {
+     "item": "COALROOT",
+     "count": 6
+    },
+    {
+     "item": "THORNSHADE",
+     "count": 2
+    }
+   ],
+   "drops": [
+    {
+     "item": "BROWN_MUSHROOM",
+     "amount": 128
+    },
+    {
+     "item": "CARROT",
+     "amount": 945
+    },
+    {
+     "item": "POTATO",
+     "amount": 810
+    },
+    {
+     "item": "RED_MUSHROOM",
+     "amount": 128
+    },
+    {
+     "item": "WILD_ROSE",
+     "amount": 540
+    }
+   ],
+   "copperPerAnalysis": 20,
+   "spawnChance": 0.25,
+   "size": 1
+  },
+  {
+   "tag": "DO_NOT_EAT_SHROOM",
+   "name": "Do-not-eat-shroom",
+   "rarity": "RARE",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 8,
+   "recipe": [
+    {
+     "item": "VEILSHROOM",
+     "count": 4
+    },
+    {
+     "item": "SCOURROOT",
+     "count": 4
+    }
+   ],
+   "drops": [
+    {
+     "item": "BROWN_MUSHROOM",
+     "amount": 200
+    },
+    {
+     "item": "CARROT",
+     "amount": 735
+    },
+    {
+     "item": "POTATO",
+     "amount": 630
+    },
+    {
+     "item": "RED_MUSHROOM",
+     "amount": 200
+    }
+   ],
+   "copperPerAnalysis": 120,
+   "spawnChance": 0.25,
+   "size": 1
+  },
+  {
+   "tag": "FLESHTRAP",
+   "name": "Fleshtrap",
+   "rarity": "RARE",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 14,
+   "recipe": [
+    {
+     "item": "CINDERSHADE",
+     "count": 4
+    },
+    {
+     "item": "LONELILY",
+     "count": 4
+    }
+   ],
+   "drops": [
+    {
+     "item": "CARROT",
+     "amount": 595
+    },
+    {
+     "item": "POTATO",
+     "amount": 510
+    },
+    {
+     "item": "PUMPKIN",
+     "amount": 289
+    }
+   ],
+   "copperPerAnalysis": 180,
+   "spawnChance": 0.25,
+   "size": 1
+  },
+  {
+   "tag": "MAGIC_JELLYBEAN",
+   "name": "Magic Jellybean",
+   "rarity": "RARE",
+   "surfaces": [
+    "SAND"
+   ],
+   "stages": 120,
+   "harvestStage": 12,
+   "recipe": [
+    {
+     "item": "SUGAR_CANE",
+     "count": 5
+    },
+    {
+     "item": "DUSKBLOOM",
+     "count": 3
+    }
+   ],
+   "drops": [
+    {
+     "item": "MOONFLOWER",
+     "amount": 600
+    },
+    {
+     "item": "SUGAR_CANE",
+     "amount": 1200
+    },
+    {
+     "item": "SUNFLOWER",
+     "amount": 600
+    }
+   ],
+   "copperPerAnalysis": 80,
+   "note": "Harvestable from stage 12; every further 12 stages adds 1x to the drop (max 10x at stage 120). Values here are the 1x harvest.",
+   "spawnChance": 0.25,
+   "size": 1
+  },
+  {
+   "tag": "NOCTILUME",
+   "name": "Noctilume",
+   "rarity": "RARE",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 4,
+   "recipe": [
+    {
+     "item": "DUSKBLOOM",
+     "count": 6
+    },
+    {
+     "item": "LONELILY",
+     "count": 6
+    }
+   ],
+   "drops": [
+    {
+     "item": "CACTUS",
+     "amount": 1590
+    },
+    {
+     "item": "WILD_ROSE",
+     "amount": 2120
+    }
+   ],
+   "copperPerAnalysis": 150,
+   "spawnChance": 0.25,
+   "size": 2
+  },
+  {
+   "tag": "SNOOZLING",
+   "name": "Snoozling",
+   "rarity": "RARE",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 20,
+   "recipe": [
+    {
+     "item": "CREAMBLOOM",
+     "count": 4
+    },
+    {
+     "item": "DUSTGRAIN",
+     "count": 3
+    },
+    {
+     "item": "WITHERBLOOM",
+     "count": 3
+    },
+    {
+     "item": "DUSKBLOOM",
+     "count": 3
+    },
+    {
+     "item": "THORNSHADE",
+     "count": 3
+    }
+   ],
+   "drops": [
+    {
+     "item": "CACTUS",
+     "amount": 3150
+    },
+    {
+     "item": "MOONFLOWER",
+     "amount": 4200
+    },
+    {
+     "item": "SUGAR_CANE",
+     "amount": 4200
+    },
+    {
+     "item": "SUNFLOWER",
+     "amount": 4200
+    }
+   ],
+   "copperPerAnalysis": 300,
+   "note": "Falls asleep at stages 5, 10 and 15 and must be right-clicked.",
+   "spawnChance": 0.25,
+   "size": 3
+  },
+  {
+   "tag": "SOGGYBUD",
+   "name": "Soggybud",
+   "rarity": "RARE",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 10,
+   "recipe": [
+    {
+     "item": "MELON",
+     "count": 2
+    },
+    {
+     "item": "GLOOMGOURD",
+     "count": 2
+    }
+   ],
+   "drops": [
+    {
+     "item": "MELON",
+     "amount": 1920
+    }
+   ],
+   "copperPerAnalysis": 30,
+   "spawnChance": 0.25,
+   "size": 1
+  },
+  {
+   "tag": "TURTLELLINI",
+   "name": "Turtlellini",
+   "rarity": "RARE",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 0,
+   "recipe": [
+    {
+     "item": "SOGGYBUD",
+     "count": 4
+    },
+    {
+     "item": "CHOCONUT",
+     "count": 4
+    }
+   ],
+   "drops": [
+    {
+     "item": "MELON",
+     "amount": 800
+    }
+   ],
+   "copperPerAnalysis": 120,
+   "spawnChance": 0.25,
+   "size": 1
+  },
+  {
+   "tag": "CHORUS_FRUIT",
+   "name": "Chorus Fruit",
+   "rarity": "EPIC",
+   "surfaces": [
+    "END_STONE"
+   ],
+   "stages": 12,
+   "recipe": [
+    {
+     "item": "CHLORONITE",
+     "count": 5
+    },
+    {
+     "item": "MAGIC_JELLYBEAN",
+     "count": 3
+    }
+   ],
+   "drops": [
+    {
+     "item": "CARROT",
+     "amount": 1225
+    },
+    {
+     "item": "POTATO",
+     "amount": 1050
+    },
+    {
+     "item": "SUGAR_CANE",
+     "amount": 1400
+    }
+   ],
+   "copperPerAnalysis": 300,
+   "note": "Teleports while growing and destroys any plant it lands on.",
+   "spawnChance": 0.25,
+   "size": 1
+  },
+  {
+   "tag": "PLANTBOY_ADVANCE",
+   "name": "PlantBoy Advance",
+   "rarity": "EPIC",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 12,
+   "recipe": [
+    {
+     "item": "SNOOZLING",
+     "count": 6,
+     "plants": 2
+    },
+    {
+     "item": "THUNDERLING",
+     "count": 6
+    }
+   ],
+   "drops": [
+    {
+     "item": "MOONFLOWER",
+     "amount": 4600
+    },
+    {
+     "item": "SUNFLOWER",
+     "amount": 4600
+    },
+    {
+     "item": "WHEAT",
+     "amount": 4600
+    }
+   ],
+   "copperPerAnalysis": 350,
+   "spawnChance": 0.25,
+   "size": 2
+  },
+  {
+   "tag": "PUFFERCLOUD",
+   "name": "Puffercloud",
+   "rarity": "EPIC",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 14,
+   "recipe": [
+    {
+     "item": "SNOOZLING",
+     "count": 2,
+     "plants": 1
+    },
+    {
+     "item": "DO_NOT_EAT_SHROOM",
+     "count": 6
+    }
+   ],
+   "drops": [
+    {
+     "item": "BROWN_MUSHROOM",
+     "amount": 570
+    },
+    {
+     "item": "MOONFLOWER",
+     "amount": 1200
+    },
+    {
+     "item": "RED_MUSHROOM",
+     "amount": 570
+    },
+    {
+     "item": "SUNFLOWER",
+     "amount": 1200
+    }
+   ],
+   "copperPerAnalysis": 500,
+   "spawnChance": 0.25,
+   "size": 1
+  },
+  {
+   "tag": "STARTLEVINE",
+   "name": "Startlevine",
+   "rarity": "EPIC",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 12,
+   "recipe": [
+    {
+     "item": "BLASTBERRY",
+     "count": 4
+    },
+    {
+     "item": "CHEESEBITE",
+     "count": 4
+    }
+   ],
+   "drops": [
+    {
+     "item": "CACTUS",
+     "amount": 2250
+    },
+    {
+     "item": "SUGAR_CANE",
+     "amount": 3000
+    }
+   ],
+   "copperPerAnalysis": 250,
+   "spawnChance": 0.25,
+   "size": 1
+  },
+  {
+   "tag": "SHELLFRUIT",
+   "name": "Shellfruit",
+   "rarity": "EPIC",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 0,
+   "recipe": [],
+   "recipeNote": "Explode a Turtlellini with a Blastberry",
+   "drops": [
+    {
+     "item": "COCOA_BEANS",
+     "amount": 400
+    }
+   ],
+   "copperPerAnalysis": 250,
+   "note": "Not spreadable: explode a Turtlellini with a Blastberry.",
+   "advise": false,
+   "size": 1
+  },
+  {
+   "tag": "STOPLIGHT_PETAL",
+   "name": "Stoplight Petal",
+   "rarity": "EPIC",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 12,
+   "recipe": [
+    {
+     "item": "SNOOZLING",
+     "count": 4,
+     "plants": 2
+    },
+    {
+     "item": "NOCTILUME",
+     "count": 4,
+     "plants": 2
+    }
+   ],
+   "drops": [
+    {
+     "item": "CACTUS",
+     "amount": 7500
+    },
+    {
+     "item": "WILD_ROSE",
+     "amount": 10000
+    }
+   ],
+   "copperPerAnalysis": 2000,
+   "note": "Harvest needs a green/red punch minigame.",
+   "spawnChance": 0.25,
+   "size": 1
+  },
+  {
+   "tag": "THUNDERLING",
+   "name": "Thunderling",
+   "rarity": "EPIC",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 16,
+   "recipe": [
+    {
+     "item": "SOGGYBUD",
+     "count": 5
+    },
+    {
+     "item": "NOCTILUME",
+     "count": 3,
+     "plants": 2
+    }
+   ],
+   "drops": [
+    {
+     "item": "CACTUS",
+     "amount": 1650
+    },
+    {
+     "item": "MELON",
+     "amount": 4400
+    },
+    {
+     "item": "WILD_ROSE",
+     "amount": 4400
+    }
+   ],
+   "copperPerAnalysis": 400,
+   "note": "Accumulates charge and halts above 16,000 until discharged.",
+   "spawnChance": 0.25,
+   "size": 1
+  },
+  {
+   "tag": "ZOMBUD",
+   "name": "Zombud",
+   "rarity": "EPIC",
+   "surfaces": [
+    "SOUL_SAND"
+   ],
+   "stages": 16,
+   "recipe": [
+    {
+     "item": "DEAD_PLANT",
+     "count": 4
+    },
+    {
+     "item": "CINDERSHADE",
+     "count": 2
+    },
+    {
+     "item": "FLESHTRAP",
+     "count": 2
+    }
+   ],
+   "drops": [
+    {
+     "item": "PUMPKIN",
+     "amount": 765
+    },
+    {
+     "item": "WILD_ROSE",
+     "amount": 1800
+    }
+   ],
+   "copperPerAnalysis": 500,
+   "spawnChance": 0.25,
+   "size": 1
+  },
+  {
+   "tag": "ALL_IN_ALOE",
+   "name": "All-in Aloe",
+   "rarity": "LEGENDARY",
+   "surfaces": [
+    "SAND"
+   ],
+   "stages": 27,
+   "recipe": [
+    {
+     "item": "MAGIC_JELLYBEAN",
+     "count": 6
+    },
+    {
+     "item": "PLANTBOY_ADVANCE",
+     "count": 2,
+     "plants": 1
+    }
+   ],
+   "drops": [
+    {
+     "item": "MOONFLOWER",
+     "amount": 140
+    },
+    {
+     "item": "SUNFLOWER",
+     "amount": 140
+    },
+    {
+     "item": "WHEAT",
+     "amount": 140
+    }
+   ],
+   "copperPerAnalysis": 2300,
+   "spawnChance": 0.25,
+   "size": 1
+  },
+  {
+   "tag": "DEVOURER",
+   "name": "Devourer",
+   "rarity": "LEGENDARY",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 16,
+   "recipe": [
+    {
+     "item": "PUFFERCLOUD",
+     "count": 4
+    },
+    {
+     "item": "ZOMBUD",
+     "count": 4
+    }
+   ],
+   "drops": [
+    {
+     "item": "BROWN_MUSHROOM",
+     "amount": 1805
+    },
+    {
+     "item": "PUMPKIN",
+     "amount": 3230
+    },
+    {
+     "item": "RED_MUSHROOM",
+     "amount": 1805
+    }
+   ],
+   "copperPerAnalysis": 5000,
+   "note": "Its roots destroy nearby crops (40% per stage).",
+   "spawnChance": 0.2,
+   "size": 1
+  },
+  {
+   "tag": "GLASSCORN",
+   "name": "Glasscorn",
+   "rarity": "LEGENDARY",
+   "surfaces": [
+    "SAND"
+   ],
+   "stages": 9,
+   "recipe": [
+    {
+     "item": "STARTLEVINE",
+     "count": 6
+    },
+    {
+     "item": "CHLORONITE",
+     "count": 6
+    }
+   ],
+   "drops": [
+    {
+     "item": "CACTUS",
+     "amount": 7200
+    },
+    {
+     "item": "POTATO",
+     "amount": 4800
+    }
+   ],
+   "copperPerAnalysis": 2000,
+   "spawnChance": 0.2,
+   "size": 2
+  },
+  {
+   "tag": "GODSEED",
+   "name": "Godseed",
+   "rarity": "LEGENDARY",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 40,
+   "recipe": [],
+   "recipeNote": "All positive crop effects",
+   "drops": [
+    {
+     "item": "BROWN_MUSHROOM",
+     "amount": 117
+    },
+    {
+     "item": "CACTUS",
+     "amount": 369
+    },
+    {
+     "item": "CARROT",
+     "amount": 862
+    },
+    {
+     "item": "COCOA_BEANS",
+     "amount": 492
+    },
+    {
+     "item": "MELON",
+     "amount": 985
+    },
+    {
+     "item": "MOONFLOWER",
+     "amount": 492
+    },
+    {
+     "item": "NETHER_WART",
+     "amount": 738
+    },
+    {
+     "item": "POTATO",
+     "amount": 738
+    },
+    {
+     "item": "PUMPKIN",
+     "amount": 209
+    },
+    {
+     "item": "RED_MUSHROOM",
+     "amount": 117
+    },
+    {
+     "item": "SUGAR_CANE",
+     "amount": 492
+    },
+    {
+     "item": "SUNFLOWER",
+     "amount": 492
+    },
+    {
+     "item": "WHEAT",
+     "amount": 246
+    },
+    {
+     "item": "WILD_ROSE",
+     "amount": 492
+    }
+   ],
+   "copperPerAnalysis": 500,
+   "note": "Needs every positive effect around it.",
+   "advise": false,
+   "spawnChance": 0.05,
+   "size": 3
+  },
+  {
+   "tag": "JERRYFLOWER",
+   "name": "Jerryflower",
+   "rarity": "LEGENDARY",
+   "surfaces": [
+    "FARMLAND"
+   ],
+   "stages": 10,
+   "recipe": [],
+   "recipeNote": "Grow the Jerryseed",
+   "drops": [],
+   "copperPerAnalysis": 10,
+   "note": "Not spreadable: grown from a Fertilized Jerryseed.",
+   "advise": false,
+   "size": 1
+  },
+  {
+   "tag": "PHANTOMLEAF",
+   "name": "Phantomleaf",
+   "rarity": "LEGENDARY",
+   "surfaces": [
+    "SOUL_SAND"
+   ],
+   "stages": 15,
+   "recipe": [
+    {
+     "item": "CHORUS_FRUIT",
+     "count": 4
+    },
+    {
+     "item": "SHELLFRUIT",
+     "count": 4
+    }
+   ],
+   "drops": [
+    {
+     "item": "CARROT",
+     "amount": 3500
+    },
+    {
+     "item": "POTATO",
+     "amount": 3000
+    }
+   ],
+   "copperPerAnalysis": 1500,
+   "note": "Hides in a random crop for 60 s on harvest (find it by sound).",
+   "spawnChance": 0.2,
+   "size": 1
+  },
+  {
+   "tag": "TIMESTALK",
+   "name": "Timestalk",
+   "rarity": "LEGENDARY",
+   "surfaces": [
+    "END_STONE"
+   ],
+   "stages": 14,
+   "recipe": [
+    {
+     "item": "STOPLIGHT_PETAL",
+     "count": 4
+    },
+    {
+     "item": "CHORUS_FRUIT",
+     "count": 2
+    },
+    {
+     "item": "SHELLFRUIT",
+     "count": 2
+    }
+   ],
+   "drops": [
+    {
+     "item": "CACTUS",
+     "amount": 2700
+    },
+    {
+     "item": "SUGAR_CANE",
+     "amount": 3600
+    }
+   ],
+   "copperPerAnalysis": 9500,
+   "spawnChance": 0.2,
+   "size": 1
+  }
+ ]
+}

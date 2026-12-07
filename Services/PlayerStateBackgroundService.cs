@@ -153,6 +153,7 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
         AddHandler<ManageAuctionsListener>(UpdateMessage.UpdateKind.INVENTORY);
         AddHandler<BankListener>(UpdateMessage.UpdateKind.INVENTORY);
         AddHandler<VisitorListener>(UpdateMessage.UpdateKind.INVENTORY | UpdateMessage.UpdateKind.CHAT);
+        AddHandler<GreenhouseListener>(UpdateMessage.UpdateKind.INVENTORY);
         AddHandler<AttributeMenuListener>(UpdateMessage.UpdateKind.INVENTORY);
         AddHandler<MayorAuraListener>(UpdateMessage.UpdateKind.INVENTORY);
         AddHandler<PlayerElectionListener>(UpdateMessage.UpdateKind.INVENTORY);

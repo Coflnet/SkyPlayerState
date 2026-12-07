@@ -345,6 +345,7 @@ public class ExtractedInfo
         HotmTiers = extractedInfo.HotmTiers == null ? new() : extractedInfo.HotmTiers.ToDictionary(c => c.Key, c => new HotmTierReading(c.Value));
         Bank = extractedInfo.Bank == null ? new() : extractedInfo.Bank.ToDictionary(c => c.Key, c => new BankReading(c.Value));
         Visitors = extractedInfo.Visitors == null ? new() : extractedInfo.Visitors.ToDictionary(c => c.Key, c => new VisitorsReading(c.Value));
+        Greenhouse = extractedInfo.Greenhouse == null ? new() : extractedInfo.Greenhouse.ToDictionary(c => c.Key, c => new GreenhouseReading(c.Value));
     }
 
     /// <summary>
@@ -582,6 +583,12 @@ public class ExtractedInfo
     /// </summary>
     [Key(102)]
     public Dictionary<Guid, VisitorsReading> Visitors { get; set; } = new();
+    /// <summary>
+    /// Per profile id, what the Greenhouse menus showed (see <see cref="Services.GreenhouseParser"/>); an entry exists only after a
+    /// Greenhouse signal. Key 110 is reserved for a later Greenhouse field.
+    /// </summary>
+    [Key(109)]
+    public Dictionary<Guid, GreenhouseReading> Greenhouse { get; set; } = new();
 }
 
 /// <summary>
@@ -636,6 +643,39 @@ public class HotmTierReading
     public DateTime SeenAt { get; set; }
 }
 
+
+/// <summary>
+/// The Greenhouse of one profile as the menus showed it. The grid itself (what grows where) is world state and never
+/// reaches the state, only the "Crop Diagnostics" and "All Mutations" menus do.
+/// </summary>
+[MessagePackObject]
+public class GreenhouseReading
+{
+    public GreenhouseReading() { }
+    public GreenhouseReading(GreenhouseReading other)
+    {
+        SeenAt = other.SeenAt;
+        KnownMutations = other.KnownMutations == null ? new() : new List<string>(other.KnownMutations);
+        MutationsSeenAt = other.MutationsSeenAt;
+        CycleSeconds = other.CycleSeconds;
+        CycleSeenAt = other.CycleSeenAt;
+    }
+
+    /// <summary>When a menu proving the Greenhouse was last seen.</summary>
+    [Key(0)]
+    public DateTime SeenAt { get; set; }
+    /// <summary>Tags of the mutations the "All Mutations" menu marked DISCOVERED or ANALYZED; only ever grows (the menu has two pages).</summary>
+    [Key(1)]
+    public List<string> KnownMutations { get; set; } = new();
+    /// <summary>When an "All Mutations" page was last read; default when never, then <see cref="KnownMutations"/> is unknown, not empty.</summary>
+    [Key(2)]
+    public DateTime MutationsSeenAt { get; set; }
+    /// <summary>The growth cycle (seconds per growth stage) derived from a "Crop Diagnostics" view; null when never read.</summary>
+    [Key(3)]
+    public double? CycleSeconds { get; set; }
+    [Key(4)]
+    public DateTime CycleSeenAt { get; set; }
+}
 
 /// <summary>The bank of one profile: the personal and the co-op account as the "Bank" menus showed them.</summary>
 [MessagePackObject]
