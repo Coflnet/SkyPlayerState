@@ -1,0 +1,82 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Coflnet.Sky.PlayerState.Bazaar;
+using Coflnet.Sky.PlayerState.Models;
+
+namespace Coflnet.Sky.PlayerState.Recommendations;
+
+/// <summary>An item the player holds that they sold on the Bazaar before and have no sell offer for yet.</summary>
+public readonly record struct SellableGoods(string Tag, string Name, int Count);
+
+/// <summary>
+/// What <see cref="StateObject.BazaarOffers"/> says about the player's Bazaar order slots. State only, no store read.
+/// </summary>
+public static class BazaarSlots
+{
+    /// <summary>
+    /// Order slots a player has. UNVERIFIED: no menu sample (Your Bazaar Orders, Order options) shows a used/limit line,
+    /// so this is the limit as known from the game's "maximum of 14 orders" rule. The count of open orders raises it
+    /// when it is exceeded (<see cref="LimitFor"/>), so a wrong constant never reports more than 100% use.
+    /// </summary>
+    public const int AssumedOrderLimit = 14;
+
+    /// <summary>Menu-made orders are stamped up to one row apart after the menu's own time.</summary>
+    private static readonly TimeSpan MenuStampTolerance = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// Orders occupying a slot: listed and not closed, and one of: in the latest orders menu (stamped at or before
+    /// <see cref="StateObject.BazaarObservedAt"/>, whatever its age: a menu-only order is stamped when first seen), flagged
+    /// expired (kept until claimed), holding unclaimed fills, or younger than 7 days.
+    /// </summary>
+    public static IReadOnlyList<Offer> OpenOrders(StateObject state, DateTime now)
+        => (state?.BazaarOffers ?? []).Where(o => o != null && IsOpen(o, state, now)).ToList();
+
+    public static int LimitFor(int openOrders) => Math.Max(AssumedOrderLimit, openOrders);
+
+    /// <summary>
+    /// Inventory items the player has sold on the Bazaar before (their tag is on one of their own sell offers, open or
+    /// recently closed: the only own-goods signal in state), largest stacks first. Left out: items with an open sell offer
+    /// (matched by tag, or by name for chat-placed orders without a tag) and items with an open or unclaimed buy order,
+    /// which the player is collecting, not selling.
+    /// </summary>
+    public static List<SellableGoods> Sellable(StateObject state, DateTime now)
+    {
+        var sold = SoldProducts(state);
+        var open = OpenOrders(state, now);
+        return (state?.Inventory ?? [])
+            .Where(i => i?.Tag != null && i.Count > 0 && sold.ContainsKey(i.Tag))
+            .GroupBy(i => i.Tag)
+            .Select(g => new SellableGoods(g.Key, sold[g.Key], g.Sum(i => i.Count ?? 0)))
+            .Where(g => !HasSellOffer(open, g) && !BuyOrderTotals.For(state, g.Tag, g.Name, now).Any)
+            .OrderByDescending(g => g.Count)
+            .ToList();
+    }
+
+    private static bool IsOpen(Offer order, StateObject state, DateTime now)
+    {
+        if (order.ClosedAt != null)
+            return false;
+        return order.IsExpired || order.Created >= now - BuyOrderTotals.MaxOrderAge
+            || order.FilledAmount > (order.ClaimedAmount ?? 0) || InLatestMenu(order, state);
+    }
+
+    private static bool InLatestMenu(Offer order, StateObject state)
+        => state.BazaarObservedAt != default && order.Created <= state.BazaarObservedAt + MenuStampTolerance;
+
+    private static bool HasSellOffer(IReadOnlyList<Offer> open, SellableGoods goods)
+        => open.Any(o => o.IsSell && Matches(o, goods));
+
+    private static bool Matches(Offer order, SellableGoods goods)
+    {
+        if (!string.IsNullOrEmpty(order.ItemTag))
+            return order.ItemTag == goods.Tag;
+        return string.Equals(BuyOrderTotals.Plain(order.ItemName), goods.Name, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static Dictionary<string, string> SoldProducts(StateObject state)
+        => (state?.BazaarOffers ?? []).Concat(state?.ClosedBazaarOffers ?? [])
+            .Where(o => o != null && o.IsSell && !string.IsNullOrEmpty(o.ItemTag))
+            .GroupBy(o => o.ItemTag)
+            .ToDictionary(g => g.Key, g => BuyOrderTotals.Plain(g.Select(o => o.ItemName).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n))) ?? g.Key);
+}

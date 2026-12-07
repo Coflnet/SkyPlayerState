@@ -13,8 +13,8 @@ namespace Coflnet.Sky.PlayerState.Recommendations;
 /// </summary>
 public class RecommendationProviderRegistryTests
 {
-    private static readonly string[] ExpectedProviders = ["PassiveSlotProvider", "ActiveTaskProvider", "MinionProvider", "MinionCollectProvider", "MinionPlaceProvider"];
-    private static readonly string[] ExpectedKinds = ["kat", "forge", "composter", "risky_picks", "active_task", "minion_scan", "minion_collect", "minion_place"];
+    private static readonly string[] ExpectedProviders = ["PassiveSlotProvider", "ActiveTaskProvider", "MinionProvider", "MinionCollectProvider", "MinionPlaceProvider", "BazaarSlotProvider"];
+    private static readonly string[] ExpectedKinds = ["kat", "forge", "composter", "risky_picks", "active_task", "minion_scan", "minion_collect", "minion_place", "bazaar_slots"];
 
     private static IRecommendationProvider Create(Type type)
     {
