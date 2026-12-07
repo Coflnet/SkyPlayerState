@@ -306,11 +306,69 @@ public class CrimsonFishingTask : BaseFishingTask
     protected override string HowTo =>
         "Use /warp isle and fish in the lava, most often around the Stronghold. Blazing Volcano, Crimson Fields and Dragontail work too. "
         + "You need a rod that can fish lava; Odger at the top of the Blazing Volcano gives a free Starter Lava Rod at Fishing 10. "
-        + "Kill the sea creatures you hook for their loot and sell the Magmafish and drops on the Bazaar.";
+        + "Kill the sea creatures you hook for their loot and sell the Magmafish and drops on the Bazaar. "
+        + "The rate depends heavily on your setup: Sea Creature Chance, fishing speed, rod, armor and baits. "
+        + "Typical players make around 7 to 10 million coins an hour, well equipped Fishing 45 players make 30 to 40 million an hour solo and more in a party. "
+        + "Thunder needs Fishing 36 and drops Thunder Shards and sometimes a Flash book. Lord Jawbus needs Fishing 45 and the Adept Trophy Fisher title; it drops Magma Lord Fragments and rarely a Radioactive Vial. "
+        + "Swap to your fishing or combat gear by hand when one of them spawns, a fishing set to catch and a combat set to kill. "
+        + "Level your pets while you fish, a Magma Lord or Fishing pet helps. "
+        + "Fishing in a party raises the rate, a full party of 6 can reach roughly double a solo run.";
     protected override HashSet<string> DetectionItems => FishingEvidence.Lava;
     protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items) => CrimsonHotspotFishingTask.HasHotspotCatch(items);
     protected override bool ExcludeShardItems => true;
-    protected override List<MethodDrop> FormulaDrops => [new("MAGMA_FISH", 150)];
+    // Lord Jawbus (Fishing 45) is the top catch, Thunder needs 36. Requirements of one skill merge to the highest
+    // level, so only 45 is listed. Players below it still catch the other creatures, so it stays soft.
+    protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("fishing", 45, hard: false)];
+    protected override double ActionsPerHour => LavaSeaCreatureLoot.CreaturesPerHour;
+    protected override List<MethodDrop> FormulaDrops => Loot;
+    private static readonly List<MethodDrop> Loot = LavaSeaCreatureLoot.DropsPerHour();
+}
+
+/// <summary>
+/// Solo lava fishing loot of a nearly maxed Fishing 45 setup, derived from the sea creature weights on the wiki.
+/// Assumptions: 900 catches/h with 100% Sea Creature Chance (every catch is a sea creature, killed within
+/// about 4 s), no Whale/Light/Dark Bait weight bonus, no double hook, no party, base drop chances and no Magic Find
+/// scaling. Each creature spawns with weight/total of the pool, the drops are the wiki table of that creature.
+/// Not modelled: Plhlegblast (own pool), Fiery Scuttler (hotspot only, see <see cref="CrimsonHotspotFishingTask"/>),
+/// trophy fish (soulbound, only filleted for Magmafish), Carmine Dye (1 in 25,000 or rarer), the coins and
+/// Thunder in a Bottle (not a drop: the empty bottle is charged to 50,000, Thunder only adds charge).
+/// The wiki's "Thunder Fragment" is THUNDER_SHARDS in production data.
+/// https://hypixelskyblock.minecraft.wiki/w/Lava_Fishing
+/// https://hypixelskyblock.minecraft.wiki/w/Lord_Jawbus https://hypixelskyblock.minecraft.wiki/w/Thunder
+/// https://hypixelskyblock.minecraft.wiki/w/Taurus https://hypixelskyblock.minecraft.wiki/w/Fire_Eel
+/// https://hypixelskyblock.minecraft.wiki/w/Lava_Flame https://hypixelskyblock.minecraft.wiki/w/Lava_Leech
+/// https://hypixelskyblock.minecraft.wiki/w/Pyroclastic_Worm https://hypixelskyblock.minecraft.wiki/w/Moogma
+/// https://hypixelskyblock.minecraft.wiki/w/Magma_Slug
+/// </summary>
+internal static class LavaSeaCreatureLoot
+{
+    internal const double CreaturesPerHour = 900;
+
+    private record Creature(string Name, int Weight, (string Tag, double PerKill)[] Drops);
+
+    // Base weights from the wiki; they sum to 4648 (Jawbus 8 is 1 in 581, Thunder 40 is 1 in 116).
+    private static readonly Creature[] Creatures =
+    [
+        new("Magma Slug", 1600, [("MAGMA_FISH", 8), ("LUMP_OF_MAGMA", 1), ("SLUG_BOOTS", 0.025)]),
+        new("Moogma", 1200, [("MAGMA_FISH", 8), ("MOOGMA_PELT", 1), ("MOOGMA_LEGGINGS", 0.025)]),
+        new("Lava Leech", 600, [("MAGMA_FISH", 16), ("CUP_OF_BLOOD", 1), ("BLADE_OF_THE_VOLCANO", 0.025), ("PITCHIN_KOI", 0.005)]),
+        new("Pyroclastic Worm", 400, [("MAGMA_FISH", 16), ("PYROCLASTIC_SCALE", 1), ("ENCHANTMENT_CHARM_1", 0.025)]),
+        new("Lava Flame", 360, [("MAGMA_FISH", 32), ("FLAMING_HEART", 1), ("FLAMING_CHESTPLATE", 0.025)]),
+        new("Fire Eel", 280, [("MAGMA_FISH", 32), ("ORB_OF_ENERGY", 1), ("STAFF_OF_THE_VOLCANO", 0.025)]),
+        new("Taurus", 160, [("MAGMA_FISH_SILVER", 1), ("HORN_OF_TAURUS", 1), ("TAURUS_HELMET", 0.025)]),
+        new("Thunder", 40, [("MAGMA_FISH_SILVER", 4), ("THUNDER_SHARDS", 0.5), ("ENCHANTMENT_ULTIMATE_FLASH_1", 0.04)]),
+        new("Lord Jawbus", 8, [("MAGMA_FISH_SILVER", 16), ("MAGMA_LORD_FRAGMENT", 0.5), ("RADIOACTIVE_VIAL", 0.0125), ("BOBBIN_SCRIPTURES", 0.025)])
+    ];
+
+    internal static List<MethodDrop> DropsPerHour()
+    {
+        var totalWeight = Creatures.Sum(c => c.Weight);
+        return Creatures
+            .SelectMany(c => c.Drops.Select(d => (d.Tag, Rate: CreaturesPerHour * c.Weight / totalWeight * d.PerKill)))
+            .GroupBy(d => d.Tag)
+            .Select(g => new MethodDrop(g.Key, g.Sum(d => d.Rate)))
+            .ToList();
+    }
 }
 public class CrimsonHotspotFishingTask : BaseFishingTask
 {
