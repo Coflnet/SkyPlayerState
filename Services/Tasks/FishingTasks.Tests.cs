@@ -143,13 +143,13 @@ public class FishingTasksTests
         // Spot check a couple of the 72 generated SPECIES_TIER tags to guard the generation logic itself.
         FishingEvidence.Lava.Should().Contain("VOLCANIC_STONEFISH_DIAMOND");
         FishingEvidence.Lava.Should().Contain("SLUGFISH_SILVER");
-        FishingEvidence.Lava.Should().HaveCount(12 + 18 * 4, "12 base lava drops + 18 species * 4 tiers of Trophy Fish");
+        FishingEvidence.Lava.Should().HaveCount(12 + 7 + 18 * 4, "12 base lava drops + 7 sea creature shards + 18 species * 4 tiers of Trophy Fish");
     }
 
     [Test]
     public void LoneMagmaLordFragmentAtStronghold_ClassifiesToCrimsonFishing()
     {
-        // Lord Jawbus drop; the non-hunting variant (ExcludeShardItems) is right for a fragment without shards
+        // Lord Jawbus drop
         Classifier.Classify("Stronghold", new() { { "MAGMA_LORD_FRAGMENT", 1 } }, 10)!.TaskName.Should().Be("Crimson Fishing");
     }
 
@@ -227,7 +227,7 @@ public class FishingTasksTests
         var items = new Dictionary<string, int> { ["MAGMA_FISH_SILVER"] = 100 };
         Classifier.Classify("Stronghold", items, 10)!.TaskName.Should().Be("Crimson Fishing");
         items["SHARD_THUNDER"] = 1;
-        Classifier.Classify("Stronghold", items, 10)!.TaskName.Should().Be("Crimson Fishing (Hunting)");
+        Classifier.Classify("Stronghold", items, 10)!.TaskName.Should().Be("Crimson Fishing");
         items[drop] = 1;
         Classifier.Classify("Stronghold", items, 10)!.TaskName.Should().Be("Crimson Hotspot Fishing");
         (Classifier.Classify("Village", items, 10)?.TaskName).Should().NotBe("Crimson Hotspot Fishing");

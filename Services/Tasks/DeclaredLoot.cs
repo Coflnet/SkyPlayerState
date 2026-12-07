@@ -251,7 +251,7 @@ public static class DeclaredLoot
     ];
 
     /// <summary>
-    /// Lava sea creature drops of the Crimson Isle (both Crimson Fishing tasks, audit 2026-11-27: 4-31 players each):
+    /// Lava sea creature drops of the Crimson Isle (Crimson Fishing and its hotspot variant, audit 2026-11-27: 4-31 players each):
     /// the Fireproof Witch's powder, Ragnarok's texts and dye, the Fiery Scuttler's shell, the Plhlegblast and Lord Jawbus
     /// rod parts, Magmarizer VI (NEU: "Sources: Fishing (VI)").
     /// </summary>

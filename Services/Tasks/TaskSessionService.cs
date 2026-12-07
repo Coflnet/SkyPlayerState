@@ -93,6 +93,9 @@ public class TaskSessionService
         string claimedTask, Dictionary<string, double> prices, DateTime now)
     {
         var session = info.CurrentSession;
+        // a session saved under a retired task's name before a deploy continues under its successor
+        if (session != null)
+            session.DetectedTask = RetiredTasks.Current(session.DetectedTask);
         var hasItems = fragment.ItemsCollected != null && fragment.ItemsCollected.Count > 0
             && fragment.ItemsCollected.Values.Any(v => v > 0);
 

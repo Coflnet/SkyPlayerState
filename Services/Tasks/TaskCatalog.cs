@@ -127,7 +127,7 @@ internal static class TaskCatalog
         // tasks.Add<SpookyFishingHuntingTask>();   // deactivated: conflates Spooky fishing with shard hunting
         // tasks.Add<WinterFishingHuntingTask>();   // deactivated: shard hunting impossible at Jerry's Workshop
         // tasks.Add<QuarryFishingHuntingTask>();   // deactivated: see QuarryFishingTask
-        tasks.Add<CrimsonFishingHuntingTask>();
+        // Crimson Fishing (Hunting) was merged into Crimson Fishing 2026-12-07 (see RetiredTasks)
         // tasks.Add<FestivalFishingHuntingTask>(); // deactivated: conflates Festival with Tomb Floodway shard fishing
         tasks.Add<GalateaFishingHuntingTask>();
         tasks.Add<MoongladeSeaCreaturesHuntingTask>();
