@@ -84,6 +84,10 @@ mod ──HTTP──────> SkyApi ───────────┘  c
   upgrade change and live up to 180 days: consumers (8b) must act on recently seen rows only (`SeenAt`). The store uses the
   driver's LINQ mapping (`Table<MinionRow>`, no prepared CQL). The listener also sets `ExtractedInfo.MinionsSeenAt`
   (profile id to last menu time, key 89); `MinionProvider` (`minion_scan`) decides from it alone.
+- Auction slots (WP6): `ManageAuctionsListener` + `ManageAuctionsParser` count the own auctions (running, sold, expired, ended with unknown outcome, and co-op members' as "others") of the
+  "Manage Auctions" menu per profile into `ExtractedInfo.AuctionSlots` (key 95); `AuctionSlotsProvider` (`auction_slots`) reads
+  only that (no side table, no SkyApi auctions call). The slot limit is not shown by the menu, it is the constant
+  `AuctionSlotsProvider.SlotLimit` (unverified). Pointers go to `/cofl craft` (SkyModCommands `CraftsCommand`) and `/ah`.
   **The advisor evaluation must not read side tables like `placed_minions` per evaluation** (read explosion): use state
   flags; 8b reads the table only when `minion_collect` is enabled and not snoozed, cached per profile (`DueAt`) and
   refreshed when a minion menu is seen. 8b idea: "collect for Derpy" leaves storage almost, not fully, filled when the

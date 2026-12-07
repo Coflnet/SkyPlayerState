@@ -21,6 +21,7 @@ public static class RecommendationProviderRegistry
         typeof(MinionCollectProvider),
         typeof(MinionPlaceProvider),
         typeof(BazaarSlotProvider),
+        typeof(AuctionSlotsProvider),
     ];
 
     /// <summary>Registers the providers as singletons, the engine, the focus service and their stores.</summary>

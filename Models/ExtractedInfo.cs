@@ -338,6 +338,7 @@ public class ExtractedInfo
         LastSackMessageAt = extractedInfo.LastSackMessageAt;
         MinionsSeenAt = extractedInfo.MinionsSeenAt == null ? new() : new Dictionary<Guid, DateTime>(extractedInfo.MinionsSeenAt);
         MinionCounts = extractedInfo.MinionCounts == null ? new() : extractedInfo.MinionCounts.ToDictionary(c => c.Key, c => new MinionCountReading { Placed = c.Value.Placed, Max = c.Value.Max, SeenAt = c.Value.SeenAt });
+        AuctionSlots = extractedInfo.AuctionSlots == null ? new() : extractedInfo.AuctionSlots.ToDictionary(c => c.Key, c => new AuctionSlotsReading(c.Value));
     }
 
     /// <summary>
@@ -548,6 +549,51 @@ public class ExtractedInfo
     /// <summary>Per profile id, the "Minions: placed/max" tab widget reading (see <see cref="Services.MinionCountTab"/>).</summary>
     [Key(90)]
     public Dictionary<Guid, MinionCountReading> MinionCounts { get; set; } = new();
+    /// <summary>Per profile id, what the "Manage Auctions" menu showed (see <see cref="Services.ManageAuctionsParser"/>). Key 96 is reserved for a later auction field.</summary>
+    [Key(95)]
+    public Dictionary<Guid, AuctionSlotsReading> AuctionSlots { get; set; } = new();
+}
+
+/// <summary>The own auctions of one "Manage Auctions" view: running ones, and ended ones still waiting to be claimed.</summary>
+[MessagePackObject]
+public class AuctionSlotsReading
+{
+    public AuctionSlotsReading() { }
+    public AuctionSlotsReading(AuctionSlotsReading other)
+    {
+        Active = other.Active;
+        Sold = other.Sold;
+        Expired = other.Expired;
+        Ended = other.Ended;
+        Others = other.Others;
+        SeenAt = other.SeenAt;
+    }
+
+    /// <summary>Auctions still running.</summary>
+    [Key(0)]
+    public int Active { get; set; }
+    /// <summary>Ended with a buyer, coins not claimed yet.</summary>
+    [Key(1)]
+    public int Sold { get; set; }
+    /// <summary>Ended with the status "Expired" (no buyer), item not taken back yet.</summary>
+    [Key(2)]
+    public int Expired { get; set; }
+    [Key(3)]
+    public DateTime SeenAt { get; set; }
+    /// <summary>Ended, but the lore shows neither a buyer or bid nor an expiry, so it is unknown whether coins or the item wait.</summary>
+    [Key(4)]
+    public int Ended { get; set; }
+
+    /// <summary>Auctions of other sellers in the view (co-op members). Counted as slots in use (the limit may be shared), never as something to claim.</summary>
+    [Key(5)]
+    public int Others { get; set; }
+
+    /// <summary>Auctions that still hold a slot: running ones, ended ones not claimed yet and those of other sellers.</summary>
+    [IgnoreMember]
+    public int InUse => Active + Sold + Expired + Ended + Others;
+    /// <summary>Ended auctions waiting to be claimed.</summary>
+    [IgnoreMember]
+    public int Waiting => Sold + Expired + Ended;
 }
 
 /// <summary>Placed and unlocked minion slots as the tab list showed them at <see cref="SeenAt"/>.</summary>
