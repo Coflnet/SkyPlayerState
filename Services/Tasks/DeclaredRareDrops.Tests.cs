@@ -90,7 +90,7 @@ public class DeclaredRareDropsTests
     [TestCase("Kuudra T3", "MANDRAA")]
     [TestCase("Revenant Slayer", "SHARD_PARAGON")]
     [TestCase("Blaze Slayer", "SUBZERO_INVERTER")]
-    [TestCase("Crimson Fishing (Hunting)", "SINGED_POWDER")]
+    [TestCase("Crimson Fishing", "SINGED_POWDER")]
     [TestCase("Crimson Fishing", "ENCHANTMENT_MAGMARIZER_6")]
     [TestCase("Bayou Fishing (Hunting)", "TITANOBOA_SHED")]
     [TestCase("Bayou Fishing", "MOBY_DUCK")]
@@ -104,8 +104,10 @@ public class DeclaredRareDropsTests
     [TestCase("Crystal Nucleus", "PRECIOUS_PEARL")]
     [TestCase("Experimentation Table", "ENCHANTMENT_GROWTH_6")]
     [TestCase("Garden Visitors", "POTION_harvest_harbinger")]
-    // RequireShardItems: the fishing "(Hunting)" variants keep any sea creature shard (Thunder, Jawbus, ...)
-    [TestCase("Crimson Fishing (Hunting)", "SHARD_THUNDER")]
+    // Crimson Fishing lists its lava sea creature shards (FishingEvidence.LavaSeaCreatureShards)
+    [TestCase("Crimson Fishing", "SHARD_THUNDER")]
+    [TestCase("Crimson Fishing", "SHARD_LORD_JAWBUS")]
+    // RequireShardItems: the fishing "(Hunting)" variants keep any sea creature shard
     [TestCase("Winter Fishing (Hunting)", "SHARD_REINDRAKE")]
     public void KnownRareDrop_ReachesTheRarePool(string task, string tag)
         => ReachesRarePool(Task(task), tag).Should().BeTrue($"{tag} is a legit rare drop of {task}");

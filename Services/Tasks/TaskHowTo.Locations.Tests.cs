@@ -25,7 +25,6 @@ public class TaskHowToLocationsTests
         ("Coal Mining", "Magma Fields", ["Magma Fields", "Crystal Hollows"]),
         ("Obsidian Mining", "The End", ["The End", "Dragon's Nest", "Breaking Power 4"]),
         ("Crimson Fishing", "Stronghold", ["Stronghold"]),
-        ("Crimson Fishing (Hunting)", "Stronghold", ["Stronghold"]),
         ("T4 Voidglooms", "Void Sepulture", ["Void Sepulture"]),
         ("Fig Foraging", "Moonglade Marsh", ["Evergreen Plateau"]),
         ("Helix Foraging", "Torrhus Canyon", ["Torrhus Canyon"]),

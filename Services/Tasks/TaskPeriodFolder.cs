@@ -74,7 +74,8 @@ public class TaskPeriodFolder
     private async Task FoldCore(Period period, StateObject state, Dictionary<string, double> prices, bool lateReward)
     {
         using var span = TaskTelemetry.Source.StartActivity("task-period-fold");
-        var task = period.DetectedTask;
+        // a session still running under a retired task's name at deploy time folds into its successor
+        var task = RetiredTasks.Current(period.DetectedTask);
         double metricMinutes = 0;
         try
         {

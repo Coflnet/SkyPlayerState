@@ -44,9 +44,24 @@ internal static class FishingEvidence
         "MAGMA_LORD_FRAGMENT", "ENCHANTMENT_ULTIMATE_FLASH_1"
     ];
 
-    /// <summary>Crimson Isle lava fishing drops - Magma Fish variants, Lava sea creature drops, and every Trophy Fish tier tag.</summary>
+    /// <summary>
+    /// Shards of the Crimson Isle lava sea creatures. Tags from Coflnet.Sky.Core.Constants.ShardNames (Thunder, Lord Jawbus,
+    /// Lava Leech, Taurus, Fire Eel, Magma Slug, Lava Flame), all seen in production: 4 days of lava zone periods
+    /// (2026-12-03..07) had them in 864 periods of 71 players, 86% of them with other lava fishing loot (the rest held
+    /// spent bait or nothing else). Moogma and Pyroclastic Worm have no shard.
+    /// </summary>
+    public static readonly HashSet<string> LavaSeaCreatureShards =
+    [
+        "SHARD_THUNDER", "SHARD_LORD_JAWBUS", "SHARD_LAVA_LEECH", "SHARD_TAURUS", "SHARD_FIRE_EEL", "SHARD_MAGMA_SLUG",
+        "SHARD_LAVA_FLAME"
+    ];
+
+    /// <summary>
+    /// Crimson Isle lava fishing drops - Magma Fish variants, Lava sea creature drops and shards, and every Trophy Fish tier tag.
+    /// </summary>
     public static readonly HashSet<string> Lava = new(
-        LavaBaseDrops.Concat(TrophyFishSpecies.SelectMany(species => Tiers.Select(tier => $"{species}_{tier}"))));
+        LavaBaseDrops.Concat(LavaSeaCreatureShards)
+            .Concat(TrophyFishSpecies.SelectMany(species => Tiers.Select(tier => $"{species}_{tier}"))));
 
     // Real baits spent in the fishing zones of the 2026-11-27..29 replay, and the interchangeable salts.
     public static readonly HashSet<string> Baits =
@@ -307,15 +322,17 @@ public class CrimsonFishingTask : BaseFishingTask
         "Use /warp isle and fish in the lava, most often around the Stronghold. Blazing Volcano, Crimson Fields and Dragontail work too. "
         + "You need a rod that can fish lava; Odger at the top of the Blazing Volcano gives a free Starter Lava Rod at Fishing 10. "
         + "Kill the sea creatures you hook for their loot and sell the Magmafish and drops on the Bazaar. "
+        + "With a Salt active, the sea creatures you kill can also drop their shards, for example Lava Leech, Thunder and Lord Jawbus. "
         + "The rate depends heavily on your setup: Sea Creature Chance, fishing speed, rod, armor and baits. "
         + "Typical players make around 7 to 10 million coins an hour, well equipped Fishing 45 players make 30 to 40 million an hour solo and more in a party. "
         + "Thunder needs Fishing 36 and drops Thunder Shards and sometimes a Flash book. Lord Jawbus needs Fishing 45 and the Adept Trophy Fisher title; it drops Magma Lord Fragments and rarely a Radioactive Vial. "
         + "Swap to your fishing or combat gear by hand when one of them spawns, a fishing set to catch and a combat set to kill. "
         + "Level your pets while you fish, a Magma Lord or Fishing pet helps. "
         + "Fishing in a party raises the rate, a full party of 6 can reach roughly double a solo run.";
+    // The lava sea creature shards are part of it. There is no "(Hunting)" split here: lava sea creatures drop shards all the
+    // time, so a split by shards booked nearly every Jawbus and Thunder session as hunting (retired 2026-12-07, see RetiredTasks).
     protected override HashSet<string> DetectionItems => FishingEvidence.Lava;
     protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items) => CrimsonHotspotFishingTask.HasHotspotCatch(items);
-    protected override bool ExcludeShardItems => true;
     // Lord Jawbus (Fishing 45) is the top catch, Thunder needs 36. Requirements of one skill merge to the highest
     // level, so only 45 is listed. Players below it still catch the other creatures, so it stays soft.
     protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("fishing", 45, hard: false)];
@@ -710,24 +727,6 @@ public class QuarryFishingHuntingTask : BaseFishingTask
         "Use /warp hub and fish in any pond of the Hub, most often at the Village, or in the Spider's Den. "
         + "Use a Salt from the Bazaar before you kill a sea creature: your Charm Chance decides whether you get its shard. Sell the shards on the Bazaar.";
     protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200)];
-}
-public class CrimsonFishingHuntingTask : BaseFishingTask
-{
-    protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Fishing";
-    protected override string MethodName => "Crimson Fishing (Hunting)";
-    protected override HashSet<string> RareDrops => DeclaredLoot.LavaSeaCreatures;
-    // Same Locations as CrimsonFishingTask - see its own comment for the data-derived zones.
-    protected override HashSet<string> Locations =>
-        ["Blazing Volcano", "Burning Desert", "Mystic Marsh", "Magma Chamber", "Stronghold", "Crimson Fields", "Dragontail", "Crimson Isle"];
-    protected override string Where => "Stronghold";
-    protected override string HowTo =>
-        "Use /warp isle and fish in the lava, most often around the Stronghold. Blazing Volcano, Crimson Fields and Dragontail work too. "
-        + "You need a rod that can fish lava; Odger at the top of the Blazing Volcano gives a free Starter Lava Rod at Fishing 10. "
-        + "Kill the sea creatures with a Salt active to charm their shards, for example Lava Leech and Thunder.";
-    protected override HashSet<string> DetectionItems => FishingEvidence.Lava;
-    protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items) => CrimsonHotspotFishingTask.HasHotspotCatch(items);
-    protected override bool RequireShardItems => true;
-    protected override List<MethodDrop> FormulaDrops => [new("MAGMA_FISH", 150)];
 }
 public class FestivalFishingHuntingTask : BaseFishingTask
 {

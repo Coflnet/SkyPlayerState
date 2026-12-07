@@ -432,7 +432,7 @@ public class HuntingGapTasksTests
     public void FishingHuntingVariants_NameTheirZoneShards()
     {
         StepText("Bayou Fishing (Hunting)").Should().Contain("Bayou Sludge");
-        StepText("Crimson Fishing (Hunting)").Should().Contain("Lava Leech");
+        StepText("Crimson Fishing").Should().Contain("Lava Leech");
         StepText("Lotus Atoll").Should().Contain("Net Lotusfish").And.NotContain("fish you catch for Lotusfish");
     }
 

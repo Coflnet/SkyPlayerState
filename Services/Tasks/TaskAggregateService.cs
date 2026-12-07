@@ -605,17 +605,7 @@ public class TaskAggregateService
                 var weight = Math.Pow(0.5, dayOffset / DecayHalfLifeDays);
                 var rows = (await table!.Where(r => r.DayBucket == day).SetPageSize(MergePageSize).ExecuteAsync()).ToList();
                 foreach (var row in rows)
-                {
-                    if (TaskDataResets.IsBeforeReset(row.TaskName, row.DayBucket))
-                        continue;
-                    var key = (row.TaskName, (byte)row.Bucket);
-                    if (!merged.TryGetValue(key, out var agg))
-                    {
-                        agg = new BucketAggregate { TaskName = row.TaskName, Bucket = (byte)row.Bucket };
-                        merged[key] = agg;
-                    }
-                    AddRow(agg, row, weight);
-                }
+                    MergeDayRow(merged, row, weight);
             }
             UndeclaredPool.PromoteAll(merged);
             snapshot = merged;
@@ -633,6 +623,21 @@ public class TaskAggregateService
         {
             mergeLock.Release();
         }
+    }
+
+    /// <summary>
+    /// Adds one day row to the aggregate of its task and bucket in <paramref name="merged"/>. A retired task's row counts
+    /// for its successor (see <see cref="RetiredTasks"/>); rows from before a task's reset are skipped.
+    /// </summary>
+    internal static void MergeDayRow(Dictionary<(string, byte), BucketAggregate> merged, TaskBucketAggregateRow row, double weight)
+    {
+        var taskName = RetiredTasks.Current(row.TaskName);
+        if (TaskDataResets.IsBeforeReset(taskName, row.DayBucket))
+            return;
+        var key = (taskName, (byte)row.Bucket);
+        if (!merged.TryGetValue(key, out var agg))
+            merged[key] = agg = new BucketAggregate { TaskName = taskName, Bucket = (byte)row.Bucket };
+        AddRow(agg, row, weight);
     }
 
     /// <summary>Adds one day row, scaled by its decay <paramref name="weight"/>, to the merged aggregate.</summary>
@@ -656,6 +661,26 @@ public class TaskAggregateService
         UndeclaredPool.AddRow(agg, row, weight);
     }
 
+    /// <summary>
+    /// Adds one zone row, scaled by its decay <paramref name="weight"/>, to the aggregate of its task and zone in
+    /// <paramref name="merged"/>. Same rules as <see cref="MergeDayRow"/>: retired task names count for their successor,
+    /// rows from before a task's reset are skipped.
+    /// </summary>
+    internal static void MergeZoneRow(Dictionary<string, Dictionary<string, ZoneAggregate>> merged, TaskZoneAggregateRow row, double weight)
+    {
+        var taskName = RetiredTasks.Current(row.TaskName);
+        if (TaskDataResets.IsBeforeReset(taskName, row.DayBucket))
+            return;
+        if (!merged.TryGetValue(taskName, out var zones))
+            merged[taskName] = zones = new();
+        if (!zones.TryGetValue(row.Zone, out var agg))
+            zones[row.Zone] = agg = new ZoneAggregate { Zone = row.Zone };
+        agg.WSeconds += row.WSeconds * weight;
+        agg.Value += row.Value * weight;
+        if (row.Players != null)
+            agg.Contributors.UnionWith(row.Players);
+    }
+
     /// <summary>Merge-reads the zone rows of the last 8 days with the same 7 day half life decay. A failure keeps the previous zone snapshot.</summary>
     private async Task RefreshZoneSnapshot()
     {
@@ -671,18 +696,7 @@ public class TaskAggregateService
                 var weight = Math.Pow(0.5, dayOffset / DecayHalfLifeDays);
                 var rows = (await zoneTable!.Where(r => r.DayBucket == day).SetPageSize(MergePageSize).ExecuteAsync()).ToList();
                 foreach (var row in rows)
-                {
-                    if (TaskDataResets.IsBeforeReset(row.TaskName, row.DayBucket))
-                        continue;
-                    if (!merged.TryGetValue(row.TaskName, out var zones))
-                        merged[row.TaskName] = zones = new();
-                    if (!zones.TryGetValue(row.Zone, out var agg))
-                        zones[row.Zone] = agg = new ZoneAggregate { Zone = row.Zone };
-                    agg.WSeconds += row.WSeconds * weight;
-                    agg.Value += row.Value * weight;
-                    if (row.Players != null)
-                        agg.Contributors.UnionWith(row.Players);
-                }
+                    MergeZoneRow(merged, row, weight);
             }
             zoneSnapshot = merged;
         }

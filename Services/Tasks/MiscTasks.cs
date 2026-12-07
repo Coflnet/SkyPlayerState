@@ -108,6 +108,9 @@ public class MyceliumTask : MethodTask
     // minion output belongs to Minion Collection.
     protected override HashSet<string> Locations => ["Mystic Marsh", "Mage Outpost", "Scarleton"];
     protected override HashSet<string> DetectionItems => ["MYCEL", "ENCHANTED_MYCELIUM"];
+    // Lava fishing at the Mystic Marsh catches a few dozen Mycelium next to trophy fish and spent bait (28 of 77 Mycelium
+    // periods in 2026-12-03..07); that evidence keeps the period with Crimson Fishing. Miners collect thousands.
+    protected override Dictionary<string, HashSet<string>> ZoneExcludedItems => CrimsonLava.Veto(Locations);
     protected override List<MethodDrop> FormulaDrops => [new("ENCHANTED_MYCELIUM", 250)];
     protected override string Category => "Farming";
     protected override string HowTo => "Go to the Crimson Isle (Mystic Marsh, Mage Outpost, or Scarleton) and mine Mycelium blocks with a shovel.";

@@ -43,7 +43,7 @@ public class TaskCatalogRegistrationTests
         "BazaarPurchaseTask", "BezalHuntingTask", "BirriesHuntingTask", "BladesoulTask", "BlazeSlayerTask", "BrownMushroomTask", "BruiserHuntingTask",
         "BurningsoulTask", "CactusFarmingTask", "CarrotFarmingTask", "CoalMiningTask", "CobblestoneMiningTask",
         "CocoaBeansFarmingTask", "ComposterTask", "CoralotTask",
-        "CrimsonFishingHuntingTask", "CrimsonFishingTask", "CrimsonHotspotFishingTask", "CrimsonIsleTask",
+        "CrimsonFishingTask", "CrimsonHotspotFishingTask", "CrimsonIsleTask",
         "CritterSafariTask", "CrystalHollowsPowderMiningTask",
         "DailyCrimsonQuestsTask", "DeepCavernsTask", "DefendJerrysWorkshopTask", "DiamondMiningTask", "DianaTask",
         "DreadwingTask", "DrownedTask", "DwarvenMinesMiningTask", "EmptyChumBucketsTask", "EndStoneMiningTask", "EnderDragonTask", "EnderNodesTask", "ExperimentationTableTask",
