@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Coflnet.Sky.PlayerState.Models;
 using Coflnet.Sky.PlayerState.Recommendations;
+using Coflnet.Sky.PlayerState.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
@@ -21,6 +22,7 @@ namespace Coflnet.Sky.PlayerState.Controllers;
 public class RecommendationController : ControllerBase
 {
     public const int MaxItemIdLength = 128;
+    public const string UntilDerpy = "derpy";
     public static readonly TimeSpan MaxSnooze = TimeSpan.FromDays(90);
     /// <summary>Preference rows per player; further item-level writes are rejected.</summary>
     public const int MaxPreferenceRows = 200;
@@ -35,10 +37,12 @@ public class RecommendationController : ControllerBase
     private readonly IRecommendationPreferenceStore preferences;
     private readonly IPersistenceService persistence;
     private readonly TimeProvider time;
+    private readonly IDerpySchedule derpy;
 
     public RecommendationController(RecommendationEngine engine, RecommendationFocusService focus,
-        IRecommendationPreferenceStore preferences, IPersistenceService persistence, TimeProvider time)
+        IRecommendationPreferenceStore preferences, IPersistenceService persistence, TimeProvider time, IDerpySchedule derpy)
     {
+        this.derpy = derpy;
         this.engine = engine;
         this.focus = focus;
         this.preferences = preferences;
@@ -96,6 +100,7 @@ public class RecommendationController : ControllerBase
     [ProducesResponseType(typeof(RecommendationPreferences), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status504GatewayTimeout)]
     public Task<ActionResult<RecommendationPreferences>> SetItemPreference(string playerId, string kind, string itemId,
         [FromBody] RecommendationPreferenceUpdate update)
@@ -198,19 +203,46 @@ public class RecommendationController : ControllerBase
     private async Task<ActionResult<RecommendationPreferences>> SetPreference(string playerId, string kind, string itemId,
         RecommendationPreferenceUpdate update)
     {
-        var invalid = ValidateTarget(kind, NullIfEmpty(itemId)) ?? ValidateUpdate(update);
+        var invalid = ValidateTarget(kind, NullIfEmpty(itemId)) ?? ValidateUpdate(update) ?? ValidateUntil(kind, itemId, update);
         if (invalid != null)
             return invalid;
+        var snoozeEnd = await SnoozeEnd(update);
+        if (snoozeEnd.Error != null)
+            return snoozeEnd.Error;
         var player = await ResolvePlayer(playerId);
         if (player.Error != null)
             return player.Error;
         var current = await preferences.Get(player.Uuid);
         if (ExceedsRowCap(current, kind, itemId))
             return BadRequest($"at most {MaxPreferenceRows} preferences per player, clear some first");
-        var until = update.SnoozeMinutes == null ? (DateTime?)null : time.GetUtcNow().UtcDateTime.AddMinutes(update.SnoozeMinutes.Value);
-        await engine.SetPreference(playerId, player.Uuid, kind, itemId, update.Disabled, until);
+        await engine.SetPreference(playerId, player.Uuid, kind, itemId, update.Disabled, snoozeEnd.Until);
         await ForgetStoredFocus(player.Uuid);
         return await preferences.Get(player.Uuid);
+    }
+
+    /// <summary>The end of the snooze: minutes from now, or the start of the Derpy term for <c>until: "derpy"</c> (409 when none is scheduled).</summary>
+    private async Task<(DateTime? Until, ActionResult Error)> SnoozeEnd(RecommendationPreferenceUpdate update)
+    {
+        if (update.Until == null)
+            return (update.SnoozeMinutes == null ? null : time.GetUtcNow().UtcDateTime.AddMinutes(update.SnoozeMinutes.Value), null);
+        var outlook = await derpy.GetOutlook();
+        if (!outlook.IsScheduled || outlook.TermStart <= time.GetUtcNow().UtcDateTime)
+            return (null, Conflict("no Derpy term is scheduled right now"));
+        return (outlook.TermStart, null);
+    }
+
+    /// <summary>"until" only takes "derpy", for the minion collect marker item, without a snooze length or disable.</summary>
+    private static ActionResult ValidateUntil(string kind, string itemId, RecommendationPreferenceUpdate update)
+    {
+        if (update.Until == null)
+            return null;
+        if (update.Until != UntilDerpy)
+            return new BadRequestObjectResult($"until must be '{UntilDerpy}'");
+        if (update.SnoozeMinutes != null || update.Disabled)
+            return new BadRequestObjectResult("until cannot be combined with snoozeMinutes or disabled");
+        if (kind != MinionCollectProvider.Kind || itemId != MinionCollectProvider.UntilDerpyId)
+            return new BadRequestObjectResult($"until '{UntilDerpy}' is only for {MinionCollectProvider.UntilDerpyId}");
+        return null;
     }
 
     /// <summary>A new item-level row when the player already has <see cref="MaxPreferenceRows"/>; kind rows and updates always pass.</summary>
@@ -307,6 +339,11 @@ public class RecommendationPreferenceUpdate
     public bool Disabled { get; set; }
     /// <summary>Hide for this many minutes (1 to 90 days); null for no snooze.</summary>
     public int? SnoozeMinutes { get; set; }
+    /// <summary>
+    /// "derpy": hide until the next Derpy term starts (the server computes the time). Only for the item
+    /// <c>minion_collect:until_derpy</c>, not with <see cref="SnoozeMinutes"/> or <see cref="Disabled"/>; 409 when no term is scheduled.
+    /// </summary>
+    public string Until { get; set; }
 }
 
 /// <summary>Body of a focus pin.</summary>

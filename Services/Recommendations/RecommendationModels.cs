@@ -115,6 +115,8 @@ public class Recommendation
     public string AttachTo { get; set; }
     /// <summary>When it becomes actionable; null or past means now.</summary>
     public DateTime? DueAt { get; set; }
+    /// <summary>When the item should be evaluated again although nothing is due then (for example when a throttled read is allowed again).</summary>
+    public DateTime? RefreshAt { get; set; }
     public DateTime? ExpiresAt { get; set; }
     /// <summary>One of <see cref="DataStates"/>.</summary>
     public string DataState { get; set; }
@@ -129,6 +131,11 @@ public class Recommendation
     /// tasks, can rebuild the concrete steps from the current state. Null for everything else.
     /// </summary>
     public SlotPlan Plan { get; set; }
+    /// <summary>
+    /// Extra buttons the display may offer for this item, for example "Until Derpy" (<see cref="RecommendationActions"/>).
+    /// Null when there are none; a display ignores ids it does not know.
+    /// </summary>
+    public List<RecommendationAction> Actions { get; set; }
 
     /// <summary>Actionable at <paramref name="now"/>. An item waiting for buy orders is due later (<see cref="OpenBuyOrders"/>).</summary>
     public bool IsDue(DateTime now) => DueAt == null || DueAt <= now;
@@ -141,6 +148,24 @@ public class Recommendation
     /// shows it as the focus. Not serialized.
     /// </summary>
     internal bool IsSlim { get; set; }
+}
+
+/// <summary>A button of a recommendation: what it is (<see cref="Id"/>), its label and a longer hover text.</summary>
+public class RecommendationAction
+{
+    /// <summary>One of <see cref="RecommendationActions"/>.</summary>
+    public string Id { get; set; }
+    public string Label { get; set; }
+    public string Hover { get; set; }
+}
+
+/// <summary>Values of <see cref="RecommendationAction.Id"/>.</summary>
+public static class RecommendationActions
+{
+    /// <summary>Keep the minion items for Derpy's term: only what would overflow is shown until then.</summary>
+    public const string UntilDerpy = "until_derpy";
+    /// <summary>Stop waiting for Derpy and collect everything now.</summary>
+    public const string ResumeCollect = "resume_collect";
 }
 
 /// <summary>A step with progress (TaskStep has no status, so it cannot show progress).</summary>

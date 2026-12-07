@@ -86,6 +86,15 @@ public class PlacedMinionStoreTests
     }
 
     [Test]
+    public async Task ResourcesGenerated_SurvivesTheInMemoryStore()
+    {
+        var store = new InMemoryPlacedMinionStore();
+        await store.Record(Profile, Minion(new MinionPosition(1, 2, 3)) with { ResourcesGenerated = 16_379 });
+
+        (await store.Get(Profile)).Single().ResourcesGenerated.Should().Be(16_379);
+    }
+
+    [Test]
     public async Task OlderView_DoesNotOverwriteANewerRow()
     {
         var store = new InMemoryPlacedMinionStore();

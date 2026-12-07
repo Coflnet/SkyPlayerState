@@ -17,17 +17,39 @@ public class PlacedMinionListener : UpdateListener
     /// <inheritdoc/>
     public override async Task Process(UpdateArgs args)
     {
-        if (args.msg.Kind != UpdateMessage.UpdateKind.INVENTORY || !CanStore(args))
+        if (!CanStore(args))
+            return;
+        if (args.msg.Kind == UpdateMessage.UpdateKind.Tab)
+        {
+            StoreCount(args);
+            return;
+        }
+        if (args.msg.Kind != UpdateMessage.UpdateKind.INVENTORY)
             return;
         var chest = args.msg.Chest;
-        var minion = PlacedMinionParser.Parse(chest?.Items, PositionOf(chest), SeenAt(args.msg));
+        var minion = PlacedMinionParser.Parse(chest?.Items, PositionOf(chest), SeenAt(args.msg))
+                     ?? MinionChest.Parse(chest, PositionOf(chest), SeenAt(args.msg));
         if (minion == null)
             return;
         var info = args.currentState.ExtractedInfo;
         await args.GetService<IPlacedMinionStore>().Record(info.CurrentProfileId, minion);
         MarkSeen(info, minion.SeenAt);
-        Logger.LogDebug("Recorded {tag} minion of {playerId} at {position}", minion.GeneratorTag, args.currentState.PlayerId, minion.Position);
+        Logger.LogDebug("Recorded {tag} of {playerId} at {position}", minion.GeneratorTag, args.currentState.PlayerId, minion.Position);
     }
+
+    private static void StoreCount(UpdateArgs args)
+    {
+        if (MinionCountTab.Parse(args.msg.Tab) is not { } reading)
+            return;
+        var info = args.currentState.ExtractedInfo;
+        if (IsOnAnotherIsland(info))
+            return;
+        MinionCountTab.Store(info, info.CurrentProfileId, reading, SeenAt(args.msg));
+    }
+
+    /// <summary>The widget shows the island the player is on: another player's island or a different world has other numbers. An unknown location counts as the own island.</summary>
+    private static bool IsOnAnotherIsland(ExtractedInfo info)
+        => Recommendations.TravelStep.LocationOf(info)?.Island is { } island && island != Recommendations.TravelStep.PrivateIsland.Island;
 
     /// <summary>Lets the advisor know minions exist without reading the table; only moves forward.</summary>
     private static void MarkSeen(ExtractedInfo info, DateTime seenAt)

@@ -36,7 +36,7 @@ public class RecommendationControllerTests
         sessions = new InMemoryFocusSessionStore();
         var focus = new RecommendationFocusService(engine, contexts, sessions, null, time);
         clock = time;
-        controller = new RecommendationController(engine, focus, prefs, persistence.Object, time);
+        controller = new RecommendationController(engine, focus, prefs, persistence.Object, time, new StubDerpy());
     }
 
     private static RecommendationPreferenceUpdate Snooze(int minutes) => new() { SnoozeMinutes = minutes };
@@ -180,7 +180,7 @@ public class RecommendationControllerTests
         var failing = new Mock<IFocusSessionStore>();
         failing.Setup(s => s.FindPlayer(It.IsAny<string>())).ThrowsAsync(new InvalidOperationException("redis down"));
         var focus = new RecommendationFocusService(engine, contexts, failing.Object, null, clock);
-        var broken = new RecommendationController(engine, focus, prefs, persistence.Object, clock);
+        var broken = new RecommendationController(engine, focus, prefs, persistence.Object, clock, new StubDerpy());
 
         (await broken.GetStoredFocus(Player)).Result.Should().BeOfType<NoContentResult>();
     }
@@ -192,7 +192,7 @@ public class RecommendationControllerTests
         failing.Setup(s => s.FindPlayer(It.IsAny<string>())).ReturnsAsync(Uuid);
         failing.Setup(s => s.GetStored(It.IsAny<Guid>())).ThrowsAsync(new InvalidOperationException("redis down"));
         var focus = new RecommendationFocusService(engine, contexts, failing.Object, null, clock);
-        var broken = new RecommendationController(engine, focus, prefs, persistence.Object, clock);
+        var broken = new RecommendationController(engine, focus, prefs, persistence.Object, clock, new StubDerpy());
 
         (await broken.GetStoredFocus(Player)).Result.Should().BeOfType<NoContentResult>();
     }
@@ -204,7 +204,7 @@ public class RecommendationControllerTests
         sessions.Setup(s => s.FindPlayer(It.IsAny<string>())).ReturnsAsync(Uuid);
         sessions.Setup(s => s.GetStored(It.IsAny<Guid>())).Returns(new TaskCompletionSource<StoredFocus>().Task);
         var focus = new RecommendationFocusService(engine, contexts, sessions.Object, null, clock) { StoredReadTimeout = TimeSpan.FromMilliseconds(100) };
-        var slow = new RecommendationController(engine, focus, prefs, persistence.Object, clock);
+        var slow = new RecommendationController(engine, focus, prefs, persistence.Object, clock, new StubDerpy());
 
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var result = await slow.GetStoredFocus(Player);
@@ -332,7 +332,7 @@ public class RecommendationControllerTests
         (engine, contexts, prefs, var time) = Engine(provider, tasks);
         engine.ProviderTimeout = TimeSpan.FromSeconds(30);
         var focus = new RecommendationFocusService(engine, contexts, new InMemoryFocusSessionStore());
-        controller = new RecommendationController(engine, focus, prefs, persistence.Object, time);
+        controller = new RecommendationController(engine, focus, prefs, persistence.Object, time, new StubDerpy());
 
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var plan = (await controller.GetPlan(Player, default)).Value;

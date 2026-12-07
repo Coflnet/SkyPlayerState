@@ -63,6 +63,12 @@ public class CurrentMayorService
         return currentMayor;
     }
 
+    /// <summary>
+    /// Makes the next <see cref="GetCurrentMayorSnapshot"/> refresh (in the background once a mayor is known), for a caller that
+    /// knows a term just started and does not want to wait up to an hour for the new mayor.
+    /// </summary>
+    public void RequestRefresh() => nextRefresh = DateTimeOffset.MinValue;
+
     private bool IsRefreshDue() => time.GetUtcNow() >= nextRefresh;
 
     private async Task RefreshUnlessRunning()

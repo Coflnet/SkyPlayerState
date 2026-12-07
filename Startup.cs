@@ -111,6 +111,18 @@ public class Startup
         services.AddSingleton<StorageService>();
         services.AddSingleton<AccessoryBagService>();
         services.AddSingleton<IPlacedMinionStore, CassandraPlacedMinionStore>();
+        // minion collect advice (kind minion_collect): row cache, pet leveling flips and the item experience of minion drops
+        services.AddSingleton<IPlacedMinionCache>(p => new PlacedMinionCache(p.GetRequiredService<IPlacedMinionStore>(), p.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<Coflnet.Sky.Api.Client.Api.IFlipApi>(context => new Coflnet.Sky.Api.Client.Api.FlipApi(Configuration["API_BASE_URL"]));
+        services.AddSingleton<IPetLevelingSource, PetLevelingSource>();
+        services.AddHttpClient<Coflnet.Sky.Core.Services.HypixelItemService>();
+        services.AddSingleton(p => new MinionExperience(() => p.GetRequiredService<Coflnet.Sky.Core.Services.HypixelItemService>(),
+            p.GetRequiredService<ILogger<MinionExperience>>()));
+        services.AddSingleton<IMinionExperience>(p => p.GetRequiredService<MinionExperience>());
+        // the item data comes from api.hypixel.net, which production egress does not allow yet; HypixelItemService retries
+        // without end once started, so the warm-up only runs when MINION_ITEM_EXP=true (without it, pet advice has no exp figures)
+        if (Configuration["MINION_ITEM_EXP"] == "true")
+            services.AddHostedService<MinionExperienceWarmup>();
         services.AddSingleton<NBT>();
         services.AddSingleton<ICassandraService>(di => di.GetRequiredService<ITransactionService>() as ICassandraService
                     ?? throw new Exception("ITransactionService is not a ICassandraService"));
@@ -165,6 +177,7 @@ public class Startup
         services.AddSingleton<Tasks.ForgeFlipService>();
         services.AddSingleton<Tasks.IForgeFlipService>(p => p.GetRequiredService<Tasks.ForgeFlipService>());
         services.AddSingleton<Tasks.CurrentMayorService>();
+        services.AddSingleton<IDerpySchedule, DerpySchedule>();
         services.AddSingleton<Tasks.ComposterService>();
         services.AddSingleton<Tasks.CoinValueRegistry>();
         services.AddSingleton<Tasks.TaskRegistry>();

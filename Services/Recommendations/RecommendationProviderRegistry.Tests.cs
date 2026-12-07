@@ -13,10 +13,14 @@ namespace Coflnet.Sky.PlayerState.Recommendations;
 /// </summary>
 public class RecommendationProviderRegistryTests
 {
-    private static readonly string[] ExpectedProviders = ["PassiveSlotProvider", "ActiveTaskProvider", "MinionProvider"];
-    private static readonly string[] ExpectedKinds = ["kat", "forge", "composter", "risky_picks", "active_task", "minion_scan"];
+    private static readonly string[] ExpectedProviders = ["PassiveSlotProvider", "ActiveTaskProvider", "MinionProvider", "MinionCollectProvider", "MinionPlaceProvider"];
+    private static readonly string[] ExpectedKinds = ["kat", "forge", "composter", "risky_picks", "active_task", "minion_scan", "minion_collect", "minion_place"];
 
-    private static IRecommendationProvider Create(Type type) => (IRecommendationProvider)Activator.CreateInstance(type);
+    private static IRecommendationProvider Create(Type type)
+    {
+        var parameters = type.GetConstructors().Single().GetParameters();
+        return (IRecommendationProvider)Activator.CreateInstance(type, parameters.Select(_ => (object)null).ToArray());
+    }
 
     [Test]
     public void ProviderTypes_AreThePinnedSet()
@@ -46,6 +50,10 @@ public class RecommendationProviderRegistryTests
     {
         var services = new ServiceCollection();
         services.AddRecommendations();
+        services.AddSingleton(Moq.Mock.Of<Services.IPlacedMinionCache>());
+        services.AddSingleton(Moq.Mock.Of<Services.IDerpySchedule>());
+        services.AddSingleton(Moq.Mock.Of<Services.IMinionExperience>());
+        services.AddSingleton(Moq.Mock.Of<Services.IPetLevelingSource>());
         using var provider = services.BuildServiceProvider();
 
         var resolved = provider.GetServices<IRecommendationProvider>().ToList();

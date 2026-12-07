@@ -51,7 +51,7 @@ internal static class RecommendationPlanBuilder
     /// <summary>The earliest future due time of the checklist, scans and active tasks (a task waiting for a buy order is due later).</summary>
     internal static DateTime? NextEventAt(RecommendationPlan plan, DateTime now)
         => plan.Checklist.Concat(plan.Scans).Append(plan.ActiveTask).Concat(plan.ActiveTaskAlternatives)
-            .Where(i => i?.DueAt > now).Select(i => i.DueAt).Min();
+            .SelectMany(i => new[] { i?.DueAt, i?.RefreshAt }).Where(t => t > now).Min();
 
     /// <summary>
     /// Due tasks first, each group in its given (rank) order: a task waiting for a buy order makes way for the next

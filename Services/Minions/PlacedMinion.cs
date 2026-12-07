@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Coflnet.Sky.PlayerState.Services;
 
@@ -21,6 +22,8 @@ public record PlacedMinion
     public int Tier { get; init; }
     public double? SecondsBetweenActions { get; init; }
     public int? MaxStorage { get; init; }
+    /// <summary>"Resources Generated" of the minion item, the lifetime count; null when the menu does not show it.</summary>
+    public long? ResourcesGenerated { get; init; }
     /// <summary>Tag of the fuel item, null when the slot is empty.</summary>
     public string? Fuel { get; init; }
     /// <summary>Tag of the shipping item (hopper), null when the slot is empty.</summary>
@@ -31,5 +34,9 @@ public record PlacedMinion
     /// <summary>Storage cells the tier has unlocked, filled or not.</summary>
     public int UnlockedSlots { get; init; }
     public MinionPosition? Position { get; init; }
+    /// <summary>The Minion Chest next to this minion (see <see cref="MinionChests"/>), set when rows are read, never stored.</summary>
+    public PlacedMinion? Chest { get; init; }
+    /// <summary>The stacks of the minion and of its chest.</summary>
+    public IEnumerable<MinionStack> AllStorage => Chest == null ? Storage : Storage.Concat(Chest.Storage);
     public DateTime SeenAt { get; init; }
 }

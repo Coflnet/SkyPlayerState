@@ -30,7 +30,15 @@ public static class PlacedMinionKeys
 
     /// <summary>"x,y,z" when the position is known.</summary>
     public static string For(PlacedMinion minion)
-        => minion.Position == null ? Signature(minion) : $"{minion.Position.X},{minion.Position.Y},{minion.Position.Z}";
+    {
+        if (minion.Position == null)
+            return Signature(minion);
+        var position = $"{minion.Position.X},{minion.Position.Y},{minion.Position.Z}";
+        return MinionChest.IsChest(minion) ? ChestPrefix + position : position;
+    }
+
+    /// <summary>The key start of a Minion Chest row, "chest:x,y,z".</summary>
+    public const string ChestPrefix = "chest:";
 
     /// <summary>
     /// Key of a minion without a known position: generator, sorted upgrades and shipping. Fuel is left out because
@@ -52,7 +60,7 @@ public static class PlacedMinionKeys
     /// <summary>The position encoded in a key, null for signature keys.</summary>
     public static MinionPosition? PositionOf(string key)
     {
-        var parts = key.Split(',');
+        var parts = (key.StartsWith(ChestPrefix, StringComparison.Ordinal) ? key[ChestPrefix.Length..] : key).Split(',');
         if (parts.Length != 3 || !int.TryParse(parts[0], out var x) || !int.TryParse(parts[1], out var y) || !int.TryParse(parts[2], out var z))
             return null;
         return new MinionPosition(x, y, z);

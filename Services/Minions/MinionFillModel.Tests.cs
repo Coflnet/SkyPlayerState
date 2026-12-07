@@ -1,0 +1,190 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using AwesomeAssertions;
+using NUnit.Framework;
+
+namespace Coflnet.Sky.PlayerState.Services;
+
+public class MinionFillModelTests
+{
+    private static readonly DateTime Seen = new(2026, 12, 7, 12, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>Redstone IX with the real lore of the production sample (16.8 s, 768 storage) and no items.</summary>
+    private static PlacedMinion Redstone(double? lore = 16.8, string? fuel = "ENCHANTED_LAVA_BUCKET", string[]? upgrades = null,
+        int unlocked = 12, MinionStack[]? storage = null, int tier = 9, string type = "REDSTONE", string? shipping = null) => new()
+    {
+        GeneratorTag = type + "_GENERATOR_" + tier, Type = type, Tier = tier, SecondsBetweenActions = lore, MaxStorage = 768,
+        Fuel = fuel, Shipping = shipping, Upgrades = upgrades ?? [], Storage = storage ?? [], UnlockedSlots = unlocked, SeenAt = Seen
+    };
+
+    private static MinionStack[] Stacks(int slots) => Enumerable.Range(0, slots).Select(_ => new MinionStack("REDSTONE", 64)).ToArray();
+
+    [Test]
+    public void LoreDelay_IsUsedAsIs_BecauseItIncludesTheFuelSpeed()
+    {
+        var fill = MinionFillModel.Create(Redstone())!;
+
+        // 4.5 redstone per harvest of 2 actions of 16.8 s, 64 per slot
+        fill.SlotsPerSecond.Should().BeApproximately(4.5 / (16.8 * 2) / 64, 1e-12);
+        fill.Confidence.Should().Be(RateConfidence.Normal);
+    }
+
+    [Test]
+    public void WithoutLore_TheTierDelayIsDividedByTheFuelBoost()
+    {
+        var fromLore = MinionFillModel.Create(Redstone())!;
+        var fallback = MinionFillModel.Create(Redstone(lore: null))!;
+
+        fallback.SlotsPerSecond.Should().BeApproximately(fromLore.SlotsPerSecond, 1e-12, "tier IX 21 s / 1.25 = the lore's 16.8 s");
+    }
+
+    [Test]
+    public void FallbackAddsUpgradeSpeed()
+    {
+        var plain = MinionFillModel.Create(Redstone(lore: null, fuel: null))!;
+        var expander = MinionFillModel.Create(Redstone(lore: null, fuel: null, upgrades: ["MINION_EXPANDER"]))!;
+
+        (expander.SlotsPerSecond / plain.SlotsPerSecond).Should().BeApproximately(1.05, 1e-9);
+    }
+
+    [Test]
+    public void OutputMultiplyingFuel_MultipliesTheRate()
+    {
+        var plain = MinionFillModel.Create(Redstone(fuel: null))!;
+        var catalyst = MinionFillModel.Create(Redstone(fuel: "CATALYST"))!;
+
+        (catalyst.SlotsPerSecond / plain.SlotsPerSecond).Should().BeApproximately(3, 1e-9);
+    }
+
+    [Test]
+    public void SuperCompactor_DividesTheSlotRateByItsRatio()
+    {
+        var plain = MinionFillModel.Create(Redstone())!;
+        var compacting = MinionFillModel.Create(Redstone(upgrades: ["SUPER_COMPACTOR_3000"]))!;
+
+        (plain.SlotsPerSecond / compacting.SlotsPerSecond).Should().BeApproximately(MinionMechanics.SuperCompactorRatio, 1e-6);
+    }
+
+    [TestCase("COMPACTOR", "REDSTONE", 9)]
+    [TestCase("COMPACTOR", "SNOW_BALL", 4)]
+    [TestCase("COMPACTOR", "NOT_COMPACTABLE", 1)]
+    [TestCase("COMPACTOR", "COBBLESTONE", 1)]
+    [TestCase("COMPACTOR", "LOG_2:1", 1)]
+    [TestCase("COMPACTOR", "PUMPKIN", 1)]
+    [TestCase("COMPACTOR", "UNKNOWN_FUTURE_DROP", 1)]
+    [TestCase("SUPER_COMPACTOR_3000", "LOG_2:1", 160)]
+    [TestCase("SUPER_COMPACTOR_3000", "NOT_COMPACTABLE", 1)]
+    [TestCase("MINION_EXPANDER", "REDSTONE", 1)]
+    public void CompactRatio_DependsOnTheUpgradeAndTheProduct(string upgrade, string product, double ratio)
+        => MinionMechanics.CompactRatio([upgrade], product).Should().Be(ratio);
+
+    [Test]
+    public void SecondProduct_AddsItsRateAndCostsSlackOnTheCapacity()
+    {
+        var one = MinionFillModel.Create(Redstone())!;
+        var spreading = MinionFillModel.Create(Redstone(upgrades: ["DIAMOND_SPREADING"]))!;
+
+        spreading.CapacitySlots.Should().Be(one.CapacitySlots - MinionMechanics.PartialSlotSlack);
+        spreading.SlotsPerSecond.Should().BeApproximately(one.SlotsPerSecond + 0.1 / (16.8 * 2) / 64, 1e-12);
+    }
+
+    [Test]
+    public void TwoProductMinion_LosesHalfASlot()
+    {
+        var cow = MinionFillModel.Create(Redstone(type: "COW", fuel: null, lore: 20))!;
+
+        cow.CapacitySlots.Should().Be(11.5, "12 slots less 0.5 for the second product");
+    }
+
+    [Test]
+    public void AlreadyFullMinion_IsFullAtItsViewTime()
+    {
+        var fill = MinionFillModel.Create(Redstone(storage: Stacks(12)))!;
+
+        MinionFillModel.FullAt(fill).Should().Be(Seen);
+        MinionFillModel.OccupancyAt(fill, Seen.AddHours(1)).Should().Be(12);
+    }
+
+    [Test]
+    public void FullAt_IsTheTimeTheRemainingSlotsTake()
+    {
+        var fill = MinionFillModel.Create(Redstone(storage: Stacks(6)))!;
+
+        var expected = Seen.AddSeconds(6 / fill.SlotsPerSecond);
+
+        MinionFillModel.FullAt(fill).Should().BeCloseTo(expected, TimeSpan.FromMilliseconds(1));
+        MinionFillModel.OccupancyAt(fill, expected).Should().BeApproximately(12, 1e-6);
+        MinionFillModel.OccupancyAt(fill, Seen.AddSeconds(3 / fill.SlotsPerSecond)).Should().BeApproximately(9, 1e-6);
+    }
+
+    [Test]
+    public void DerpyTerm_DoublesTheRateInsideIt()
+    {
+        var fill = MinionFillModel.Create(Redstone(storage: Stacks(6)))!;
+        var plainSeconds = 6 / fill.SlotsPerSecond;
+        var term = new DerpyTerm(Seen.AddSeconds(plainSeconds / 4), Seen.AddDays(10));
+
+        var full = MinionFillModel.FullAt(fill, term);
+
+        // a quarter of the slots before the term, the rest at double speed
+        (full - Seen).TotalSeconds.Should().BeApproximately(plainSeconds / 4 + plainSeconds * 0.75 / 2, 1e-3);
+        MinionFillModel.OccupancyAt(fill, full, term).Should().BeApproximately(12, 1e-6);
+    }
+
+    [Test]
+    public void TermEndingBeforeFull_OnlyDoublesTheTermPart()
+    {
+        var fill = MinionFillModel.Create(Redstone())!;
+        var plainSeconds = 12 / fill.SlotsPerSecond;
+        var term = new DerpyTerm(Seen, Seen.AddSeconds(plainSeconds / 4));
+
+        var full = MinionFillModel.FullAt(fill, term);
+
+        // the first quarter of the plain time fills half of what a quarter fills, then normal speed
+        var filledInTerm = 2 * plainSeconds / 4 / plainSeconds * 12;
+        var rest = (12 - filledInTerm) / fill.SlotsPerSecond;
+        (full - Seen).TotalSeconds.Should().BeApproximately(plainSeconds / 4 + rest, 1e-3);
+    }
+
+    [Test]
+    public void OccupiedSlots_SumsTheStackItemsInUnitsOfAFullStack()
+        => MinionFillModel.OccupiedSlots(Redstone(storage: [new MinionStack("REDSTONE", 64), new MinionStack("DIAMOND", 32)])).Should().Be(1.5);
+
+    [Test]
+    public void UnknownType_FallsBackToOnePerHarvestWithLowConfidence()
+    {
+        var lily = MinionFillModel.Create(Redstone(type: "LILY_PAD", lore: 18.9, tier: 7))!;
+
+        lily.Confidence.Should().Be(RateConfidence.Low);
+        lily.SlotsPerSecond.Should().BeApproximately(1 / (18.9 * 2) / 64, 1e-12);
+    }
+
+    [Test]
+    public void NoDelayAndNoData_IsSkipped()
+    {
+        MinionFillModel.Create(Redstone(lore: null, type: "LILY_PAD", tier: 7)).Should().BeNull();
+        MinionFillModel.Create(Redstone(lore: null, tier: 0)).Should().BeNull();
+    }
+
+    [Test]
+    public void NoSlotsAndNoStorageKnown_FallsBackToTheTierStorage_ThenSkips()
+    {
+        var noSlots = Redstone(unlocked: 0) with { MaxStorage = null };
+        MinionFillModel.Create(noSlots)!.CapacitySlots.Should().Be(12, "storage of tier IX is 768 items");
+
+        MinionFillModel.Create(noSlots with { Type = "LILY_PAD", GeneratorTag = "LILY_PAD_GENERATOR_7" }).Should().BeNull();
+    }
+
+    [Test]
+    public void MaxStorage_IsUsedWhenNoSlotsAreCounted()
+        => MinionFillModel.Create(Redstone(unlocked: 0) with { MaxStorage = 576 })!.CapacitySlots.Should().Be(9);
+
+    [Test]
+    public void HopperMinion_SellsWhenFull()
+        => MinionFillModel.Create(Redstone(shipping: "ENCHANTED_HOPPER"))!.SellsWhenFull.Should().BeTrue();
+
+    [Test]
+    public void SnowMinion_HarvestsInOneAction()
+        => MinionMechanics.ActionsPerHarvest("SNOW").Should().Be(1);
+}

@@ -1,0 +1,338 @@
+{
+ "Kind": 2,
+ "ReceivedAt": "2026-12-07T11:41:53.7250788Z",
+ "Chest": {
+  "Name": "Dark Oak Minion XI",
+  "Position": {
+   "X": 11.0,
+   "Y": 100.0,
+   "Z": 8.0
+  },
+  "Items": [
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "Ideal Layout",
+    "Tag": null,
+    "Description": "View the most efficient spot for this\nminion to be placed in.\n\nClick to view!",
+    "Count": 1
+   },
+   {
+    "ItemName": "Dark Oak Minion XI",
+    "Tag": "DARK_OAK_GENERATOR_11",
+    "Description": "Place this minion and it will start\ngenerating and chopping dark oak\nlogs! Requires an open area to place\ntrees. Minions also work when you\nare offline!\n\n\u00a77Time Between Actions: \u00a7a20s\n\u00a77Max Storage: \u00a7e960\n\u00a77Resources Generated: \u00a7b3,825,769",
+    "Count": 1
+   },
+   {
+    "ItemName": "Next Tier",
+    "Tag": null,
+    "Description": "View the items required to upgrade\nthis minion to the next tier.\n\n\u00a77Time Between Actions: \u00a7820s \u279c \u00a7a17s\n\u00a77Max Storage: \u00a7e960\n\nClick to view!",
+    "Count": 1
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "Minion Skin Slot",
+    "Tag": null,
+    "Description": "You can insert a Minion Skin here to\nchange the appearance of your\nminion.",
+    "Count": 1
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "Enchanted Lava Bucket",
+    "Tag": "ENCHANTED_LAVA_BUCKET",
+    "Description": "Minion Fuel\n\nIncreases the speed of your minion\n\u00a77by \u00a7a25%\u00a77. Unlimited Duration!\n\nEPIC\n\nClick to take fuel out!",
+    "Count": 1
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "ItemName": "Dark Oak Log",
+    "Tag": "LOG_2:1",
+    "Description": "Collection Item\n\nCOMMON",
+    "Count": 64
+   },
+   {
+    "ItemName": "Dark Oak Log",
+    "Tag": "LOG_2:1",
+    "Description": "Collection Item\n\nCOMMON",
+    "Count": 64
+   },
+   {
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "Automated Shipping",
+    "Tag": null,
+    "Description": "\u00a77Add a \u00a7aBudget Hopper\u00a77 or \u00a79Enchanted\n\u00a79Hopper \u00a77here to make your minion\nautomatically sell generated items\nafter its inventory is full.",
+    "Count": 1
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "Super Compactor 3000",
+    "Tag": "SUPER_COMPACTOR_3000",
+    "Description": "Minion Upgrade\n\nThis item can be used as a minion\nupgrade. This will automatically turn\nmaterials that a minion produces into\ntheir enchanted form when there\nare enough resources in the\nminion's storage.\n\nRARE",
+    "Count": 1
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "Upgrade Slot",
+    "Tag": null,
+    "Description": "You can improve your minion by\nadding a minion upgrade item here.",
+    "Count": 1
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "Collect All",
+    "Tag": null,
+    "Description": "Click to collect all items!",
+    "Count": 1
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "Quick-Upgrade Minion",
+    "Tag": null,
+    "Description": "Click here to upgrade your minion to\nthe next tier.\n\n\u00a77Time Between Actions: \u00a7820s \u279c \u00a7a17s\n\u00a77Max Storage: \u00a7e960\n\n\u00a7cYou need \u00a761 \u00a7cmore Dark Oak Minion XII\nUpgrade Stone.",
+    "Count": 1
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "",
+    "Tag": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "ItemName": "Pickup Minion",
+    "Tag": null,
+    "Description": "Click to pickup!",
+    "Count": 1
+   }
+  ]
+ }
+}

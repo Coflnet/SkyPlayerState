@@ -21,6 +21,9 @@ public static class PlacedMinionParser
     private static readonly Regex ColorCodes = new("§.", RegexOptions.Compiled);
     private static readonly Regex ActionTime = new(@"Time Between Actions: ([\d.,]+)s", RegexOptions.Compiled);
     private static readonly Regex MaxStorage = new(@"Max Storage: ([\d,]+)", RegexOptions.Compiled);
+    private static readonly Regex ResourcesGenerated = new(@"Resources Generated: ([\d,]+)", RegexOptions.Compiled);
+    /// <summary>A stack without a count counts as full: overestimating the fill is the safe side for overflow warnings.</summary>
+    private const int UnknownCountItems = 64;
     private const string LockedPrefix = "Storage unlocked at";
 
     /// <summary>
@@ -42,10 +45,11 @@ public static class PlacedMinionParser
             Tier = tier,
             SecondsBetweenActions = ReadDouble(ActionTime, description),
             MaxStorage = (int?)ReadDouble(MaxStorage, description),
+            ResourcesGenerated = (long?)ReadDouble(ResourcesGenerated, description),
             Fuel = TagOf(items[FuelSlot]),
             Shipping = TagOf(items[ShippingSlot]),
             Upgrades = UpgradeSlots.Select(s => TagOf(items[s])).OfType<string>().ToList(),
-            Storage = StorageSlots.Select(s => items[s]).Where(i => TagOf(i) != null).Select(i => new MinionStack(i!.Tag, i.Count ?? 1)).ToList(),
+            Storage = StorageSlots.Select(s => items[s]).Where(i => TagOf(i) != null).Select(i => new MinionStack(i!.Tag, i.Count ?? UnknownCountItems)).ToList(),
             UnlockedSlots = StorageSlots.Count(s => !IsLocked(items[s])),
             Position = position,
             SeenAt = seenAt

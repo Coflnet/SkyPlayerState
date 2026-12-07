@@ -102,6 +102,30 @@ public class PlacedMinionParserTests
         PlacedMinionParser.Parse(items, null, Seen).Storage.Should().Equal(new MinionStack("REDSTONE", 64));
     }
 
+    [TestCase(0, 16379L)]
+    [TestCase(1, 16398L)]
+    [TestCase(2, 46872L)]
+    public void ResourcesGenerated_IsReadFromTheMinionItem(int sample, long expected)
+        => PlacedMinionParser.Parse(Sample(sample), null, Seen).ResourcesGenerated.Should().Be(expected);
+
+    [Test]
+    public void ResourcesGenerated_IsNullWhenTheLoreHasNone()
+    {
+        var items = Sample(0);
+        items[4].Description = "Time Between Actions: §a18.9s\n§7Max Storage: §e576";
+
+        PlacedMinionParser.Parse(items, null, Seen).ResourcesGenerated.Should().BeNull();
+    }
+
+    [Test]
+    public void StackWithoutCount_CountsAsFull()
+    {
+        var items = Sample(1);
+        items[21] = new Item { Tag = "REDSTONE", ItemName = "Redstone Dust" };
+
+        PlacedMinionParser.Parse(items, null, Seen).Storage.Should().Equal(new MinionStack("REDSTONE", 64));
+    }
+
     [Test]
     public void MenuWithAGeneratorItemButNoMinionButtons_IsNotAMinion()
     {

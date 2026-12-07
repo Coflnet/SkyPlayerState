@@ -72,6 +72,7 @@ mod ──HTTP──────> SkyApi ───────────┘  c
 - Listeners derive from `Services/Listener/UpdateListener.cs` and recognise a menu by `args.msg.Chest?.Name`.
   They write into `StateObject` / `ExtractedInfo`, or into their own Cassandra table through a service
   (`AccessoryBagService`, `StorageService`, `SkillService`).
+- Minion advice (WP8b): `Services/Minions/` holds the pure model (`MinionFillModel`, `MinionMechanics`, `Derpy*` calendar/schedule/claim and term planners, `MinionChest`/`MinionChests`, `MinionRowFilter`) and the singletons `PlacedMinionCache`, `MinionExperience` (+ warm-up), `PetLevelingSource`; providers `MinionCollectProvider` (`minion_collect`) and `MinionPlaceProvider` (`minion_place`, from the tab count `ExtractedInfo.MinionCounts`, key 90, written by `PlacedMinionListener` on `UpdateKind.Tab`). Minion Chest rows are stored in `placed_minions` under key `chest:x,y,z`. Per-item "until Derpy" marker via `RecommendationPreferenceUpdate.Until`; `Recommendation.Actions` carries the buttons. Registered in `Startup.cs` (resolution pinned by `MinionStartupWiring.Tests.cs`).
 - Placed minions (WP8a): `PlacedMinionListener` parses the minion menu (`PlacedMinionParser`) and writes table
   `placed_minions` (partition `profile_id` uuid, clustering `minion_key`, TTL 180 days: players regularly go that long between collecting, across mayor terms) through `IPlacedMinionStore`
   (`CassandraPlacedMinionStore`, created lazily; `InMemoryPlacedMinionStore`). Writes are single-partition batches with

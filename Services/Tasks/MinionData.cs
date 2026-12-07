@@ -14,7 +14,7 @@ namespace Coflnet.Sky.PlayerState.Tasks;
 /// DetectionItems set reflects exactly what the minion command already knows about instead of a
 /// hand-maintained list that can silently drift from it.
 /// </summary>
-internal static class MinionData
+public static class MinionData
 {
     /// <summary>Logical name registered for the embedded resource in SkyPlayerState.csproj.</summary>
     private const string ResourceName = "Coflnet.Sky.PlayerState.Tasks.minion_data.json";
@@ -74,10 +74,47 @@ internal static class MinionData
         return JsonSerializer.Deserialize<List<Minion>>(stream, JsonOptions) ?? [];
     }
 
+    /// <summary>
+    /// minion_data.json name of each generator type ("REDSTONE_GENERATOR_9" is type "REDSTONE"). Source: the displayname
+    /// of the <c>*_GENERATOR_1.json</c> item files of NotEnoughUpdates-REPO (upstream/master, 2026-12-07) without the
+    /// "Minion I" tier. NEU lists a Lily Pad minion that minion_data.json lacks, so it has no entry (<see cref="ForType"/> is null).
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, string> NamesByGeneratorType = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["ACACIA"] = "Acacia Minion", ["BIRCH"] = "Birch Minion", ["BLAZE"] = "Blaze Minion", ["CACTUS"] = "Cactus Minion",
+        ["CARROT"] = "Carrot Minion", ["CAVESPIDER"] = "Cave Spider Minion", ["CHICKEN"] = "Chicken Minion", ["CLAY"] = "Clay Minion",
+        ["COAL"] = "Coal Minion", ["COBBLESTONE"] = "Cobblestone Minion", ["COCOA"] = "Cocoa Beans Minion", ["COW"] = "Cow Minion",
+        ["CREEPER"] = "Creeper Minion", ["DARK_OAK"] = "Dark Oak Minion", ["DIAMOND"] = "Diamond Minion", ["EMERALD"] = "Emerald Minion",
+        ["ENDERMAN"] = "Enderman Minion", ["ENDER_STONE"] = "End Stone Minion", ["FISHING"] = "Fishing Minion", ["FLOWER"] = "Flower Minion",
+        ["GHAST"] = "Ghast Minion", ["GLOWSTONE"] = "Glowstone Minion", ["GOLD"] = "Gold Minion", ["GRAVEL"] = "Gravel Minion",
+        ["HARD_STONE"] = "Hard Stone Minion", ["ICE"] = "Ice Minion", ["INFERNO"] = "Inferno Minion", ["IRON"] = "Iron Minion",
+        ["JUNGLE"] = "Jungle Minion", ["LAPIS"] = "Lapis Minion", ["MAGMA_CUBE"] = "Magma Cube Minion", ["MELON"] = "Melon Minion",
+        ["MITHRIL"] = "Mithril Minion", ["MUSHROOM"] = "Mushroom Minion", ["MYCELIUM"] = "Mycelium Minion", ["NETHER_WARTS"] = "Nether Wart Minion",
+        ["OAK"] = "Oak Minion", ["OBSIDIAN"] = "Obsidian Minion", ["PIG"] = "Pig Minion", ["POTATO"] = "Potato Minion",
+        ["PUMPKIN"] = "Pumpkin Minion", ["QUARTZ"] = "Quartz Minion", ["RABBIT"] = "Rabbit Minion", ["REDSTONE"] = "Redstone Minion",
+        ["RED_SAND"] = "Red Sand Minion", ["REVENANT"] = "Revenant Minion", ["SAND"] = "Sand Minion", ["SHEEP"] = "Sheep Minion",
+        ["SKELETON"] = "Skeleton Minion", ["SLIME"] = "Slime Minion", ["SNOW"] = "Snow Minion", ["SPIDER"] = "Spider Minion",
+        ["SPRUCE"] = "Spruce Minion", ["SUGAR_CANE"] = "Sugar Cane Minion", ["SUNFLOWER"] = "Sunflower Minion", ["TARANTULA"] = "Tarantula Minion",
+        ["VAMPIRE"] = "Vampire Minion", ["VOIDLING"] = "Voidling Minion", ["WHEAT"] = "Wheat Minion", ["ZOMBIE"] = "Zombie Minion",
+    };
+
+    private static readonly Lazy<Dictionary<string, Minion>> LazyByType = new(() => NamesByGeneratorType
+        .Select(e => (e.Key, Minion: LazyMinions.Value.FirstOrDefault(m => m.Name == e.Value)))
+        .Where(e => e.Minion != null)
+        .ToDictionary(e => e.Key, e => e.Minion!, StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>The data of a generator type ("REDSTONE", from <c>PlacedMinionParser.TypeOf</c>), null when minion_data.json has none.</summary>
+    public static Minion? ForType(string? generatorType)
+        => generatorType != null && LazyByType.Value.TryGetValue(generatorType, out var minion) ? minion : null;
+
     public class Minion
     {
         public string Name { get; set; } = "";
         public string Type { get; set; } = "";
+        /// <summary>Seconds between actions of tier 1.. without fuel or upgrades.</summary>
+        public List<double> TierDelay { get; set; } = [];
+        /// <summary>Items the storage holds at tier 1.. (a stack slot holds 64).</summary>
+        public List<int> Storage { get; set; } = [];
         public List<MinionProduct> Products { get; set; } = [];
     }
 

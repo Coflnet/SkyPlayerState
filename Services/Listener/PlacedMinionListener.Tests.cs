@@ -177,4 +177,57 @@ public class PlacedMinionListenerTests
 
         store.Keys(Profile).Should().BeEmpty();
     }
+
+    [Test]
+    public async Task TabUpdate_StoresTheMinionCountOfTheProfile()
+    {
+        var (args, state) = Args();
+        args.msg.Kind = UpdateMessage.UpdateKind.Tab;
+        args.msg.Chest = null;
+        args.msg.Tab = ["Players (80)", "Minions: 24/26"];
+
+        await new PlacedMinionListener().Process(args);
+
+        state.ExtractedInfo.MinionCounts[Profile].Should().BeEquivalentTo(new MinionCountReading { Placed = 24, Max = 26, SeenAt = args.msg.ReceivedAt });
+    }
+
+    [Test]
+    public async Task TabUpdate_OfAnAnonymousState_IsSkipped()
+    {
+        var (args, state) = Args(StateObject.AnonymousId);
+        args.msg.Kind = UpdateMessage.UpdateKind.Tab;
+        args.msg.Tab = ["Minions: 24/26"];
+
+        await new PlacedMinionListener().Process(args);
+
+        state.ExtractedInfo.MinionCounts.Should().BeEmpty();
+    }
+
+    [Test]
+    public async Task TabUpdate_OnAnotherIsland_IsNotStored()
+    {
+        var (args, state) = Args();
+        args.msg.Kind = UpdateMessage.UpdateKind.Tab;
+        args.msg.Tab = ["Minions: 3/26"];
+        state.ExtractedInfo.CurrentIsland = "Crystal Hollows";
+        state.ExtractedInfo.CurrentIslandAt = args.msg.ReceivedAt;
+
+        await new PlacedMinionListener().Process(args);
+
+        state.ExtractedInfo.MinionCounts.Should().BeEmpty();
+    }
+
+    [Test]
+    public async Task TabUpdate_OnThePrivateIsland_IsStored()
+    {
+        var (args, state) = Args();
+        args.msg.Kind = UpdateMessage.UpdateKind.Tab;
+        args.msg.Tab = ["Minions: 3/26"];
+        state.ExtractedInfo.CurrentIsland = "Private Island";
+        state.ExtractedInfo.CurrentIslandAt = args.msg.ReceivedAt;
+
+        await new PlacedMinionListener().Process(args);
+
+        state.ExtractedInfo.MinionCounts.Should().ContainKey(Profile);
+    }
 }

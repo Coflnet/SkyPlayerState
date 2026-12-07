@@ -1,0 +1,350 @@
+{
+ "ReceivedAt": "2026-12-07T11:45:39.2099388Z",
+ "Kind": 2,
+ "Chest": {
+  "Items": [
+   {
+    "Id": null,
+    "ItemName": "",
+    "Tag": null,
+    "ExtraAttributes": null,
+    "Enchantments": null,
+    "Color": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "Id": null,
+    "ItemName": "",
+    "Tag": null,
+    "ExtraAttributes": null,
+    "Enchantments": null,
+    "Color": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "Id": null,
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "ExtraAttributes": {
+     "tier": 2
+    },
+    "Enchantments": null,
+    "Color": null,
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "Id": null,
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "ExtraAttributes": {
+     "tier": 2
+    },
+    "Enchantments": null,
+    "Color": null,
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "Id": null,
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "ExtraAttributes": {
+     "tier": 2
+    },
+    "Enchantments": null,
+    "Color": null,
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "Id": null,
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "ExtraAttributes": {
+     "tier": 2
+    },
+    "Enchantments": null,
+    "Color": null,
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "Id": null,
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "ExtraAttributes": {
+     "tier": 2
+    },
+    "Enchantments": null,
+    "Color": null,
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "Id": null,
+    "ItemName": "",
+    "Tag": null,
+    "ExtraAttributes": null,
+    "Enchantments": null,
+    "Color": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "Id": null,
+    "ItemName": "",
+    "Tag": null,
+    "ExtraAttributes": null,
+    "Enchantments": null,
+    "Color": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "Id": null,
+    "ItemName": "",
+    "Tag": null,
+    "ExtraAttributes": null,
+    "Enchantments": null,
+    "Color": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "Id": null,
+    "ItemName": "",
+    "Tag": null,
+    "ExtraAttributes": null,
+    "Enchantments": null,
+    "Color": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "Id": null,
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "ExtraAttributes": {
+     "tier": 2
+    },
+    "Enchantments": null,
+    "Color": null,
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "Id": null,
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "ExtraAttributes": {
+     "tier": 2
+    },
+    "Enchantments": null,
+    "Color": null,
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "Id": null,
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "ExtraAttributes": {
+     "tier": 2
+    },
+    "Enchantments": null,
+    "Color": null,
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "Id": null,
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "ExtraAttributes": {
+     "tier": 2
+    },
+    "Enchantments": null,
+    "Color": null,
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "Id": null,
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "ExtraAttributes": {
+     "tier": 2
+    },
+    "Enchantments": null,
+    "Color": null,
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "Id": null,
+    "ItemName": "",
+    "Tag": null,
+    "ExtraAttributes": null,
+    "Enchantments": null,
+    "Color": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "Id": null,
+    "ItemName": "",
+    "Tag": null,
+    "ExtraAttributes": null,
+    "Enchantments": null,
+    "Color": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "Id": null,
+    "ItemName": "",
+    "Tag": null,
+    "ExtraAttributes": null,
+    "Enchantments": null,
+    "Color": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "Id": null,
+    "ItemName": "",
+    "Tag": null,
+    "ExtraAttributes": null,
+    "Enchantments": null,
+    "Color": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "Id": null,
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "ExtraAttributes": {
+     "tier": 2
+    },
+    "Enchantments": null,
+    "Color": null,
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "Id": null,
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "ExtraAttributes": {
+     "tier": 2
+    },
+    "Enchantments": null,
+    "Color": null,
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "Id": null,
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "ExtraAttributes": {
+     "tier": 2
+    },
+    "Enchantments": null,
+    "Color": null,
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "Id": null,
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "ExtraAttributes": {
+     "tier": 2
+    },
+    "Enchantments": null,
+    "Color": null,
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 64
+   },
+   {
+    "Id": null,
+    "ItemName": "Enchanted Dark Oak Log",
+    "Tag": "ENCHANTED_DARK_OAK_LOG",
+    "ExtraAttributes": {
+     "tier": 2
+    },
+    "Enchantments": null,
+    "Color": null,
+    "Description": "Collection Item\n\nUNCOMMON",
+    "Count": 40
+   },
+   {
+    "Id": null,
+    "ItemName": "",
+    "Tag": null,
+    "ExtraAttributes": null,
+    "Enchantments": null,
+    "Color": null,
+    "Description": "",
+    "Count": 1
+   },
+   {
+    "Id": null,
+    "ItemName": "",
+    "Tag": null,
+    "ExtraAttributes": null,
+    "Enchantments": null,
+    "Color": null,
+    "Description": "",
+    "Count": 1
+   },
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null
+  ],
+  "Name": "Minion Chest",
+  "Position": {
+   "X": 10.0,
+   "Y": 100.0,
+   "Z": 8.0
+  }
+ }
+}

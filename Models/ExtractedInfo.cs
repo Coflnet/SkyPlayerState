@@ -333,6 +333,7 @@ public class ExtractedInfo
         RecentSackMessages = extractedInfo.RecentSackMessages?.Select(m => new SackMessageMark { Hash = m.Hash, At = m.At }).ToList() ?? new();
         LastSackMessageAt = extractedInfo.LastSackMessageAt;
         MinionsSeenAt = extractedInfo.MinionsSeenAt == null ? new() : new Dictionary<Guid, DateTime>(extractedInfo.MinionsSeenAt);
+        MinionCounts = extractedInfo.MinionCounts == null ? new() : extractedInfo.MinionCounts.ToDictionary(c => c.Key, c => new MinionCountReading { Placed = c.Value.Placed, Max = c.Value.Max, SeenAt = c.Value.SeenAt });
     }
 
     /// <summary>
@@ -540,6 +541,21 @@ public class ExtractedInfo
     /// </summary>
     [Key(89)]
     public Dictionary<Guid, DateTime> MinionsSeenAt { get; set; } = new();
+    /// <summary>Per profile id, the "Minions: placed/max" tab widget reading (see <see cref="Services.MinionCountTab"/>).</summary>
+    [Key(90)]
+    public Dictionary<Guid, MinionCountReading> MinionCounts { get; set; } = new();
+}
+
+/// <summary>Placed and unlocked minion slots as the tab list showed them at <see cref="SeenAt"/>.</summary>
+[MessagePackObject]
+public class MinionCountReading
+{
+    [Key(0)]
+    public int Placed { get; set; }
+    [Key(1)]
+    public int Max { get; set; }
+    [Key(2)]
+    public DateTime SeenAt { get; set; }
 }
 
 /// <summary>

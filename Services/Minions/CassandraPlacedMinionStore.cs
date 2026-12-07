@@ -37,12 +37,18 @@ public class CassandraPlacedMinionStore : IPlacedMinionStore
     private bool initialized;
     private DateTime retryInitAfter;
     private Exception? initFailure;
+    /// <summary>Creates the table; replaceable because the driver needs a live cluster for it.</summary>
+    internal Func<Task> CreateTableIfMissing;
+    /// <summary>Whether the table has the column; replaceable because a driver row set cannot be built without a cluster.</summary>
+    internal Func<string, Task<bool>> ColumnExists;
 
     public CassandraPlacedMinionStore(ISession session, ILogger<CassandraPlacedMinionStore> logger)
     {
         this.session = session;
         this.logger = logger;
         table = CreateTable(session);
+        CreateTableIfMissing = () => table.CreateIfNotExistsAsync();
+        ColumnExists = HasColumn;
     }
 
     internal static Table<MinionRow> CreateTable(ISession session)
@@ -56,6 +62,7 @@ public class CassandraPlacedMinionStore : IPlacedMinionStore
             .Column(r => r.GeneratorTag, c => c.WithName("generator_tag"))
             .Column(r => r.Tier, c => c.WithName("tier"))
             .Column(r => r.SecondsBetweenActions, c => c.WithName("seconds_between_actions"))
+            .Column(r => r.ResourcesGenerated, c => c.WithName("resources_generated"))
             .Column(r => r.MaxStorage, c => c.WithName("max_storage"))
             .Column(r => r.Fuel, c => c.WithName("fuel"))
             .Column(r => r.Shipping, c => c.WithName("shipping"))
@@ -116,7 +123,7 @@ public class CassandraPlacedMinionStore : IPlacedMinionStore
     internal static MinionRow ToRow(Guid profileId, string key, PlacedMinion m) => new()
     {
         ProfileId = profileId, MinionKey = key, GeneratorTag = m.GeneratorTag, Tier = m.Tier,
-        SecondsBetweenActions = m.SecondsBetweenActions, MaxStorage = m.MaxStorage, Fuel = m.Fuel, Shipping = m.Shipping,
+        SecondsBetweenActions = m.SecondsBetweenActions, ResourcesGenerated = m.ResourcesGenerated, MaxStorage = m.MaxStorage, Fuel = m.Fuel, Shipping = m.Shipping,
         Upgrades = JsonConvert.SerializeObject(m.Upgrades), Storage = JsonConvert.SerializeObject(m.Storage),
         UnlockedSlots = m.UnlockedSlots, SeenAt = m.SeenAt
     };
@@ -124,7 +131,7 @@ public class CassandraPlacedMinionStore : IPlacedMinionStore
     internal static PlacedMinion ToMinion(MinionRow r) => new()
     {
         GeneratorTag = r.GeneratorTag, Type = PlacedMinionParser.TypeOf(r.GeneratorTag), Tier = r.Tier,
-        SecondsBetweenActions = r.SecondsBetweenActions, MaxStorage = r.MaxStorage, Fuel = r.Fuel, Shipping = r.Shipping,
+        SecondsBetweenActions = r.SecondsBetweenActions, ResourcesGenerated = r.ResourcesGenerated, MaxStorage = r.MaxStorage, Fuel = r.Fuel, Shipping = r.Shipping,
         Upgrades = JsonConvert.DeserializeObject<List<string>>(r.Upgrades ?? "[]") ?? [],
         Storage = JsonConvert.DeserializeObject<List<MinionStack>>(r.Storage ?? "[]") ?? [],
         UnlockedSlots = r.UnlockedSlots, Position = PlacedMinionKeys.PositionOf(r.MinionKey),
@@ -154,7 +161,9 @@ public class CassandraPlacedMinionStore : IPlacedMinionStore
     {
         try
         {
-            await table.CreateIfNotExistsAsync();
+            await CreateTableIfMissing();
+            // tables created before the column existed lack it; a failed add keeps the store uninitialized and is retried
+            await AddColumnIfMissing("resources_generated", "bigint");
             initialized = true;
             initFailure = null;
         }
@@ -167,6 +176,33 @@ public class CassandraPlacedMinionStore : IPlacedMinionStore
         }
     }
 
+    /// <summary>
+    /// Raw CQL because the driver's LINQ API cannot express ALTER TABLE. Pods start at the same time, so a concurrent add
+    /// of the same column by another pod is not an error.
+    /// </summary>
+    private async Task AddColumnIfMissing(string column, string type)
+    {
+        if (await ColumnExists(column))
+            return;
+        try
+        {
+            await session.ExecuteAsync(new SimpleStatement($"ALTER TABLE {TableName} ADD {column} {type};"));
+        }
+        catch (InvalidQueryException)
+        {
+            if (!await ColumnExists(column))
+                throw;
+        }
+    }
+
+    private async Task<bool> HasColumn(string column)
+    {
+        var rows = await session.ExecuteAsync(new SimpleStatement(
+            "SELECT column_name FROM system_schema.columns WHERE keyspace_name = ? AND table_name = ? AND column_name = ?;",
+            session.Keyspace, TableName, column));
+        return rows.FirstOrDefault() != null;
+    }
+
     public class MinionRow
     {
         public Guid ProfileId { get; set; }
@@ -174,6 +210,7 @@ public class CassandraPlacedMinionStore : IPlacedMinionStore
         public string GeneratorTag { get; set; } = "";
         public int Tier { get; set; }
         public double? SecondsBetweenActions { get; set; }
+        public long? ResourcesGenerated { get; set; }
         public int? MaxStorage { get; set; }
         public string? Fuel { get; set; }
         public string? Shipping { get; set; }
