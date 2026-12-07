@@ -28,6 +28,14 @@ public class TaskEstimate
     public double RawCoinsPerHour { get; set; }// before saturation penalty
     public double PersonalTrackedMinutes { get; set; }
     public double CommunityTrackedHours { get; set; }
+    /// <summary>
+    /// What the top players make: the community coins/hour plus how far the 95th percentile of the per player rates lies
+    /// above their pooled rate (see TopPlayersRate). Null without community data, for a personal headline, with fewer than 20
+    /// players of at least 1 hour, or when it is not above <see cref="CoinsPerHour"/>.
+    /// </summary>
+    public double? TopPlayersCoinsPerHour { get; set; }
+    /// <summary>Players of at least 1 hour behind <see cref="TopPlayersCoinsPerHour"/> ("top 5% of N players"), null when it is null.</summary>
+    public int? TopPlayersSampleSize { get; set; }
     public int Contributors { get; set; }
     public int CurrentDoers { get; set; }
     public int DoersChange20m { get; set; }

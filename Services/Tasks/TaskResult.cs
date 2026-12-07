@@ -106,6 +106,10 @@ public class MethodBreakdown
     /// Hours of player data used for calculation (0 if formula-based)
     /// </summary>
     public double TrackedHours { get; set; }
+    /// <summary>What the top players make per hour, see TaskEstimate.TopPlayersCoinsPerHour; null when not published.</summary>
+    public double? TopPlayersCoinsPerHour { get; set; }
+    /// <summary>Players behind <see cref="TopPlayersCoinsPerHour"/>, null when it is null.</summary>
+    public int? TopPlayersSampleSize { get; set; }
     /// <summary>
     /// Category for grouping (Fishing, Mining, Slayer, Dungeon, Farming, etc.)
     /// </summary>
