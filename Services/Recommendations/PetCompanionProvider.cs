@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Coflnet.Sky.Api.Client.Model;
 using Coflnet.Sky.PlayerState.Models;
+using GearPet = Coflnet.Sky.PlayerState.Models.GearPet;
 using Coflnet.Sky.PlayerState.Services;
 using Coflnet.Sky.PlayerState.Tasks;
 

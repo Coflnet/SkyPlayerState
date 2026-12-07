@@ -31,5 +31,8 @@ public class MinionStartupWiringTests
         services.GetRequiredService<Coflnet.Sky.Api.Client.Api.IFlipApi>().Should().NotBeNull();
         services.GetRequiredService<MinionCollectProvider>().Should().NotBeNull();
         services.GetRequiredService<MinionPlaceProvider>().Should().NotBeNull();
+        services.GetRequiredService<MinionSetupProvider>().Should().NotBeNull();
+        services.GetRequiredService<IMinionSetupCache>().Should().NotBeNull();
+        services.GetRequiredService<IMinionSetupEvaluator>().Should().BeOfType<ApiMinionSetupEvaluator>();
     }
 }

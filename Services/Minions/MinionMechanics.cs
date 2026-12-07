@@ -55,17 +55,20 @@ public static class MinionMechanics
         ["SNOW"] = 1,
     };
 
-    /// <summary>Multipliers of the resources per harvest; Inferno fuel is a 10 to 20 times roll, the middle is used. To verify.</summary>
+    /// <summary>Multipliers of the resources per harvest. Inferno fuels are not modelled (INFERNO_FUEL_BLOCK is a crafting ingredient). To verify.</summary>
     private static readonly Dictionary<string, double> OutputMults = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["TASTY_CHEESE"] = 2, ["CATALYST"] = 3, ["HYPER_CATALYST"] = 4, ["INFERNO_FUEL_BLOCK"] = 15,
+        ["CHEESE_FUEL"] = 2, ["CATALYST"] = 3, ["HYPER_CATALYST"] = 4,
     };
 
-    /// <summary>Speed boosts in percent of fuels and upgrades. Only used when the lore delay is missing. To verify.</summary>
+    /// <summary>
+    /// Speed boosts in percent of fuels and upgrades. Only used when the lore delay is missing. To verify. Type-agnostic: the fuel table
+    /// of SkyApi (<c>MinionSetupData</c>) has the same values plus the +5 % of Everburning Flame in Combat minions.
+    /// </summary>
     private static readonly Dictionary<string, double> SpeedBoostsPercent = new(StringComparer.OrdinalIgnoreCase)
     {
         ["COAL"] = 5, ["ENCHANTED_COAL"] = 10, ["ENCHANTED_CHARCOAL"] = 20, ["SOLAR_PANEL"] = 25, ["ENCHANTED_LAVA_BUCKET"] = 25,
-        ["MAGMA_BUCKET"] = 30, ["PLASMA_BUCKET"] = 35, ["EVERBURNING_FLAME"] = 40, ["HAMSTER_WHEEL"] = 50, ["FOUL_FLESH"] = 90,
+        ["MAGMA_BUCKET"] = 30, ["PLASMA_BUCKET"] = 35, ["EVERBURNING_FLAME"] = 35, ["HAMSTER_WHEEL"] = 50, ["FOUL_FLESH"] = 90,
         ["FLYCATCHER_UPGRADE"] = 20, ["MINION_EXPANDER"] = 5,
     };
 
@@ -82,7 +85,7 @@ public static class MinionMechanics
     private static readonly Dictionary<string, int> BlockForms = new(StringComparer.OrdinalIgnoreCase)
     {
         ["COAL"] = 9, ["IRON_INGOT"] = 9, ["GOLD_INGOT"] = 9, ["DIAMOND"] = 9, ["EMERALD"] = 9, ["REDSTONE"] = 9, ["INK_SACK:4"] = 9,
-        ["SLIME_BALL"] = 9, ["MELON"] = 9, ["WHEAT"] = 9, ["NETHER_STALK"] = 9, ["BONE"] = 9,
+        ["SLIME_BALL"] = 9, ["MELON"] = 9, ["WHEAT"] = 9,
         ["SNOW_BALL"] = 4, ["CLAY_BALL"] = 4, ["QUARTZ"] = 4, ["GLOWSTONE_DUST"] = 4,
     };
     /// <summary>Items one Super Compactor 3000 step turns into one enchanted item. To verify.</summary>

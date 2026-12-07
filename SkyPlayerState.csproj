@@ -29,7 +29,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Coflnet.Sky.Api.Client" Version="0.8.1" />
+    <PackageReference Include="Coflnet.Sky.Api.Client" Version="0.9.0" />
     <PackageReference Include="Coflnet.Sky.Settings.Client" Version="0.3.1" />
     <PackageReference Include="Coflnet.Sky.Sniper.Client" Version="0.14.0" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" Version="10.0.15" />

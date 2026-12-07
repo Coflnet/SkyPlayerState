@@ -20,6 +20,7 @@ public static class RecommendationProviderRegistry
         typeof(MinionProvider),
         typeof(MinionCollectProvider),
         typeof(MinionPlaceProvider),
+        typeof(MinionSetupProvider),
         typeof(BazaarSlotProvider),
         typeof(AuctionSlotsProvider),
         typeof(PetCompanionProvider),

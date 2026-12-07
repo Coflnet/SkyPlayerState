@@ -5,6 +5,8 @@ using System.Threading.Tasks;
 using AwesomeAssertions;
 using Coflnet.Sky.Api.Client.Model;
 using Coflnet.Sky.PlayerState.Models;
+using GearPet = Coflnet.Sky.PlayerState.Models.GearPet;
+using GearSnapshot = Coflnet.Sky.PlayerState.Models.GearSnapshot;
 using Coflnet.Sky.PlayerState.Tasks;
 using NUnit.Framework;
 using static Coflnet.Sky.PlayerState.Recommendations.RecommendationFixtures;
