@@ -379,10 +379,51 @@ public class HuntingGapTasksTests
 
     [TestCase("The Wasteland")]
     [TestCase("Forgotten Skull")]
+    [TestCase("Crimson Isle")]
     public void DiveGhast_WinsItsShard_CrimsonIsleMobsKeepTheRest(string zone)
     {
         Name(zone, new() { { "SHARD_DIVE_GHAST", 1 }, { "GHAST_TEAR", 2 } }).Should().Be("Dive Ghast (Hunting)");
         Name(zone, new() { { "ROTTEN_FLESH", 50 }, { "GHAST_TEAR", 2 } }).Should().Be("Crimson Isle Mobs");
+    }
+
+    /// <summary>
+    /// Over the Wasteland the scoreboard often shows the bare zone "Crimson Isle": 6 of 11 shard periods in 7 days
+    /// (2026-11-30..12-07) went to Crimson Isle Mobs or to no task.
+    /// </summary>
+    [Test]
+    public void DiveGhast_ProductionPeriodsAtTheBareCrimsonIsleZone()
+    {
+        Name("Crimson Isle", new() { { "GHAST_TEAR", 52 }, { "SULPHUR_ORE", 1 }, { "SHARD_DIVE_GHAST", 3 } })
+            .Should().Be("Dive Ghast (Hunting)");
+        Name("Crimson Isle", new() { { "SHARD_DIVE_GHAST", 1 }, { "PORK", 16 }, { "GHAST_TEAR", 2 } })
+            .Should().Be("Dive Ghast (Hunting)");
+    }
+
+    /// <summary>
+    /// Away from the Wasteland a Dive Ghast shard is no catch (Hunting Box withdrawal, trade, missed purchase): its value
+    /// must not take the period away from the activity done there.
+    /// </summary>
+    [Test]
+    public void DiveGhast_ShardsAtOtherCrimsonZones_DoNotTakeThePeriod()
+    {
+        Name("Stronghold", new() { { "MAGMA_FISH", 300 }, { "LUMP_OF_MAGMA", 40 }, { "SHARD_DIVE_GHAST", 2 } })
+            .Should().NotBe("Dive Ghast (Hunting)");
+        Name("Dragontail", new() { { "ROTTEN_FLESH", 200 }, { "GHAST_TEAR", 10 }, { "SHARD_DIVE_GHAST", 4 } })
+            .Should().Be("Crimson Isle Mobs");
+        Name("Scarleton", new() { { "SHARD_DIVE_GHAST", 64 } }).Should().NotBe("Dive Ghast (Hunting)");
+    }
+
+    /// <summary>
+    /// The public page showed no drops and 0 coins/h: below 3 contributors the estimate and the drop list fall back to
+    /// the formula, which was empty.
+    /// </summary>
+    [Test]
+    public void DiveGhast_FormulaFillsThePageWhileCommunityDataIsThin()
+    {
+        var task = Method("Dive Ghast (Hunting)");
+
+        TaskEstimator.FormulaRate(task, Prices).Should().BeApproximately(40 * 141_100, 1);
+        TaskEstimator.BuildDrops(task, null, 0, Prices).Select(d => d.ItemTag).Should().Equal("SHARD_DIVE_GHAST");
     }
 
     [Test]

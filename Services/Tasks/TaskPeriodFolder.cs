@@ -601,7 +601,8 @@ public class TaskPeriodFolder
     /// or <see cref="MethodTask.ObservedCostItemsForTest"/> (e.g. KISMET_FEATHER on a Catacombs floor), or any negative count
     /// of a task whose consumed items are all costs (Garden Visitors hand-ins). Any other negative count is dropped.
     /// Some gains are not loot of the task either: a Forge-only output the task's formula does not list as a
-    /// drop (<see cref="IsForeignForgeOutput"/>) or Crystal Nucleus loot outside that task (<see cref="IsForeignNucleusLoot"/>),
+    /// drop (<see cref="IsForeignForgeOutput"/>), Crystal Nucleus loot outside that task (<see cref="IsForeignNucleusLoot"/>), a
+    /// farming contest reward outside the Garden tasks (<see cref="JacobsContestRewards.IsForeign"/>),
     /// a supply of the task (<see cref="MethodTask.IsSupplyTag"/>: Pots of Honeycomb bought for lathering, 8 Behemoth pots
     /// booked as 168M of loot) and an input it also drops but that was bought in the same period (<see cref="IsBoughtInput"/>).
     /// </summary>
@@ -626,9 +627,18 @@ public class TaskPeriodFolder
             return task?.IsConsumedCost(tag, count, costTags) ?? false;
         if (task == null)
             return true;
-        return task.OwnsGain(tag) && !task.IsSupplyTag(tag, costTags) && !IsForeignForgeOutput(tag, task) && !IsForeignNucleusLoot(tag, task)
+        return task.OwnsGain(tag) && !task.IsSupplyTag(tag, costTags) && !IsForeignClaimLoot(tag, task)
             && !IsBoughtInput(tag, task, costTags, boughtSomething);
     }
+
+    /// <summary>
+    /// Loot claimed somewhere else that a short claim fragment carried into the task's session: a Forge output
+    /// (<see cref="IsForeignForgeOutput"/>), Crystal Nucleus loot (<see cref="IsForeignNucleusLoot"/>) or a farming contest
+    /// reward (<see cref="JacobsContestRewards.IsForeign"/>). The published drop list skips these too, so rows folded
+    /// before a rule existed stop showing them.
+    /// </summary>
+    internal static bool IsForeignClaimLoot(string tag, MethodTask task)
+        => IsForeignForgeOutput(tag, task) || IsForeignNucleusLoot(tag, task) || JacobsContestRewards.IsForeign(tag, task);
 
     /// <summary>
     /// A Forge-only output (<see cref="ForgeClaimsTask.Outputs"/>, e.g. a Mithril Plate or a Tungsten Key) in a task whose

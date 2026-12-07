@@ -122,6 +122,8 @@ public abstract class ProfitTask
     /// <summary>The SkyBlock island <see cref="Where"/> belongs to, or null if unknown (see SkyblockZones).</summary>
     protected string Island => SkyblockZones.IslandOfLocation(Where);
     public string IslandForTest => Island;
+    /// <summary><see cref="Island"/> for the accounting rules (which task earns an item, see <see cref="JacobsContestRewards"/>).</summary>
+    internal string HomeIsland => Island;
     /// <summary>Wiki page for <see cref="Island"/> (has the island's map), or null if unknown.</summary>
     protected string WhereWikiUrl => Island == "The Farming Islands"
         ? SkyblockZones.WikiPageUrl(Where == "The Barn" ? "The Barn" : "Mushroom Desert")

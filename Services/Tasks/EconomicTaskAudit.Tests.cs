@@ -88,8 +88,8 @@ public class EconomicTaskAuditTests
 
     /// <summary>
     /// Public tasks whose formula rate is 0 at any price: their estimate is 0 coins/h whenever their community data is too thin
-    /// (fewer than the minimum contributors). Pinned so a new task without a seed is a deliberate choice. Dive Ghast has no
-    /// sourced rate (16 periods with 1-3 shards each in 7 days, 2026-11-28).
+    /// (fewer than the minimum contributors). Pinned so a new task without a seed is a deliberate choice. Dive Ghast left
+    /// this list on 2026-12-07: unseeded, its public page showed no drops and 0 coins/h (seeded from production hunts).
     /// </summary>
     [Test]
     public void TasksWithoutAFormulaSeed_AreKnown()
@@ -106,7 +106,7 @@ public class EconomicTaskAuditTests
             "Barn Animals", "Farm and Barn Crops", "Critter Safari Party (Loot Share)", "Critter Safari: Haunted",
             "Critter Safari: Forest", "Critter Safari: Cavern", "Critter Safari: Icy",
             "Tewtil (Hunting)", "Sepialot and Goldolot (Hunting)", "Ant (Hunting)",
-            "Dive Ghast (Hunting)", "Pest", "Red Sand Mining", "Sand Mining"
+            "Pest", "Red Sand Mining", "Sand Mining"
         ]);
     }
 

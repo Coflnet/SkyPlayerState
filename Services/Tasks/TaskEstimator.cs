@@ -575,8 +575,10 @@ public class TaskEstimator
         if (agg == null || agg.WSeconds <= 0)
             return new AggregateRateParts(0, 0, 0, 1, 0, 0);
         var hours = agg.WSeconds / 3600.0;
-        var liveItemValue = LiveValue(agg.ItemCounts, prices);
-        var cost = task?.ScaledFormulaCost(agg.ItemCounts, hours, tag => UnitValue(tag, prices)) ?? 0;
+        var owned = OwnedCounts(task, agg.ItemCounts);
+        var liveItemValue = LiveValue(owned, prices);
+        var cost = task?.ScaledFormulaCost(owned, hours, tag => UnitValue(tag, prices)) ?? 0;
+        // drift compares all stored counts with their fold time reference, which holds the foreign loot too
         var driftScale = DriftScale(MarketValue(agg.ItemCounts, prices), agg.RefItemValue, agg.ItemRefValue, agg.LegacyRefValue);
         var residual = agg.ResidualCoins * driftScale;
         var rare = RarePoolCoins(agg, prices, driftScale);
@@ -641,8 +643,9 @@ public class TaskEstimator
             return 0;
         var hours = wSeconds / 3600.0;
         var decayedCounts = (row.ItemCounts ?? new()).ToDictionary(e => e.Key, e => e.Value * decay);
-        var liveItemValue = LiveValue(decayedCounts, prices);
-        var cost = task?.ScaledFormulaCost(decayedCounts, hours, tag => UnitValue(tag, prices)) ?? 0;
+        var owned = OwnedCounts(task, decayedCounts);
+        var liveItemValue = LiveValue(owned, prices);
+        var cost = task?.ScaledFormulaCost(owned, hours, tag => UnitValue(tag, prices)) ?? 0;
         var legacy = TaskAggregateService.IsLegacyRef(row.ItemCounts, row.ItemRefValues);
         var itemRefValue = (row.ItemRefValues?.Values.Sum() ?? 0) * decay;
         var driftScale = DriftScale(MarketValue(decayedCounts, prices), row.RefItemValue * decay, itemRefValue, legacy);
@@ -692,6 +695,18 @@ public class TaskEstimator
         if (PseudoItems.IsCost(tag) && !TaskRateOptions.FullValueRates)
             return LivePrice(tag, prices);
         return CoinValueRegistry.TryGetNonMarketValue(tag, out var value) ? value : LivePrice(tag, prices);
+    }
+
+    /// <summary>
+    /// The stored counts the rate values: without loot claimed elsewhere (<see cref="TaskPeriodFolder.IsForeignClaimLoot"/>)
+    /// that rows folded before its rule still hold, like the published drop list (<see cref="BuildDrops"/>).
+    /// </summary>
+    internal static Dictionary<string, double> OwnedCounts(MethodTask task, Dictionary<string, double> counts)
+    {
+        if (task == null || counts == null)
+            return counts;
+        return new Dictionary<string, double>(
+            counts.Where(e => e.Value <= 0 || !TaskPeriodFolder.IsForeignClaimLoot(e.Key, task)), counts.Comparer);
     }
 
     /// <summary>Coin value of the counts at <see cref="UnitValue"/>, costs (negative counts) included.</summary>
@@ -819,6 +834,9 @@ public class TaskEstimator
             ContributionPerHour = -valuePerHour
         };
 
+    private static bool IsPublishableDrop(string tag, double count, MethodTask task)
+        => count > 0 && !PseudoItems.IsPseudo(tag) && !TaskPeriodFolder.IsForeignClaimLoot(tag, task);
+
     /// <summary>Most drops listed per task in the public breakdown.</summary>
     internal const int PublishedDropLimit = 20;
 
@@ -845,8 +863,9 @@ public class TaskEstimator
         var hours = wSeconds / 3600.0;
         // pseudo tags (purchase evidence, dungeon runs, costs) are accounting signal, never drops shown to users; consumed
         // items (negative counts: hand-ins, keys, eyes) are costs, not drops at a negative rate
-        // most valuable first: by count, cheap bulk items pushed the valuable low count drops out of the list
-        foreach (var (tag, count) in itemCounts.Where(e => e.Value > 0 && !PseudoItems.IsPseudo(e.Key))
+        // most valuable first: by count, cheap bulk items pushed the valuable low count drops out of the list.
+        // Loot claimed elsewhere is no drop of the task (the folder drops it; older rows may still hold it).
+        foreach (var (tag, count) in itemCounts.Where(e => IsPublishableDrop(e.Key, e.Value, task))
                      .OrderByDescending(e => e.Value * (prices?.GetValueOrDefault(e.Key) ?? 0)).ThenByDescending(e => e.Value)
                      .Take(PublishedDropLimit))
         {
