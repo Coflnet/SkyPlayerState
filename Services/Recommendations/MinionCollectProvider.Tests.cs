@@ -137,6 +137,37 @@ public class MinionCollectProviderTests
         store.Reads.Should().Be(0);
     }
 
+    private void OpenPass(ExtractedInfo info, int opened, DateTime previousSeen)
+    {
+        info.MinionCounts[Profile] = new MinionCountReading { Placed = 10, Max = 31, SeenAt = Now };
+        info.MinionsSeenAt[Profile] = previousSeen;
+        for (var i = 0; i < opened; i++)
+            MinionScans.Opened(info, Minion(i, 1, seen: Now));
+        info.MinionsSeenAt[Profile] = Now;
+    }
+
+    [Test]
+    public async Task RefreshPassInProgress_ShowsTheCountOnTheScanStep()
+    {
+        Rows(Minion(1, 10));
+
+        var scan = (await Evaluate(Ctx(setup: i => OpenPass(i, 4, Now - TimeSpan.FromDays(9))))).Single();
+
+        scan.Id.Should().Be("minion_collect:refresh");
+        scan.Type.Should().Be(RecommendationTypes.Scan);
+        (scan.Steps.Single().Done, scan.Steps.Single().Total).Should().Be((4, 10));
+        scan.Summary.Should().NotContain("4").And.NotContain("9 d");
+        store.Reads.Should().BeLessThanOrEqualTo(1, "only the highlight list reads, through the cache");
+    }
+
+    [Test]
+    public async Task FirstScanPassInProgress_SuppressesCollectAdvice()
+    {
+        Rows(Minion(1, 10));
+
+        (await Evaluate(Ctx(setup: i => OpenPass(i, 4, Now - CassandraPlacedMinionStore.Ttl - TimeSpan.FromDays(1))))).Should().BeEmpty();
+    }
+
     [Test]
     public async Task StampBeyondTheRowTtl_LeavesTheScanToMinionScan()
         => (await Evaluate(Ctx(stamp: Now - CassandraPlacedMinionStore.Ttl - TimeSpan.FromDays(1)))).Should().BeEmpty();

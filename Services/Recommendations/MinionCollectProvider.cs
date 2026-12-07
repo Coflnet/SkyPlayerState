@@ -36,15 +36,25 @@ public class MinionCollectProvider(IPlacedMinionCache cache, IDerpySchedule sche
     {
         if (ctx.Preferences.IsKindHidden(Kinds[0], ctx.Now) || ctx.PreferencesDegraded || ctx.ProfileId == Guid.Empty)
             return [];
+        if (MinionScans.Active(ctx.Info, ctx.ProfileId, ctx.Now) is { } scan)
+            return scan.Refresh ? [await RefreshPassScan(ctx, scan)] : [];
         if (ctx.Info?.MinionsSeenAt?.TryGetValue(ctx.ProfileId, out var seenAt) != true || ctx.Now - seenAt > CassandraPlacedMinionStore.Ttl)
             return [];
         if (ctx.Now - seenAt > MinionRowFilter.RowMaxAge)
-            return [RefreshScan(ctx, seenAt)];
+            return [RefreshScanItem($"Open your minions again, last seen {(int)(ctx.Now - seenAt).TotalDays} d ago", seenAt, null)];
         var outlook = await schedule.GetOutlook();
         var cached = await cache.Get(ctx.ProfileId, seenAt);
         var usable = MinionRowFilter.Usable(cached.Rows, ctx.Now, p => IsForgotten(ctx, p));
         var items = await Build(ctx, outlook, usable, seenAt);
         return Delayed(items, cached.ThrottledUntil);
+    }
+
+    /// <summary>The refresh scan while a pass is open: progress on the step, the minions still to open for the highlight.</summary>
+    private async Task<Recommendation> RefreshPassScan(RecommendationContext ctx, ActiveMinionScan scan)
+    {
+        var item = RefreshScanItem("Your minion rows are older than a week, open each minion to refresh them", null, scan);
+        item.Positions = await MinionScanPositions.StillToOpen(cache, ctx);
+        return item;
     }
 
     private static bool IsForgotten(RecommendationContext ctx, MinionPosition position)
@@ -223,12 +233,12 @@ public class MinionCollectProvider(IPlacedMinionCache cache, IDerpySchedule sche
         return value == null ? null : new ValueEstimate { OneOffProfit = value, Confidence = "low", Basis = "formula" };
     }
 
-    private static Recommendation RefreshScan(RecommendationContext ctx, DateTime seenAt) => new()
+    /// <summary>The scan asking for a fresh look; <paramref name="scan"/> is the open pass, whose count the step shows.</summary>
+    private static Recommendation RefreshScanItem(string summary, DateTime? seenAt, ActiveMinionScan? scan) => new()
     {
-        Kind = Kind, Id = RefreshId, Type = RecommendationTypes.Scan, Title = "Open your minions again",
-        Summary = $"Open your minions again, last seen {(int)(ctx.Now - seenAt).TotalDays} d ago",
+        Kind = Kind, Id = RefreshId, Type = RecommendationTypes.Scan, Title = "Open your minions again", Summary = summary,
         OnClick = TravelStep.PrivateIsland.WarpCommand, DataState = DataStates.Stale, DataSeenAt = seenAt,
-        Steps = [new GuideStep { Text = "Open each of your minions", Status = GuideStepStatus.Todo }]
+        Steps = [MinionProvider.ProgressStep("Open each of your minions", scan)]
     };
 
     private static string Plural(int count) => count == 1 ? "minion" : "minions";

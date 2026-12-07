@@ -33,6 +33,7 @@ public class PlacedMinionListener : UpdateListener
             return;
         var info = args.currentState.ExtractedInfo;
         await args.GetService<IPlacedMinionStore>().Record(info.CurrentProfileId, minion);
+        MinionScans.Opened(info, minion); // before MarkSeen, it reads the previous seen time
         MarkSeen(info, minion.SeenAt);
         Logger.LogDebug("Recorded {tag} of {playerId} at {position}", minion.GeneratorTag, args.currentState.PlayerId, minion.Position);
     }
@@ -45,6 +46,7 @@ public class PlacedMinionListener : UpdateListener
         if (IsOnAnotherIsland(info))
             return;
         MinionCountTab.Store(info, info.CurrentProfileId, reading, SeenAt(args.msg));
+        MinionScans.FinishIfComplete(info, info.CurrentProfileId);
     }
 
     /// <summary>The widget shows the island the player is on: another player's island or a different world has other numbers. An unknown location counts as the own island.</summary>

@@ -338,6 +338,7 @@ public class ExtractedInfo
         LastSackMessageAt = extractedInfo.LastSackMessageAt;
         MinionsSeenAt = extractedInfo.MinionsSeenAt == null ? new() : new Dictionary<Guid, DateTime>(extractedInfo.MinionsSeenAt);
         MinionCounts = extractedInfo.MinionCounts == null ? new() : extractedInfo.MinionCounts.ToDictionary(c => c.Key, c => new MinionCountReading { Placed = c.Value.Placed, Max = c.Value.Max, SeenAt = c.Value.SeenAt });
+        MinionScans = extractedInfo.MinionScans == null ? new() : extractedInfo.MinionScans.ToDictionary(c => c.Key, c => new MinionScanPass(c.Value));
         AuctionSlots = extractedInfo.AuctionSlots == null ? new() : extractedInfo.AuctionSlots.ToDictionary(c => c.Key, c => new AuctionSlotsReading(c.Value));
         ObservedBazaarOrderLimit = extractedInfo.ObservedBazaarOrderLimit;
         ForgeSlots = extractedInfo.ForgeSlots == null ? new() : extractedInfo.ForgeSlots.ToDictionary(c => c.Key, c => new ForgeSlotsReading(c.Value));
@@ -569,6 +570,9 @@ public class ExtractedInfo
     /// <summary>Per profile id, the Heart of the Mountain tier the menu showed (see <see cref="Tasks.HotmTiers"/>).</summary>
     [Key(101)]
     public Dictionary<Guid, HotmTierReading> HotmTiers { get; set; } = new();
+    /// <summary>Per profile id, the minion scan pass in progress or last finished (see <see cref="Services.MinionScans"/>).</summary>
+    [Key(104)]
+    public Dictionary<Guid, MinionScanPass> MinionScans { get; set; } = new();
     /// <summary>Per profile id, what the bank menus showed (see <see cref="Services.BankParser"/>). Key 99 is reserved for a later bank field.</summary>
     [Key(98)]
     public Dictionary<Guid, BankReading> Bank { get; set; } = new();
@@ -776,6 +780,43 @@ public class AuctionSlotsReading
     /// <summary>Ended auctions waiting to be claimed.</summary>
     [IgnoreMember]
     public int Waiting => Sold + Expired + Ended;
+}
+
+/// <summary>
+/// One pass of opening the minions: which minion keys were opened since it started. Tells the advisor "n of m opened"
+/// without reading the placed_minions table.
+/// </summary>
+[MessagePackObject]
+public class MinionScanPass
+{
+    public MinionScanPass() { }
+
+    public MinionScanPass(MinionScanPass other)
+    {
+        StartedAt = other.StartedAt;
+        LastOpenedAt = other.LastOpenedAt;
+        Refresh = other.Refresh;
+        Finished = other.Finished;
+        PreviousSeenAt = other.PreviousSeenAt;
+        Keys = other.Keys == null ? new() : new List<string>(other.Keys);
+    }
+
+    [Key(0)]
+    public DateTime StartedAt { get; set; }
+    [Key(1)]
+    public DateTime LastOpenedAt { get; set; }
+    /// <summary>The pass started because rows were older than 7 days (the first scan of a profile is not a refresh).</summary>
+    [Key(2)]
+    public bool Refresh { get; set; }
+    /// <summary>Every placed minion was opened; the pass is never shown again.</summary>
+    [Key(3)]
+    public bool Finished { get; set; }
+    /// <summary>The profile's last menu time before the pass started; rows seen long before it are ghosts of earlier placements. Null on a first scan.</summary>
+    [Key(5)]
+    public DateTime? PreviousSeenAt { get; set; }
+    /// <summary>Distinct row keys (<c>x,y,z</c> or <c>sig:...</c>) of the minions opened in this pass.</summary>
+    [Key(4)]
+    public List<string> Keys { get; set; } = new();
 }
 
 /// <summary>Placed and unlocked minion slots as the tab list showed them at <see cref="SeenAt"/>.</summary>

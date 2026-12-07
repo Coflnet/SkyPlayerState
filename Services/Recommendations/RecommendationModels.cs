@@ -109,6 +109,11 @@ public class Recommendation
     public string StartAsGoal { get; set; }
     /// <summary>One line while in progress.</summary>
     public string LiveStatus { get; set; }
+    /// <summary>
+    /// World positions (own island blocks) the mod may highlight while this item is focused; the open minion scan lists the
+    /// minions still to open. Null for every other item.
+    /// </summary>
+    public List<GuidePosition> Positions { get; set; }
     public List<TaskRequirement> Requirements { get; set; }
     public List<RequiredItem> RequiredItems { get; set; }
     /// <summary>Companion: "kind:id" it accompanies.</summary>
@@ -171,6 +176,14 @@ public static class RecommendationActions
     public const string UntilDerpy = "until_derpy";
     /// <summary>Stop waiting for Derpy and collect everything now.</summary>
     public const string ResumeCollect = "resume_collect";
+}
+
+/// <summary>A block position in the world.</summary>
+public class GuidePosition
+{
+    public int X { get; set; }
+    public int Y { get; set; }
+    public int Z { get; set; }
 }
 
 /// <summary>A step with progress (TaskStep has no status, so it cannot show progress).</summary>

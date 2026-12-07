@@ -493,6 +493,7 @@ public class RecommendationFocusService
         item.Kind, item.Id, item.Type, item.Title, item.Summary, item.Affordable,
         DueAt = DueMinute(item),
         Live = item.LiveStatus != null,
+        Positions = item.Positions?.Select(p => $"{p.X},{p.Y},{p.Z}"),
         Steps = item.Steps?.Select(s => new { s.Text, s.Status, s.Done, s.Total }),
         Value = HashValue(item.Value)
     };

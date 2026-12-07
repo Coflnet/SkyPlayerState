@@ -84,6 +84,12 @@ mod ──HTTP──────> SkyApi ───────────┘  c
   upgrade change and live up to 180 days: consumers (8b) must act on recently seen rows only (`SeenAt`). The store uses the
   driver's LINQ mapping (`Table<MinionRow>`, no prepared CQL). The listener also sets `ExtractedInfo.MinionsSeenAt`
   (profile id to last menu time, key 89); `MinionProvider` (`minion_scan`) decides from it alone.
+  Scan progress (WP8d): `ExtractedInfo.MinionScans` (key 104, `MinionScanPass` per profile) is maintained by
+  `PlacedMinionListener` via `Services/Minions/MinionScans.cs`; `MinionProvider` and the refresh scan of
+  `MinionCollectProvider` fill `GuideStep.Done/Total` from it (n opened of the tab count's placed value, `MinionCounts`);
+  SkyModCommands `GuideDisplayRenderer.Progress` prints "(n/m)" / "(n opened)". `Recommendation.Positions`
+  (`MinionScanPositions`, from `IPlacedMinionCache`) lists the last scan's minions still to open (row batch filter, forgotten positions dropped, only with a fresh "Your Island" zone); SkyModCommands `GuideHighlights` sends
+  them as `highlightBlocks` (see the 8d row in plan.md).
 - Auction slots (WP6): `ManageAuctionsListener` + `ManageAuctionsParser` count the own auctions (running, sold, expired, ended with unknown outcome, and co-op members' as "others") of the
   "Manage Auctions" menu per profile into `ExtractedInfo.AuctionSlots` (key 95); `AuctionSlotsProvider` (`auction_slots`) reads
   only that (no side table, no SkyApi auctions call). The slot limit is not shown by the menu, it is the constant
