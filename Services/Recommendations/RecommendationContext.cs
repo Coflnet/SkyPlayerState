@@ -27,14 +27,15 @@ public sealed class RecommendationContext
     private readonly bool taskListAllowed;
 
     public RecommendationContext(string playerName, StateObject state, DateTime now, RecommendationPreferences preferences,
-        Dictionary<string, long> prices, IRecommendationTaskSource taskSource)
-        : this(playerName, state, now, preferences, prices, new TaskMemo(taskSource), true)
+        Dictionary<string, long> prices, IRecommendationTaskSource taskSource, Dictionary<string, long>? buyPrices = null)
+        : this(playerName, state, now, preferences, prices, new TaskMemo(taskSource), true, buyPrices)
     {
     }
 
     private RecommendationContext(string playerName, StateObject state, DateTime now, RecommendationPreferences preferences,
-        Dictionary<string, long> prices, TaskMemo memo, bool taskListAllowed)
+        Dictionary<string, long> prices, TaskMemo memo, bool taskListAllowed, Dictionary<string, long>? buyPrices)
     {
+        BuyPrices = buyPrices ?? new Dictionary<string, long>();
         PlayerName = playerName;
         State = state;
         Now = now;
@@ -59,6 +60,11 @@ public sealed class RecommendationContext
     public RecommendationPreferences Preferences { get; }
     /// <summary>Cached clean prices.</summary>
     public Dictionary<string, long> Prices { get; }
+    /// <summary>
+    /// Instant-buy price of every bazaar product (key present = it is a bazaar product), 0 when it has no buy offer.
+    /// Same fetch and cache as <see cref="Prices"/>, no extra call. Empty when the bazaar data is unavailable.
+    /// </summary>
+    public Dictionary<string, long> BuyPrices { get; }
     /// <summary>False in the focus scope.</summary>
     public bool HasTasks => memo.Source != null;
     /// <summary>The preferences could not be read; <see cref="Preferences"/> is a last-known copy or empty.</summary>
@@ -93,14 +99,14 @@ public sealed class RecommendationContext
 
     /// <summary>The same context with <see cref="AllTasks"/> allowed or not; the memo is shared.</summary>
     internal RecommendationContext WithTaskList(bool allowed)
-        => new(PlayerName, State, Now, Preferences, Prices, memo, allowed) { PreferencesDegraded = PreferencesDegraded };
+        => new(PlayerName, State, Now, Preferences, Prices, memo, allowed, BuyPrices) { PreferencesDegraded = PreferencesDegraded };
 
     /// <summary>
     /// The focus scope of this context: same state, preferences and prices, but no task source, so nothing can
     /// build <see cref="TaskParams"/>.
     /// </summary>
     public RecommendationContext WithoutTasks()
-        => new(PlayerName, State, Now, Preferences, Prices, new TaskMemo(null), true) { PreferencesDegraded = PreferencesDegraded };
+        => new(PlayerName, State, Now, Preferences, Prices, new TaskMemo(null), true, BuyPrices) { PreferencesDegraded = PreferencesDegraded };
 
     /// <summary>Shares task results between all providers of one evaluation.</summary>
     private sealed class TaskMemo(IRecommendationTaskSource source)

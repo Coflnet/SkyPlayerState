@@ -190,7 +190,10 @@ public static class BankParser
         return true;
     }
 
-    /// <summary>"11h", "2h 30m", "45m" or "11 Hours" as a span; null when it holds no unit.</summary>
+    /// <summary>The longest countdown taken as real: the interest countdown is at most one season (31 h), so two days is generous.</summary>
+    public static readonly TimeSpan MaxDuration = TimeSpan.FromDays(2);
+
+    /// <summary>"11h", "2h 30m", "45m" or "11 Hours" as a span; null when it holds no unit, a number is too large or the total exceeds <see cref="MaxDuration"/>.</summary>
     public static TimeSpan? ParseDuration(string? text)
     {
         var parts = Duration.Matches(text ?? "");
@@ -198,7 +201,13 @@ public static class BankParser
             return null;
         var total = TimeSpan.Zero;
         foreach (Match part in parts)
-            total += TimeSpan.FromSeconds(long.Parse(part.Groups[1].Value) * UnitSeconds(part.Groups[2].Value.ToLowerInvariant()));
+        {
+            if (!long.TryParse(part.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var amount) || amount > MaxDuration.TotalSeconds)
+                return null;
+            total += TimeSpan.FromSeconds(amount * UnitSeconds(part.Groups[2].Value.ToLowerInvariant()));
+            if (total > MaxDuration)
+                return null;
+        }
         return total;
     }
 

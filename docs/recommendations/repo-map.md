@@ -98,6 +98,10 @@ mod ──HTTP──────> SkyApi ───────────┘  c
   account = 20%, deposit view time); `BankProvider` (`bank`, group "Coins") reads only that. Interest is paid at each SkyBlock season start
   (every 31 h, `BankInterest.NextPayout` via `SkyblockCalendar`), the menu countdown is hour-rounded and unused. Open it with `/bank`
   (SkyBlock menu "Personal Bank" item) or a Banker in the Hub.
+- Garden visitors (WP9): `VisitorListener` + `VisitorParser` read a visitor's menu (title = visitor name, items "Accept Offer"/"Refuse Offer") and the
+  "Visitor's Logbook" per profile into `ExtractedInfo.Visitors` (key 102); `GardenVisitorsProvider` (`garden_visitors`, group "Garden") values offers
+  with `VisitorValuation` (copper x `CopperValue.Current` + priceable item rewards - price of requested items, bazaar instant-buy price for items to buy via `RecommendationContext.BuyPrices`) and
+  reads only state. Offers expire after 8 min or on the "OFFER ACCEPTED" chat line (`VisitorParser.OfferLifetime`). Fixtures `Mock/visitorOffers.json`, `Mock/visitorLogbook.json`.
 - Update order: SkyApi may defer an inventory update by up to ~6 s (waiting for the user id), so an older update can
   reach Kafka after a newer one. `UpdateMessage.ReceivedAt` (when the mod's request started) is the real order.
   **A listener that overwrites stored data last-write-wins must compare `ReceivedAt`** and skip the write when the

@@ -47,23 +47,40 @@ public class RecommendationContextFactory : IRecommendationContextFactory
         var taskContext = state == null ? await tasks.BuildContext(playerName, ct) : tasks.ContextFor(playerName, state, ct);
         var prefs = await preferences.Read(taskContext.PlayerUuid, ct, allowFresh: forPush);
         var source = new PlayerTaskSource(tasks, taskContext);
-        return new RecommendationContext(playerName, taskContext.State, time.GetUtcNow().UtcDateTime, prefs.Preferences, await pricesTask, source)
+        var (marketPrices, buyPrices) = await pricesTask;
+        return new RecommendationContext(playerName, taskContext.State, time.GetUtcNow().UtcDateTime, prefs.Preferences, marketPrices, source, buyPrices)
         {
             PreferencesDegraded = prefs.Degraded
         };
     }
 
-    private async Task<Dictionary<string, long>> LoadPrices(CancellationToken ct)
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PriceSet, ConvertedPrices> ConvertedSets = new();
+
+    private sealed record ConvertedPrices(Dictionary<string, long> Prices, Dictionary<string, long> BuyPrices);
+
+    /// <summary>
+    /// The whole-coin prices of a price set, converted once per set and shared by every context built from it (providers
+    /// only read them), so caches keyed by the dictionary instance (readable names of the visitor prices) hit across evaluations.
+    /// </summary>
+    internal static (Dictionary<string, long> Prices, Dictionary<string, long> BuyPrices) Converted(PriceSet set)
+    {
+        var converted = ConvertedSets.GetValue(set, s => new ConvertedPrices(ToLongs(s.Prices), ToLongs(s.BazaarBuyPrices)));
+        return (converted.Prices, converted.BuyPrices);
+    }
+
+    private static Dictionary<string, long> ToLongs(Dictionary<string, double> source) => source.ToDictionary(p => p.Key, p => (long)p.Value);
+
+    private async Task<(Dictionary<string, long> Prices, Dictionary<string, long> BuyPrices)> LoadPrices(CancellationToken ct)
     {
         try
         {
-            var all = await prices.GetPrices(ct).WaitAsync(PricesTimeout, ct);
-            return all.ToDictionary(p => p.Key, p => (long)p.Value);
+            var set = await prices.GetPriceSet(ct).WaitAsync(PricesTimeout, ct);
+            return Converted(set);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             logger.LogWarning(e, "prices unavailable for recommendations");
-            return new Dictionary<string, long>();
+            return (new Dictionary<string, long>(), new Dictionary<string, long>());
         }
     }
 

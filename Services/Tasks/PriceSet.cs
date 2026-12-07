@@ -9,8 +9,10 @@ namespace Coflnet.Sky.PlayerState.Tasks;
 /// <summary>Merged prices of one fetch. Incomplete when a source has no price data at all (not even a last good one).</summary>
 public sealed class PriceSet
 {
-    public PriceSet(Dictionary<string, double> prices, bool isComplete, DateTime fetchedAt, DateTime checkedAt, TimeSpan cacheTtl, PriceFingerprint fingerprint)
+    public PriceSet(Dictionary<string, double> prices, bool isComplete, DateTime fetchedAt, DateTime checkedAt, TimeSpan cacheTtl, PriceFingerprint fingerprint,
+        Dictionary<string, double>? bazaarBuyPrices = null)
     {
+        BazaarBuyPrices = bazaarBuyPrices ?? new Dictionary<string, double>();
         CheckedAt = checkedAt;
         Prices = prices;
         IsComplete = isComplete;
@@ -20,6 +22,11 @@ public sealed class PriceSet
     }
 
     public Dictionary<string, double> Prices { get; }
+    /// <summary>
+    /// Every bazaar product of the same fetch as <see cref="Prices"/> with its instant-buy price; 0 when the product has
+    /// no buy offer. Presence of the key means "is a bazaar product". Empty without bazaar data.
+    /// </summary>
+    public Dictionary<string, double> BazaarBuyPrices { get; }
     public bool IsComplete { get; }
     /// <summary>The older of the two sources' last successful fetches, so an outage shows as age.</summary>
     public DateTime FetchedAt { get; }

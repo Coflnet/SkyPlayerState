@@ -24,6 +24,7 @@ public static class RecommendationProviderRegistry
         typeof(AuctionSlotsProvider),
         typeof(PetCompanionProvider),
         typeof(BankProvider),
+        typeof(GardenVisitorsProvider),
     ];
 
     /// <summary>Registers the providers as singletons, the engine, the focus service and their stores.</summary>

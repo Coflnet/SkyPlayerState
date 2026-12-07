@@ -191,7 +191,7 @@ public class BankProvider : IRecommendationProvider
     private static string Scaled(double value, string format, string unit) => value.ToString(format, CultureInfo.InvariantCulture) + unit;
 
     /// <summary>Two significant digits, so a purse that moves by a few coins does not change the title.</summary>
-    private static double Rounded(double value)
+    internal static double Rounded(double value)
     {
         if (value < 100)
             return value;

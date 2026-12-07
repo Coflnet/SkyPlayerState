@@ -137,7 +137,7 @@ public class TaskPriceService
         lock (gate)
         {
             var previous = current ?? Build(null, DateTime.MinValue, null, DateTime.MinValue, true);
-            current = new PriceSet(previous.Prices, previous.IsComplete, previous.FetchedAt, DateTime.UtcNow, DegradedCacheDuration, previous.Fingerprint);
+            current = new PriceSet(previous.Prices, previous.IsComplete, previous.FetchedAt, DateTime.UtcNow, DegradedCacheDuration, previous.Fingerprint, previous.BazaarBuyPrices);
             forceStale = false;
             return current;
         }
@@ -189,7 +189,19 @@ public class TaskPriceService
         var complete = bazaar != null && clean != null;
         var fetchedAt = OldestSuccess(bazaar != null ? bazaarAt : null, clean != null ? cleanAt : null) ?? now;
         return new PriceSet(prices, complete, fetchedAt, now, degraded || !complete ? DegradedCacheDuration : CacheDuration,
-            PriceFingerprint.Of(prices, fetchedAt));
+            PriceFingerprint.Of(prices, fetchedAt), BuyPricesOf(bazaar));
+    }
+
+    /// <summary>The instant-buy price of every bazaar product (0 without a buy offer), from the list the sell prices come from.</summary>
+    private static Dictionary<string, double> BuyPricesOf(IEnumerable<ItemPrice> bazaar)
+    {
+        var result = new Dictionary<string, double>();
+        foreach (var item in bazaar ?? [])
+        {
+            if (item?.ProductId != null)
+                result[item.ProductId] = item.BuyPrice > 0 ? (double)item.BuyPrice : 0;
+        }
+        return result;
     }
 
     private static DateTime? OldestSuccess(DateTime? first, DateTime? second)

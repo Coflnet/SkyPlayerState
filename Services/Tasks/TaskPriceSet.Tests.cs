@@ -52,6 +52,19 @@ public class TaskPriceSetTests
     }
 
     [Test]
+    public async Task PriceSet_HoldsTheBazaarBuyPrices_ZeroWithoutABuyOffer_AndNoneForCleanOnlyItems()
+    {
+        bazaar.Setup(b => b.GetAllPricesAsync(0, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ItemPrice { ProductId = "A", SellPrice = 10, BuyPrice = 12 }, new ItemPrice { ProductId = "B", SellPrice = 5, BuyPrice = 0 }]);
+        CleanReturns(("C", 400));
+
+        var set = await Service().GetPriceSet();
+
+        set.BazaarBuyPrices.Should().BeEquivalentTo(new Dictionary<string, double> { ["A"] = 12, ["B"] = 0 });
+        set.Prices.Should().ContainKey("C");
+    }
+
+    [Test]
     public async Task CleanPrice_DoesNotOverrideBazaarAndCopperIsSet()
     {
         CopperValue.Set(new CopperValueInfo { CoinsPerCopper = 9, IsFallback = false });

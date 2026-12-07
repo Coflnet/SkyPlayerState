@@ -343,6 +343,7 @@ public class ExtractedInfo
         ForgeSlots = extractedInfo.ForgeSlots == null ? new() : extractedInfo.ForgeSlots.ToDictionary(c => c.Key, c => new ForgeSlotsReading(c.Value));
         HotmTiers = extractedInfo.HotmTiers == null ? new() : extractedInfo.HotmTiers.ToDictionary(c => c.Key, c => new HotmTierReading(c.Value));
         Bank = extractedInfo.Bank == null ? new() : extractedInfo.Bank.ToDictionary(c => c.Key, c => new BankReading(c.Value));
+        Visitors = extractedInfo.Visitors == null ? new() : extractedInfo.Visitors.ToDictionary(c => c.Key, c => new VisitorsReading(c.Value));
     }
 
     /// <summary>
@@ -571,6 +572,12 @@ public class ExtractedInfo
     /// <summary>Per profile id, what the bank menus showed (see <see cref="Services.BankParser"/>). Key 99 is reserved for a later bank field.</summary>
     [Key(98)]
     public Dictionary<Guid, BankReading> Bank { get; set; } = new();
+    /// <summary>
+    /// Per profile id, the Garden visitor offers the visitor menus showed and the Visitor's Logbook countdown (see
+    /// <see cref="Services.VisitorParser"/>). Key 103 may be taken by WP8c.
+    /// </summary>
+    [Key(102)]
+    public Dictionary<Guid, VisitorsReading> Visitors { get; set; } = new();
 }
 
 /// <summary>
@@ -1031,6 +1038,92 @@ public class SackMessageMark
     public long Hash { get; set; }
     [Key(1)]
     public DateTime At { get; set; }
+}
+
+/// <summary>The Garden visitors of one profile: the offers opened since they were last read and the logbook's countdown.</summary>
+[MessagePackObject]
+public class VisitorsReading
+{
+    public VisitorsReading() { }
+    public VisitorsReading(VisitorsReading other)
+    {
+        Offers = other.Offers?.Select(o => new VisitorOffer(o)).ToList() ?? [];
+        LogbookSeenAt = other.LogbookSeenAt;
+        NextVisitorAt = other.NextVisitorAt;
+        VisitorIntervalSeconds = other.VisitorIntervalSeconds;
+    }
+
+    /// <summary>One entry per visitor name, the latest view of its offer menu. Entries expire, see <see cref="Services.VisitorParser.OfferLifetime"/>.</summary>
+    [Key(0)]
+    public List<VisitorOffer> Offers { get; set; } = [];
+    /// <summary>When the Visitor's Logbook was read; default when never.</summary>
+    [Key(1)]
+    public DateTime LogbookSeenAt { get; set; }
+    /// <summary>When the next visitor arrives according to the logbook ("Next Visitor: 2m 59s" counted from the view); null when it showed none. An upper bound: harvesting crops shortens the wait.</summary>
+    [Key(2)]
+    public DateTime? NextVisitorAt { get; set; }
+    /// <summary>"New Visitors come every 8m 11s", in seconds; null when unknown.</summary>
+    [Key(3)]
+    public int? VisitorIntervalSeconds { get; set; }
+}
+
+/// <summary>One visitor's "Accept Offer" as its menu showed it.</summary>
+[MessagePackObject]
+public class VisitorOffer
+{
+    public VisitorOffer() { }
+    public VisitorOffer(VisitorOffer other)
+    {
+        Name = other.Name;
+        Rarity = other.Rarity;
+        SeenAt = other.SeenAt;
+        CanAccept = other.CanAccept;
+        Required = other.Required?.Select(i => new VisitorItemAmount(i)).ToList() ?? [];
+        RewardItems = other.RewardItems?.Select(i => new VisitorItemAmount(i)).ToList() ?? [];
+        Copper = other.Copper;
+        Bits = other.Bits;
+    }
+
+    /// <summary>The menu title: the visitor's name.</summary>
+    [Key(0)]
+    public string Name { get; set; } = "";
+    /// <summary>"UNCOMMON", "RARE", ... from the visitor's head item; null when not shown.</summary>
+    [Key(1)]
+    public string? Rarity { get; set; }
+    [Key(2)]
+    public DateTime SeenAt { get; set; }
+    /// <summary>True when the menu said "Click to give!", false for "Missing items to accept!", null when neither line was there.</summary>
+    [Key(3)]
+    public bool? CanAccept { get; set; }
+    /// <summary>The "Items Required" lines, empty when the visitor asks for nothing.</summary>
+    [Key(4)]
+    public List<VisitorItemAmount> Required { get; set; } = [];
+    /// <summary>The item rewards (Dung, Fine Flour x3, ...), without copper, bits and experience.</summary>
+    [Key(5)]
+    public List<VisitorItemAmount> RewardItems { get; set; } = [];
+    /// <summary>Copper reward, 0 when the offer pays none.</summary>
+    [Key(6)]
+    public int Copper { get; set; }
+    /// <summary>Bits reward, 0 when none. Not valued in coins.</summary>
+    [Key(7)]
+    public int Bits { get; set; }
+}
+
+/// <summary>An item as the visitor menu names it ("Enchanted Sugar Cane x2"), with its count.</summary>
+[MessagePackObject]
+public class VisitorItemAmount
+{
+    public VisitorItemAmount() { }
+    public VisitorItemAmount(VisitorItemAmount other)
+    {
+        Name = other.Name;
+        Count = other.Count;
+    }
+
+    [Key(0)]
+    public string Name { get; set; } = "";
+    [Key(1)]
+    public int Count { get; set; } = 1;
 }
 
 [MessagePackObject]
