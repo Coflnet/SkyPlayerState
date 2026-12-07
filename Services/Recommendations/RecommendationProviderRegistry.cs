@@ -17,6 +17,7 @@ public static class RecommendationProviderRegistry
     [
         typeof(PassiveSlotProvider),
         typeof(ActiveTaskProvider),
+        typeof(MinionProvider),
     ];
 
     /// <summary>Registers the providers as singletons, the engine, the focus service and their stores.</summary>

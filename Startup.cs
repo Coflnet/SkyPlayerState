@@ -110,6 +110,7 @@ public class Startup
         services.AddSingleton<ItemDetails>();
         services.AddSingleton<StorageService>();
         services.AddSingleton<AccessoryBagService>();
+        services.AddSingleton<IPlacedMinionStore, CassandraPlacedMinionStore>();
         services.AddSingleton<NBT>();
         services.AddSingleton<ICassandraService>(di => di.GetRequiredService<ITransactionService>() as ICassandraService
                     ?? throw new Exception("ITransactionService is not a ICassandraService"));

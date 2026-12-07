@@ -19,6 +19,7 @@ public class PlayerDataDeletionService
     private readonly IPersistenceService persistenceService;
     private readonly StorageService storageService;
     private readonly AccessoryBagService accessoryBagService;
+    private readonly IPlacedMinionStore placedMinions;
     private readonly SkillService skillService;
     private readonly TrackedProfitService trackedProfitService;
     private readonly IBazaarProfitTracker bazaarProfitTracker;
@@ -36,6 +37,7 @@ public class PlayerDataDeletionService
         IPersistenceService persistenceService,
         StorageService storageService,
         AccessoryBagService accessoryBagService,
+        IPlacedMinionStore placedMinions,
         SkillService skillService,
         TrackedProfitService trackedProfitService,
         IBazaarProfitTracker bazaarProfitTracker,
@@ -56,6 +58,7 @@ public class PlayerDataDeletionService
         this.persistenceService = persistenceService;
         this.storageService = storageService;
         this.accessoryBagService = accessoryBagService;
+        this.placedMinions = placedMinions;
         this.skillService = skillService;
         this.trackedProfitService = trackedProfitService;
         this.bazaarProfitTracker = bazaarProfitTracker;
@@ -79,7 +82,7 @@ public class PlayerDataDeletionService
             // the profile ids are part of the storage partition key and only known from the state,
             // so the state has to be read before it is dropped
             var state = await persistenceService.GetStateObject(playerId);
-            summary.ProfileIds = state.Profiles?.Select(p => p.Uuid).Where(u => u != Guid.Empty).ToList() ?? new();
+            summary.ProfileIds = ProfileIdsOf(state);
             if (playerUuid == Guid.Empty && state.McInfo != null)
                 playerUuid = state.McInfo.Uuid;
             else if (playerUuid != Guid.Empty && state.McInfo != null && state.McInfo.Uuid != Guid.Empty
@@ -87,6 +90,8 @@ public class PlayerDataDeletionService
                 throw new CoflnetException("uuid_mismatch",
                     $"The uuid {playerUuid} does not match the uuid {state.McInfo.Uuid} stored for player {playerId}, refusing to delete");
 
+            // before the state goes: a retry after a failure still needs the profile ids
+            await TryDeletePlacedMinions(summary.ProfileIds);
             // evict the live copy first, otherwise the next update would just save it again
             backgroundService.States.TryRemove(playerId, out _);
             await persistenceService.DeleteStateObject(playerId);
@@ -115,6 +120,26 @@ public class PlayerDataDeletionService
         summary.UuidDataDeleted = true;
         logger.LogInformation("Deleted all data of player {playerId} ({uuid})", playerId, playerUuid);
         return summary;
+    }
+
+    private async Task TryDeletePlacedMinions(List<Guid> profileIds)
+    {
+        try
+        {
+            await placedMinions.DeleteProfiles(profileIds);
+        }
+        catch (Exception e)
+        {
+            logger.LogError(e, "Could not delete the placed minions of {profiles} profiles, continuing", profileIds.Count);
+        }
+    }
+
+    /// <summary>The listed profiles plus the current one (a profile not yet listed can already hold data).</summary>
+    internal static List<Guid> ProfileIdsOf(StateObject state)
+    {
+        var ids = state.Profiles?.Select(p => p.Uuid) ?? [];
+        var current = state.ExtractedInfo?.CurrentProfileId ?? Guid.Empty;
+        return ids.Append(current).Where(u => u != Guid.Empty).Distinct().ToList();
     }
 
     /// <summary>

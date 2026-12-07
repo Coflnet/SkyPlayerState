@@ -332,6 +332,7 @@ public class ExtractedInfo
         SackProfileId = extractedInfo.SackProfileId;
         RecentSackMessages = extractedInfo.RecentSackMessages?.Select(m => new SackMessageMark { Hash = m.Hash, At = m.At }).ToList() ?? new();
         LastSackMessageAt = extractedInfo.LastSackMessageAt;
+        MinionsSeenAt = extractedInfo.MinionsSeenAt == null ? new() : new Dictionary<Guid, DateTime>(extractedInfo.MinionsSeenAt);
     }
 
     /// <summary>
@@ -533,6 +534,12 @@ public class ExtractedInfo
     /// <summary>Message time of the newest applied sack notification.</summary>
     [Key(88)]
     public DateTime LastSackMessageAt { get; set; }
+    /// <summary>
+    /// Per profile id, when a placed minion menu was last seen (see <see cref="Services.PlacedMinionListener"/>). Tells the advisor
+    /// whether minions are known without reading the placed_minions table on every evaluation.
+    /// </summary>
+    [Key(89)]
+    public Dictionary<Guid, DateTime> MinionsSeenAt { get; set; } = new();
 }
 
 /// <summary>

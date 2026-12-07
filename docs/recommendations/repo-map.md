@@ -72,6 +72,21 @@ mod ──HTTP──────> SkyApi ───────────┘  c
 - Listeners derive from `Services/Listener/UpdateListener.cs` and recognise a menu by `args.msg.Chest?.Name`.
   They write into `StateObject` / `ExtractedInfo`, or into their own Cassandra table through a service
   (`AccessoryBagService`, `StorageService`, `SkillService`).
+- Placed minions (WP8a): `PlacedMinionListener` parses the minion menu (`PlacedMinionParser`) and writes table
+  `placed_minions` (partition `profile_id` uuid, clustering `minion_key`, TTL 180 days: players regularly go that long between collecting, across mayor terms) through `IPlacedMinionStore`
+  (`CassandraPlacedMinionStore`, created lazily; `InMemoryPlacedMinionStore`). Writes are single-partition batches with
+  `USING TIMESTAMP` = the upload's `ReceivedAt`, so older views never overwrite newer rows (also across pods).
+  `minion_key` is `x,y,z` from `msg.Chest.Position`; without a position it is `sig:` + generator tag, sorted upgrades and
+  shipping (no fuel, it expires), so identical unlocated minions collapse into one row (accepted until the mod sends
+  positions); a positioned observation deletes all `sig:` rows of its generator. Rows are not removed on pickup or an
+  upgrade change and live up to 180 days: consumers (8b) must act on recently seen rows only (`SeenAt`). The store uses the
+  driver's LINQ mapping (`Table<MinionRow>`, no prepared CQL). The listener also sets `ExtractedInfo.MinionsSeenAt`
+  (profile id to last menu time, key 89); `MinionProvider` (`minion_scan`) decides from it alone.
+  **The advisor evaluation must not read side tables like `placed_minions` per evaluation** (read explosion): use state
+  flags; 8b reads the table only when `minion_collect` is enabled and not snoozed, cached per profile (`DueAt`) and
+  refreshed when a minion menu is seen. 8b idea: "collect for Derpy" leaves storage almost, not fully, filled when the
+  Derpy mayor term starts (mayor history: `IElectionPeriodsApi` / `IMayorApi` of `Coflnet.Sky.Mayor.Client`, see
+  `Services/Tasks/CurrentMayorService.cs`). The table is cleared per profile in `PlayerDataDeletionService`.
 - Update order: SkyApi may defer an inventory update by up to ~6 s (waiting for the user id), so an older update can
   reach Kafka after a newer one. `UpdateMessage.ReceivedAt` (when the mod's request started) is the real order.
   **A listener that overwrites stored data last-write-wins must compare `ReceivedAt`** and skip the write when the

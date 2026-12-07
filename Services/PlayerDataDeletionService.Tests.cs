@@ -11,6 +11,21 @@ namespace Coflnet.Sky.PlayerState.Services;
 public class PlayerDataDeletionServiceTests
 {
     [Test]
+    public void ProfileIds_ContainTheListedAndTheCurrentProfile()
+    {
+        var listed = Guid.NewGuid();
+        var current = Guid.NewGuid();
+        var state = new Coflnet.Sky.PlayerState.Models.StateObject
+        {
+            Profiles = [new() { Uuid = listed }, new() { Uuid = Guid.Empty }, new() { Uuid = current }],
+            ExtractedInfo = new() { CurrentProfileId = current }
+        };
+
+        PlayerDataDeletionService.ProfileIdsOf(state).Should().Equal(listed, current);
+        PlayerDataDeletionService.ProfileIdsOf(new() { ExtractedInfo = new() { CurrentProfileId = current } }).Should().Equal(current);
+    }
+
+    [Test]
     public async Task RecommendationData_FocusSessionIsDeleted_EvenWhenThePreferenceStoreFails()
     {
         var uuid = Guid.NewGuid();
