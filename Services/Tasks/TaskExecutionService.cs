@@ -33,7 +33,7 @@ public class TaskExecutionService
     private readonly ILogger<TaskExecutionService> logger;
 
     private static readonly TimeSpan NamesCacheDuration = TimeSpan.FromMinutes(10);
-    private static readonly TimeSpan OptionalReadTimeout = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan OptionalReadTimeout = TimeSpan.FromSeconds(2);
     /// <summary>
     /// Guard for the player-specific reads in <see cref="LoadStateAndHistory"/> and
     /// <see cref="BuildParameters"/> (state, history, mayor) - mirrors the ~1s guard

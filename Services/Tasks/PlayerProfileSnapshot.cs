@@ -21,6 +21,17 @@ public class PlayerProfileSnapshot
 {
     /// <summary>Skill levels by lowercase skill name (combat, mining, foraging, fishing). A skill is absent when unknown.</summary>
     public Dictionary<string, int> SkillLevels { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// Raw skill XP by lowercase skill name (every <c>SKILL_*</c> entry of the member's experience), so a later stage can
+    /// compute the time to the next level. Empty when the skill API is disabled (then <see cref="SkillLevels"/> is empty too).
+    /// </summary>
+    public Dictionary<string, double> SkillXp { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Own collection amounts by item tag. Null when the profile has no collection section (collection API off): unknown, not zero.</summary>
+    public Dictionary<string, long> CollectionAmounts { get; set; }
+    /// <summary>Unlocked collection tier by item tag (from <c>unlocked_coll_tiers</c>, coop wide). Null when the list is missing: unknown, not zero.</summary>
+    public Dictionary<string, int> CollectionTiers { get; set; }
+    /// <summary>Garden experience. Not part of the member JSON, <see cref="ProfileSnapshotService"/> fills it from <see cref="IGardenDataSource"/>; null when unknown.</summary>
+    public double? GardenExperience { get; set; }
     public int? SkyBlockLevel { get; set; }
     public int? CatacombsLevel { get; set; }
     /// <summary>Normal mode completions by floor 0 (entrance) to 7.</summary>
@@ -47,15 +58,37 @@ public class PlayerProfileSnapshot
     // ── Level tables ──
 
     /// <summary>
-    /// Cumulative skill XP to reach level 1..25 (the standard SkyBlock skill table; 5, 10, 12, 15, 20,
-    /// 22 and 25 are the values the owner gave, the rest follow from the same per level increments).
-    /// Levels above 25 are reported as 25 - no requirement needs more, so we only need to know "at least 25".
+    /// Cumulative skill XP to reach level 1..60 (running sum of NotEnoughUpdates-REPO constants/leveling.json <c>leveling_xp</c>,
+    /// the standard table every skill uses). Skills with a lower cap (fishing 50, farming 50, ...) simply never reach the higher entries.
     /// </summary>
-    internal static readonly long[] SkillXpCumulative =
+    internal static readonly long[] SkillXpCumulative = BuildCumulative(
     [
-        50, 175, 375, 675, 1_175, 1_925, 2_925, 4_425, 6_425, 9_925, 14_925, 22_425, 32_425, 47_425, 67_425,
-        97_425, 147_425, 222_425, 322_425, 522_425, 822_425, 1_222_425, 1_722_425, 2_322_425, 3_022_425
-    ];
+        50, 125, 200, 300, 500, 750, 1_000, 1_500,
+        2_000, 3_500, 5_000, 7_500, 10_000, 15_000, 20_000, 30_000,
+        50_000, 75_000, 100_000, 200_000, 300_000, 400_000, 500_000, 600_000,
+        700_000, 800_000, 900_000, 1_000_000, 1_100_000, 1_200_000, 1_300_000, 1_400_000,
+        1_500_000, 1_600_000, 1_700_000, 1_800_000, 1_900_000, 2_000_000, 2_100_000, 2_200_000,
+        2_300_000, 2_400_000, 2_500_000, 2_600_000, 2_750_000, 2_900_000, 3_100_000, 3_400_000,
+        3_700_000, 4_000_000, 4_300_000, 4_600_000, 4_900_000, 5_200_000, 5_500_000, 5_800_000,
+        6_100_000, 6_400_000, 6_700_000, 7_000_000
+    ]);
+
+    /// <summary>
+    /// Cumulative Garden XP to reach level 2..15 (running sum of NotEnoughUpdates-REPO constants/garden.json <c>garden_exp</c>,
+    /// level 1 needs none). Garden level is capped at 15.
+    /// </summary>
+    internal static readonly long[] GardenXpCumulative = BuildCumulative([70, 70, 140, 240, 600, 1500, 2000, 2500, 3000, 10_000, 10_000, 10_000, 10_000, 10_000]);
+
+    /// <summary>Garden level (1 to 15) for the given experience.</summary>
+    public static int GardenLevelFromXp(double xp) => 1 + LevelFromXp(xp, GardenXpCumulative);
+
+    /// <summary>Total Garden XP needed for the level, null above the cap of 15.</summary>
+    public static long? GardenXpForLevel(int level) =>
+        level <= 1 ? 0 : level - 2 < GardenXpCumulative.Length ? GardenXpCumulative[level - 2] : null;
+
+    /// <summary>Total skill XP needed for the level, null above the table's 60 (<see cref="SkillXpCumulative"/>).</summary>
+    public static long? SkillXpForLevel(int level) =>
+        level <= 0 ? 0 : level - 1 < SkillXpCumulative.Length ? SkillXpCumulative[level - 1] : null;
 
     /// <summary>
     /// Cumulative Catacombs XP to reach level 1..50 (levels 1 to 36 checked against the values the owner
@@ -136,8 +169,13 @@ public class PlayerProfileSnapshot
             var snapshot = new PlayerProfileSnapshot();
 
             if (Get(playerData, "experience") is { ValueKind: JsonValueKind.Object } experience)
+            {
                 foreach (var skill in SkillNames)
                     snapshot.SkillLevels[skill] = LevelFromXp(Number(Get(experience, "SKILL_" + skill.ToUpperInvariant())) ?? 0, SkillXpCumulative);
+                ReadSkillXp(experience, snapshot.SkillXp);
+            }
+            snapshot.CollectionTiers = ReadCollectionTiers(Get(playerData, "unlocked_coll_tiers"));
+            snapshot.CollectionAmounts = ReadCollectionAmounts(Get(root, "collection"));
 
             if (Number(Get(root, "leveling", "experience")) is { } sbXp)
                 snapshot.SkyBlockLevel = (int)(sbXp / 100);
@@ -183,6 +221,44 @@ public class PlayerProfileSnapshot
         {
             return null;
         }
+    }
+
+    private const string SkillPrefix = "SKILL_";
+
+    private static void ReadSkillXp(JsonElement experience, Dictionary<string, double> target)
+    {
+        foreach (var entry in experience.EnumerateObject())
+            if (entry.Name.StartsWith(SkillPrefix, StringComparison.Ordinal) && Number(entry.Value) is { } xp)
+                target[entry.Name[SkillPrefix.Length..].ToLowerInvariant()] = xp;
+    }
+
+    /// <summary>"WHEAT_7" entries into the highest tier per collection; null when the list is absent.</summary>
+    private static Dictionary<string, int> ReadCollectionTiers(JsonElement? unlocked)
+    {
+        if (unlocked is not { ValueKind: JsonValueKind.Array } list)
+            return null;
+        var tiers = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in list.EnumerateArray())
+        {
+            var text = entry.ValueKind == JsonValueKind.String ? entry.GetString() : null;
+            var cut = text?.LastIndexOf('_') ?? -1;
+            if (cut <= 0 || !int.TryParse(text.AsSpan(cut + 1), out var tier))
+                continue;
+            var name = text[..cut];
+            tiers[name] = Math.Max(tiers.GetValueOrDefault(name), tier);
+        }
+        return tiers;
+    }
+
+    private static Dictionary<string, long> ReadCollectionAmounts(JsonElement? collection)
+    {
+        if (collection is not { ValueKind: JsonValueKind.Object } obj)
+            return null;
+        var amounts = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in obj.EnumerateObject())
+            if (Number(entry.Value) is { } amount)
+                amounts[entry.Name] = (long)amount;
+        return amounts;
     }
 
     private static void ReadCompletions(JsonElement? completions, Dictionary<int, int> target, Func<string, string> key)

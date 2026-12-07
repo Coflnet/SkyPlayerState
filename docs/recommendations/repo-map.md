@@ -22,7 +22,7 @@ All repositories sit side by side in one directory (`.../dev/hypixel/`). Paths b
 | `SkyBazaar`, `SkyBazaarFlipper` | Bazaar prices and order books; spread, demand, copper and fleet flips. |
 | `SkySniper` | Auction price estimates. |
 | `SkyItems` | Item names and categories. |
-| `SkyPlayerInfo` | Cache of the Hypixel profile API (forge, greenhouse, collections, banking). Has no generated client. |
+| `SkyPlayerInfo` | Cache of the Hypixel profile API (forge, greenhouse, collections, banking). Generated client `Coflnet.Sky.PlayerInfo.Client` (`Client/generate.sh`, Package workflow; 0.1.0 adds `data/garden`, not yet published). |
 | `hypixel-react` | Website. Calls SkyApi through the orval client in `api/_generated`. |
 
 ## Identities
@@ -198,7 +198,7 @@ REST only, through the generated client `Coflnet.Sky.PlayerState.Client`:
 
 SkyUserState itself calls SkyApi through `Coflnet.Sky.Api.Client` (pet leveling, minions, Kat, forge, copper
 flips) and SkyCrafts, SkyBazaar and SkyItems through their clients. The profile service is called with
-hand-written HTTP (`ProfileSnapshotService`, `ProfileForgeClient`) because SkyPlayerInfo has no client.
+hand-written HTTP (`ProfileSnapshotService` for the member JSON, `ProfileForgeClient`) until they move to the generated `Coflnet.Sky.PlayerInfo.Client`; the Garden XP read (`IGardenDataSource`) is client-only and waits for the first publish.
 
 ### Server to mod
 

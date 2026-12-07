@@ -89,7 +89,7 @@ public class TaskRequirementTests
     [TestCase(522_425, 20)]
     [TestCase(1_222_425, 22)]
     [TestCase(3_022_425, 25)]
-    [TestCase(99_999_999, 25)]
+    [TestCase(999_999_999, 60)]
     public void SkillLevelFromXp_UsesTheCumulativeThresholds(double xp, int level)
     {
         PlayerProfileSnapshot.LevelFromXp(xp, PlayerProfileSnapshot.SkillXpCumulative).Should().Be(level);

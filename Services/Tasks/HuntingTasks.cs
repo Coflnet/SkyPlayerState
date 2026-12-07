@@ -297,6 +297,7 @@ public class PestHuntingTask : CritterHuntingTask
          new("SHARD_MITE", 3), new("SHARD_LOCUST", 2), new("SHARD_FLY", 2)];
     protected override Dictionary<string, HashSet<string>> ZoneExcludedItems => new() { ["Garden"] = PestEvidence.Crops };
     protected override string HowTo => "At Garden level V, use a Lasso to capture pests on your plots for their species shards. Vacuum up Field Mice for their guaranteed Field Mouse Shards.";
+    protected override List<TaskRequirement> Requirements => [TaskRequirement.GardenLevel(5)];
     protected override List<RequiredItem> CatchGear =>
         [HuntingGear.Lasso("Capture pests"), HuntingGear.SkyMartVacuum("Vacuum Field Mice for their guaranteed shards")];
     protected override string Category => "Garden";

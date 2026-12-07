@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -29,11 +30,26 @@ public class ProfileSnapshotService
     private readonly ILogger<ProfileSnapshotService> logger;
     private readonly ConcurrentDictionary<string, (Task<PlayerProfileSnapshot> Task, DateTime At)> cache = new();
     private readonly Func<string, Task<PlayerProfileSnapshot>> loader;
+    private readonly IGardenDataSource gardenSource = new NoGardenDataSource();
+    private readonly Func<string, Task<string>> fetchMemberJson;
+    private readonly TimeSpan gardenTimeout = GardenTimeout;
 
-    public ProfileSnapshotService(IConfiguration config, ILogger<ProfileSnapshotService> logger)
+    public ProfileSnapshotService(IConfiguration config, ILogger<ProfileSnapshotService> logger, IGardenDataSource gardenSource = null)
     {
         profileClient = new RestClient(config["PROFILE_BASE_URL"] ?? "http://localhost:5014");
         this.logger = logger;
+        this.gardenSource = gardenSource ?? this.gardenSource;
+        fetchMemberJson = FetchMemberJson;
+        loader = Load;
+    }
+
+    /// <summary>For tests of the snapshot assembly: the member JSON download is replaced by <paramref name="fetchMemberJson"/>.</summary>
+    internal ProfileSnapshotService(Func<string, Task<string>> fetchMemberJson, IGardenDataSource gardenSource, TimeSpan? gardenTimeout = null)
+    {
+        this.gardenTimeout = gardenTimeout ?? GardenTimeout;
+        this.fetchMemberJson = fetchMemberJson;
+        this.gardenSource = gardenSource;
+        logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<ProfileSnapshotService>.Instance;
         loader = Load;
     }
 
@@ -73,25 +89,58 @@ public class ProfileSnapshotService
         return now - entry.At > ttl;
     }
 
+    private async Task<string> FetchMemberJson(string uuid)
+    {
+        var request = new RestRequest($"api/profile/{uuid}/current/data/full", Method.Get) { Timeout = TimeSpan.FromSeconds(15) };
+        var response = await profileClient.ExecuteAsync(request);
+        if (response.IsSuccessful)
+            return response.Content;
+        logger.LogWarning("profile for {uuid} unavailable for task requirements: {status}", uuid, response.StatusCode);
+        return null;
+    }
+
     private async Task<PlayerProfileSnapshot> Load(string uuid)
     {
         try
         {
-            var request = new RestRequest($"api/profile/{uuid}/current/data/full", Method.Get) { Timeout = TimeSpan.FromSeconds(15) };
-            var response = await profileClient.ExecuteAsync(request);
-            if (!response.IsSuccessful)
+            // the Garden read runs next to the member download; it never throws, so an unused task is harmless
+            var gardenTask = LoadGardenExperience(uuid);
+            var json = await fetchMemberJson(uuid);
+            var snapshot = PlayerProfileSnapshot.FromMemberJson(json);
+            if (snapshot == null)
             {
-                logger.LogWarning("profile for {uuid} unavailable for task requirements: {status}", uuid, response.StatusCode);
+                if (json != null)
+                    logger.LogWarning("profile for {uuid} was not a member object, ignoring it for task requirements", uuid);
                 return null;
             }
-            var snapshot = PlayerProfileSnapshot.FromMemberJson(response.Content);
-            if (snapshot == null)
-                logger.LogWarning("profile for {uuid} was not a member object, ignoring it for task requirements", uuid);
+            snapshot.GardenExperience = await gardenTask;
             return snapshot;
         }
         catch (Exception e)
         {
             logger.LogWarning(e, "failed to load profile for {uuid} for task requirements", uuid);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Longest wait for the Garden source, applied here so every adapter inherits it. Below the caller's optional read timeout
+    /// (<see cref="TaskExecutionService.OptionalReadTimeout"/>), so a slow Garden source costs the level, not the whole snapshot.
+    /// </summary>
+    internal static readonly TimeSpan GardenTimeout = TimeSpan.FromSeconds(1.5);
+
+    /// <summary>A failing or slow Garden source leaves the Garden level unknown instead of dropping the whole snapshot.</summary>
+    private async Task<double?> LoadGardenExperience(string uuid)
+    {
+        try
+        {
+            // not linked to a request token: the load is shared and cached for every caller
+            using var timeout = new CancellationTokenSource(gardenTimeout);
+            return await gardenSource.GetExperience(uuid, timeout.Token).WaitAsync(gardenTimeout);
+        }
+        catch (Exception e)
+        {
+            logger.LogWarning(e, "failed to load garden experience for {uuid}", uuid);
             return null;
         }
     }

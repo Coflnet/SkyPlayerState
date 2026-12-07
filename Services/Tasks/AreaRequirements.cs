@@ -81,12 +81,14 @@ public static class AreaRequirements
         return common;
     }
 
-    private static TaskRequirement SameKindWithTarget(TaskRequirement template, int target)
+    internal static TaskRequirement SameKindWithTarget(TaskRequirement template, int target)
     {
         var copy = template.Clone();
         // level like labels end with their target ("Combat 22")
         copy.Label = copy.Label[..(copy.Label.LastIndexOf(' ') + 1)] + target;
         copy.Target = target;
+        // the amount belongs to the original tier
+        copy.TargetAmount = null;
         return copy;
     }
 }

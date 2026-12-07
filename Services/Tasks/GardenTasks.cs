@@ -93,6 +93,7 @@ public class PestTask : MethodTask
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Pests";
     protected override string HowTo => "At Garden level V, claim a SkyMart Vacuum from Pesthunter Phillip or buy one at SkyMart. "
         + "Left-click with a vacuum to locate pests on your plots, then hold right-click near them to kill them. Pests can only be damaged by vacuums.";
+    protected override List<TaskRequirement> Requirements => [TaskRequirement.GardenLevel(5)];
     protected override List<RequiredItem> RequiredItems => [
         new() { ItemTag = "SKYMART_VACUUM", Name = "SkyMart Vacuum", Reason = "A vacuum is required to damage pests; upgrades work too" }
     ];
