@@ -474,7 +474,7 @@ public class RecommendationFocusServiceTests
         Build(new PassiveSlotProvider());
         contexts.States[Player].ExtractedInfo = new ExtractedInfo
         {
-            KatStatus = new KatStatus { IsKatActive = false }, Composter = new Composter(),
+            KatStatus = new KatStatus { IsKatActive = false }, Composter = RecommendationFixtures.EmptyComposter(),
             CurrentLocation = "Pet Care", CurrentLocationSeenAt = Now, // in the Hub: the first step not done is buying the pet
             ForgeItems = [new ForgeItem { Tag = "X", ForgeEnd = Now.AddHours(5) }]
         };
@@ -496,7 +496,7 @@ public class RecommendationFocusServiceTests
         Build(new PassiveSlotProvider());
         contexts.States[Player].ExtractedInfo = new ExtractedInfo
         {
-            KatStatus = new KatStatus { IsKatActive = false }, Composter = new Composter(),
+            KatStatus = new KatStatus { IsKatActive = false }, Composter = RecommendationFixtures.EmptyComposter(),
             ForgeItems = [new ForgeItem { Tag = "X", ForgeEnd = Now.AddHours(5) }]
         };
         contexts.Tasks.Results["Kat"] = new TaskResult { Name = "Kat", ProfitPerHour = 120_000 };

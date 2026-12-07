@@ -37,7 +37,7 @@ public class PassiveSlotProviderTests
     [Test]
     public async Task Composter_Null_IsAScan_EvenWhenTheTaskWouldPriceIt()
     {
-        // ComposterTask does `?? new()` and would price a composter without upgrades; nothing writes the state yet
+        // ComposterTask does `?? new()` and would price a composter without upgrades
         var tasks = new FakeTaskSource();
         tasks.Results["Composter"] = new TaskResult { Name = "Composter", ProfitPerHour = 50_000 };
 
@@ -54,12 +54,12 @@ public class PassiveSlotProviderTests
         var tasks = new FakeTaskSource();
         tasks.Results["Composter"] = new TaskResult { Name = "Composter", ProfitPerHour = 50_000, Message = "§eFill it" };
 
-        var composter = Of(await Evaluate(new ExtractedInfo { Composter = new Composter() }, tasks), PassiveSlotProvider.Composter);
+        var composter = Of(await Evaluate(new ExtractedInfo { Composter = EmptyComposter() }, tasks), PassiveSlotProvider.Composter);
 
         composter.Type.Should().Be(RecommendationTypes.Slot);
         composter.Value.CoinsPerHour.Should().Be(50_000);
-        composter.Summary.Should().Be("Fill it", "colour codes are stripped");
-        composter.DataState.Should().Be(DataStates.Undated);
+        composter.Id.Should().Be("composter:fill");
+        composter.DataState.Should().Be(DataStates.Fresh);
     }
 
     [Test]
@@ -214,7 +214,7 @@ public class PassiveSlotProviderTests
     [Test]
     public void Composter_InTheGarden_TravelIsDone_AndTheFirstTodoIsOpeningIt()
     {
-        var composter = WithSteps(InZone(new ExtractedInfo { Composter = new Composter() }, "\uE067 The Garden  x3"), PassiveSlotProvider.Composter);
+        var composter = WithSteps(InZone(new ExtractedInfo { Composter = EmptyComposter() }, "\uE067 The Garden  x3"), PassiveSlotProvider.Composter);
 
         composter.Steps[0].Status.Should().Be(GuideStepStatus.Done);
         FirstNotDone(composter).Text.Should().Be("Open the Composter");
@@ -224,8 +224,8 @@ public class PassiveSlotProviderTests
     [Test]
     public void Composter_LocationStaleOrUnknown_TravelIsTodoWithTheWarp()
     {
-        var stale = WithSteps(InZone(new ExtractedInfo { Composter = new Composter() }, "The Garden", secondsAgo: 400), PassiveSlotProvider.Composter);
-        var unknown = WithSteps(new ExtractedInfo { Composter = new Composter() }, PassiveSlotProvider.Composter);
+        var stale = WithSteps(InZone(new ExtractedInfo { Composter = EmptyComposter() }, "The Garden", secondsAgo: 400), PassiveSlotProvider.Composter);
+        var unknown = WithSteps(new ExtractedInfo { Composter = EmptyComposter() }, PassiveSlotProvider.Composter);
 
         foreach (var composter in new[] { stale, unknown })
         {
@@ -254,7 +254,7 @@ public class PassiveSlotProviderTests
             }
         };
 
-        var composter = WithSteps(InZone(new ExtractedInfo { Composter = new Composter() }, "The Garden"), PassiveSlotProvider.Composter, tasks);
+        var composter = WithSteps(InZone(new ExtractedInfo { Composter = EmptyComposter() }, "The Garden"), PassiveSlotProvider.Composter, tasks);
 
         composter.Steps.Select(s => (s.Text, s.OnClick, s.Status)).Should().Equal(
             ("Warp to the Garden", "/warp garden", GuideStepStatus.Done),
@@ -347,7 +347,7 @@ public class PassiveSlotProviderTests
         var infos = new[]
         {
             new ExtractedInfo(),
-            InZone(new ExtractedInfo { Composter = new Composter(), ForgeItems = [new ForgeItem()], KatStatus = new KatStatus { IsKatActive = false } }, "The Garden"),
+            InZone(new ExtractedInfo { Composter = EmptyComposter(), ForgeItems = [new ForgeItem()], KatStatus = new KatStatus { IsKatActive = false } }, "The Garden"),
             InZone(new ExtractedInfo { ForgeItems = [new ForgeItem { Tag = "A", ForgeEnd = Now.AddMinutes(-1) }] }, "The Forge"),
         };
         var inPlace = new[] { "Open the Composter", "Open the Forge", "Talk to Kat at Pet Care", "Give it to Kat at Pet Care", "Wait for" };
@@ -489,7 +489,7 @@ public class PassiveSlotProviderTests
     public async Task Composter_AfterOpeningItsMenu_TravelAndOpenAreDone()
     {
         var state = State();
-        state.ExtractedInfo.Composter = new Composter();
+        state.ExtractedInfo.Composter = EmptyComposter();
         await OpenMenu(state, "Composter", Enumerable.Range(0, 54).Select(_ => new Item()).ToList(), MenuOpenedAt);
 
         var composter = (await Provider.Evaluate(Context(state), default)).Single(i => i.Kind == PassiveSlotProvider.Composter);
@@ -503,7 +503,7 @@ public class PassiveSlotProviderTests
     public async Task AnotherIslandsMenu_ProvesNothing()
     {
         var state = State();
-        state.ExtractedInfo.Composter = new Composter();
+        state.ExtractedInfo.Composter = EmptyComposter();
         await OpenMenu(state, "The Forge", ForgeMenu(), MenuOpenedAt, new ForgeListener());
 
         var composter = (await Provider.Evaluate(Context(state), default)).Single(i => i.Kind == PassiveSlotProvider.Composter);

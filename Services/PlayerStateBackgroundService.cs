@@ -148,6 +148,7 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
         AddHandler<SkillListener>(UpdateMessage.UpdateKind.INVENTORY);
         AddHandler<StorageListener>(UpdateMessage.UpdateKind.INVENTORY);
         AddHandler<AccessoryBagListener>(UpdateMessage.UpdateKind.INVENTORY);
+        AddHandler<ComposterListener>(UpdateMessage.UpdateKind.INVENTORY);
         AddHandler<PlacedMinionListener>(UpdateMessage.UpdateKind.INVENTORY | UpdateMessage.UpdateKind.Tab);
         AddHandler<AttributeMenuListener>(UpdateMessage.UpdateKind.INVENTORY);
         AddHandler<MayorAuraListener>(UpdateMessage.UpdateKind.INVENTORY);

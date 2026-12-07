@@ -239,7 +239,11 @@ public class ExtractedInfo
             MultiDropChance = extractedInfo.Composter.MultiDropChance,
             FuelCap = extractedInfo.Composter.FuelCap,
             MatterCap = extractedInfo.Composter.MatterCap,
-            CostReductionPercent = extractedInfo.Composter.CostReductionPercent
+            CostReductionPercent = extractedInfo.Composter.CostReductionPercent,
+            SeenAt = extractedInfo.Composter.SeenAt,
+            UpgradesSeenAt = extractedInfo.Composter.UpgradesSeenAt,
+            MatterPerCompost = extractedInfo.Composter.MatterPerCompost,
+            FuelPerCompost = extractedInfo.Composter.FuelPerCompost
         };
         ActivePet = extractedInfo.ActivePet == null ? null : new ActivePet(extractedInfo.ActivePet);
         if (extractedInfo.Pets != null)
@@ -731,6 +735,21 @@ public class Composter
     public int MatterCap;
     [Key(8)]
     public int CostReductionPercent;
+    /// <summary>When the "Composter" menu was last read (amounts, caps, compost waiting); default while it never was.</summary>
+    [Key(9)]
+    public DateTime SeenAt;
+    /// <summary>When the "Composter Upgrades" menu was last read; default while it never was.</summary>
+    [Key(10)]
+    public DateTime UpgradesSeenAt;
+    /// <summary>Organic matter one compost takes, as the Crop Meter lore says (base 4,000 less the cost reduction); 0 when unknown.</summary>
+    [Key(11)]
+    public int MatterPerCompost;
+    /// <summary>Fuel one compost takes, as the Fuel Meter lore says (base 2,000 less the cost reduction); 0 when unknown.</summary>
+    [Key(12)]
+    public int FuelPerCompost;
+
+    /// <summary>A copy to parse a menu into, so an unreadable one leaves this instance untouched.</summary>
+    public Composter Copy() => (Composter)MemberwiseClone();
 }
 
 [MessagePackObject]

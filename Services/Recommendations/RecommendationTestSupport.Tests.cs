@@ -164,6 +164,9 @@ internal static class RecommendationFixtures
         Value = oneOff == null && coinsPerHour == null ? null : new ValueEstimate { OneOffProfit = oneOff, CoinsPerHour = coinsPerHour }
     };
 
+    /// <summary>A composter read an hour ago that holds nothing, so it is due for a refill; the upgrades were never read.</summary>
+    public static Composter EmptyComposter() => new() { SeenAt = Now.AddHours(-1), MatterCap = 250_000, FuelCap = 280_000 };
+
     public static StateObject State(Guid? uuid = null) => new()
     {
         PlayerId = Player,

@@ -13,9 +13,10 @@ namespace Coflnet.Sky.PlayerState.Recommendations;
 /// Passive income slots: Kat, forge and composter. Busy, due and unknown are read directly from
 /// <see cref="ExtractedInfo.KatStatus"/>, <see cref="ExtractedInfo.ForgeItems"/> and <see cref="ExtractedInfo.Composter"/>
 /// (the tasks only report them as text with 0 coins per hour); the value of starting a slot comes from the
-/// Kat, Forge and Composter tasks. None of these inputs has a timestamp, so they are <see cref="DataStates.Undated"/>.
+/// Kat, Forge and Composter tasks. Kat and forge inputs have no timestamp, so they are <see cref="DataStates.Undated"/>;
+/// the composter is read by <c>ComposterListener</c> with a time (see <c>PassiveSlotProvider.Composter.cs</c>).
 /// </summary>
-public class PassiveSlotProvider : IRecommendationProvider
+public partial class PassiveSlotProvider : IRecommendationProvider
 {
     public const string Kat = "kat", Forge = "forge", Composter = "composter", RiskyPicks = "risky_picks";
 
@@ -168,48 +169,6 @@ public class PassiveSlotProvider : IRecommendationProvider
         item.DueAt = running.Min(s => s.ForgeEnd);
         item.Steps = [Step("Wait for the first craft to finish", null, GuideStepStatus.Doing)];
         return item;
-    }
-
-    // ── Composter ──
-
-    /// <summary>
-    /// Nothing writes <see cref="ExtractedInfo.Composter"/> yet and <see cref="ComposterTask"/> silently assumes no
-    /// upgrades when it is null, so a null composter is a scan, never a value.
-    /// </summary>
-    private static async Task<List<Recommendation>> EvaluateComposter(RecommendationContext ctx, CancellationToken ct)
-    {
-        if (ctx.Info?.Composter == null)
-            return [Scan(ctx, Composter, "Open your Composter", "Open the Composter in your Garden once so its upgrades and fill level are known.", TravelStep.Garden, "Open the Composter", RecentMenu.Composter)];
-        var task = await TaskOrNull(ctx, "Composter", ct);
-        var item = Slot(Composter, "composter:fill", RecommendationTypes.Slot, "Keep your Composter filled", task, "/warp garden");
-        var tags = task == null ? ClickPurchases.TagsByName(null) : ClickPurchases.TagsByName(await ctx.TaskParams());
-        WithSteps(item, ComposterSteps(ctx, task, tags));
-        OpenBuyOrders.Apply(item, ctx);
-        return [item];
-    }
-
-    private static List<GuideStep> ComposterSteps(RecommendationContext ctx, TaskResult task, IReadOnlyDictionary<string, string> tags)
-    {
-        var steps = new List<GuideStep>
-        {
-            TravelStep.Step(TravelStep.Garden, ctx, RecentMenu.Composter),
-            InPlaceStep("Open the Composter", RecentMenu.Composter, ctx)
-        };
-        var purchases = BazaarClicks(task).ToList();
-        if (purchases.Count == 0)
-        {
-            steps.Add(Step("Fill it with crop matter and fuel", null, GuideStepStatus.Todo));
-            return steps;
-        }
-        steps.AddRange(purchases.Select(click => FillStep(click, tags)));
-        return steps;
-    }
-
-    private static GuideStep FillStep(string click, IReadOnlyDictionary<string, string> tags)
-    {
-        var step = Step($"Fill it with {click["/bz ".Length..]}", click, GuideStepStatus.Todo);
-        step.Purchase = ClickPurchases.For(click, tags);
-        return step;
     }
 
     /// <summary>The distinct <c>/bz &lt;item&gt;</c> clicks of a task (its own and its steps'), in order.</summary>

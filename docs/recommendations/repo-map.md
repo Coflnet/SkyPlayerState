@@ -222,7 +222,7 @@ view and all controls are `/cofl optimize` (alias `op`, `Commands/Guide/`), opt-
 | Crafts | SkyCrafts `/Crafts/profit`; SkyApi `api/craft/profit` | Crafts.Client `ICraftsApi` |
 | Bazaar prices, flips | SkyBazaar, SkyBazaarFlipper | Bazaar.Client, Bazaar.Flipper.Client |
 | Bazaar orders of a player | SkyUserState `Bazaar/` (`StateObject.BazaarOffers`) | PlayerState.Client |
-| Composter | SkyUserState `ComposterService`, `ComposterTask` | task result only |
+| Composter | SkyUserState `ComposterService`, `ComposterTask` (profit), `ComposterListener`/`ComposterParser` (state `ExtractedInfo.Composter`), `ComposterOutlook` + `PassiveSlotProvider.Composter.cs` (advice) | state, task result |
 | Coins per copper | SkyUserState `Services/Tasks/CopperValue.cs` | `GET /Bit/copper` |
 | Mutation to copper | SkyBazaarFlipper `MutationFlipService` | `api/flip/copper` |
 | Minions | BFF `Services/MinionCalculator.cs`, `minion_data.json`; SkyApi `api/minions/best` | Api.Client |

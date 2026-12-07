@@ -24,6 +24,8 @@ public static class ReceivedAtGuard
     public const string Huntaxe = "huntaxe";
     public const string HuntingToolkit = "huntingToolkit";
     public const string Skills = "skills";
+    public const string Composter = "composter";
+    public const string ComposterUpgrades = "composterUpgrades";
     public const string StoragePrefix = "storage:";
     public const string AccessoryBagPrefix = "accessoryBag:";
 

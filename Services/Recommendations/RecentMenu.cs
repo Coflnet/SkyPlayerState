@@ -18,8 +18,8 @@ public static class RecentMenu
     public static readonly DestinationMenu Forge = new("The Forge", ReceivedAtGuard.Forge);
     /// <summary>Kat's menu; her "[NPC] Kat:" chat lines (only while talking to her) claim the same key.</summary>
     public static readonly DestinationMenu Kat = new("Pet Sitter", ReceivedAtGuard.KatStatus);
-    /// <summary>No listener reads the composter yet (WP4), so only the recent views know it.</summary>
-    public static readonly DestinationMenu Composter = new("Composter");
+    public static readonly DestinationMenu Composter = new("Composter", ReceivedAtGuard.Composter);
+    public static readonly DestinationMenu ComposterUpgrades = new("Composter Upgrades", ReceivedAtGuard.ComposterUpgrades);
 
     /// <summary>The latest time the menu was seen, null when never (or not among the recent views and without a claim).</summary>
     public static DateTime? SeenAt(StateObject state, DestinationMenu menu)
