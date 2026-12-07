@@ -29,7 +29,7 @@ public class InvestmentOption
     /// <summary>What to buy (the items the player does not have); empty for advice without a purchase (a speed breakpoint).</summary>
     public List<RequiredItem> Items { get; set; }
     public Dictionary<string, double> StatDelta { get; set; }
-    /// <summary>Coins for <see cref="Items"/> at current prices; null when unknown (an unpriced item, nothing to buy).</summary>
+    /// <summary>Coins for <see cref="Items"/> at current prices; null when unknown (an unpriced item); null with no <see cref="Items"/> is nothing to buy, shown as upfront cost 0.</summary>
     public double? Cost { get; set; }
     public double? ResaleValue { get; set; }
     /// <summary>Per active hour of <see cref="TaskName"/>.</summary>

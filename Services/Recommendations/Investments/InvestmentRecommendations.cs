@@ -45,7 +45,7 @@ public static class InvestmentRecommendations
     {
         CoinsPerHour = option.DeltaCoinsPerHour,
         RateBasis = "active_hour",
-        UpfrontCost = option.Cost,
+        UpfrontCost = NothingToBuy(option) ? 0 : option.Cost,
         ResaleValue = option.ResaleValue,
         PaybackHours = payback.Hours,
         PaybackHoursFull = payback.HoursFull,
@@ -53,6 +53,9 @@ public static class InvestmentRecommendations
         Confidence = option.Confidence,
         Basis = option.Basis
     };
+
+    /// <summary>Advice without a purchase (a speed breakpoint): free, unlike an unpriced item whose cost is unknown.</summary>
+    private static bool NothingToBuy(InvestmentOption option) => option.Cost == null && option.Items is not { Count: > 0 };
 
     /// <summary>False when the known purse is below the known cost; null when either is unknown.</summary>
     internal static bool? Affordable(double? cost, long? purse) => cost == null || purse == null ? null : cost <= purse;

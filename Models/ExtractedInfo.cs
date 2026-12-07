@@ -222,6 +222,7 @@ public class ExtractedInfo
         };
         ForgeItems = extractedInfo.ForgeItems == null ? null : [.. extractedInfo.ForgeItems];
         CurrentServer = extractedInfo.CurrentServer;
+        SafariInventorySeen = extractedInfo.SafariInventorySeen;
         CurrentLocation = extractedInfo.CurrentLocation;
         LastLocationChange = extractedInfo.LastLocationChange;
         HeartOfTheMountain = extractedInfo.HeartOfTheMountain;

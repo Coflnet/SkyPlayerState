@@ -47,10 +47,15 @@ internal static class RecommendationPlanBuilder
         plan.NextEventAt = NextEventAt(plan, now);
     }
 
+    private const string ActiveRateBasis = "active_hour";
+
     /// <summary>
-    /// Shortest payback first (resale-adjusted active hours; unknown last, a gain without a cost has none), then the bigger gain
-    /// per active hour, then the id, so the order is stable across sources. A free investment with a gain (upfront cost 0)
-    /// sorts as payback 0 without changing its <c>PaybackHours</c>.
+    /// Shortest payback in calendar time first, so wall-clock investments (minion setups, greenhouse) and active-hour ones
+    /// (upgrades) compare in one unit: a free investment with a gain (upfront cost 0) is first, then <c>PaybackDays</c>,
+    /// or <c>PaybackHours / 24</c> when the rate is not per active hour. An active-hour item without <c>PaybackDays</c>
+    /// (no tracked weekly hours) has no calendar time and sorts as unknown, last, like one without any payback.
+    /// Ties go to the bigger <c>CoinsPerHour</c> (not converted to calendar time: it needs weekly hours that are not
+    /// on the item), then the id, so the order is stable across sources. <c>PaybackHours</c> itself is not changed.
     /// </summary>
     internal static List<Recommendation> SortInvestments(IEnumerable<Recommendation> items)
         => items.OrderBy(PaybackSortKey)
@@ -59,7 +64,16 @@ internal static class RecommendationPlanBuilder
             .ToList();
 
     private static double PaybackSortKey(Recommendation item)
-        => IsFreeWithGain(item.Value) ? 0 : item.Value?.PaybackHours ?? double.MaxValue;
+        => IsFreeWithGain(item.Value) ? 0 : CalendarPaybackDays(item.Value) ?? double.MaxValue;
+
+    private static double? CalendarPaybackDays(ValueEstimate? value)
+    {
+        if (value == null)
+            return null;
+        if (value.PaybackDays is { } days)
+            return days;
+        return value.RateBasis == ActiveRateBasis ? null : value.PaybackHours / 24;
+    }
 
     private static bool IsFreeWithGain(ValueEstimate? value)
         => value is { UpfrontCost: 0, CoinsPerHour: > 0 };

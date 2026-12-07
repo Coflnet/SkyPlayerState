@@ -183,6 +183,22 @@ public class InvestmentSectionTests
     }
 
     [Test]
+    public void SortInvestments_ComparesCalendarTime_NotActiveHoursAgainstWallHours()
+    {
+        var upgrade = Investment("upgrade_stat", "upgrade", 50, 1000);
+        upgrade.Value!.RateBasis = "active_hour";
+        upgrade.Value.PaybackDays = 70;
+        var minions = Investment("minion_setup", "minions", 60, 1000);
+        minions.Value!.RateBasis = "wall_hour";
+        var noWeeklyHours = Investment("upgrade_stat", "untracked", 1, 1000);
+        noWeeklyHours.Value!.RateBasis = "active_hour";
+
+        var sorted = RecommendationPlanBuilder.SortInvestments([noWeeklyHours, upgrade, minions]);
+
+        sorted.Select(i => i.Id).Should().Equal("minion_setup:minions", "upgrade_stat:upgrade", "upgrade_stat:untracked");
+    }
+
+    [Test]
     public async Task AFailingInvestmentSource_DoesNotHideTheOther()
     {
         var stats = new StubProvider(RecommendationFixtures.Kind("upgrade_stat", needsTaskList: true))

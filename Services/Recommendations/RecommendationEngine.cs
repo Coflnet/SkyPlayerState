@@ -129,9 +129,19 @@ public class RecommendationEngine
         plan.ActiveTask = latest.ActiveTask;
         plan.ActiveTaskAlternatives = latest.ActiveTaskAlternatives;
         plan.Companions = latest.Companions;
-        plan.Investments = latest.Investments;
+        plan.Investments = MergeInvestments(plan.Investments, latest.Investments);
         var names = TaskListProviders().Select(Name).ToHashSet();
         plan.ProviderStatus.AddRange(latest.ProviderStatus.Where(s => names.Contains(s.Provider)));
+    }
+
+    /// <summary>
+    /// The quick plan's fresh investments (kinds that need no task list) plus the task-list kinds of the latest plan,
+    /// which the quick plan could not evaluate; the latest plan's copy of a fresh kind is stale and dropped.
+    /// </summary>
+    private List<Recommendation> MergeInvestments(List<Recommendation> fresh, List<Recommendation> fromLatest)
+    {
+        var borrowed = fromLatest.Where(i => kinds.GetValueOrDefault(i.Kind)?.NeedsTaskList == true);
+        return RecommendationPlanBuilder.SortInvestments(fresh.Concat(borrowed));
     }
 
     /// <summary>

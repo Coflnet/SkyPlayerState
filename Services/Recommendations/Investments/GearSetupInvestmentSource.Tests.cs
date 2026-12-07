@@ -193,6 +193,17 @@ public class GearSetupInvestmentSourceTests
         => (await new StatUpgradeProvider(Source()).Evaluate(Context(Doing(CoalMining, Stats(1000)), null), default)).Should().BeEmpty();
 
     [Test]
+    public async Task TheBreakpoint_CostsNothing_ButAnUnpricedSetupStaysUnknown()
+    {
+        var items = await new StatUpgradeProvider(Source()).Evaluate(Context(Doing(CoalMining, Stats(1000)), TaskSource(PersonalEstimate()), Prices), default);
+
+        var breakpoint = items.Single(i => i.Id.EndsWith(":breakpoint"));
+        breakpoint.Value!.UpfrontCost.Should().Be(0, "nothing to buy is free, so it sorts first");
+        breakpoint.Value.PaybackHours.Should().BeNull();
+        items.Where(i => !i.Id.EndsWith(":breakpoint")).Should().OnlyContain(i => i.Value!.UpfrontCost != 0);
+    }
+
+    [Test]
     public async Task Provider_MarksUnaffordableUpgrades_InsteadOfHidingThem()
     {
         var state = Doing(CoalMining, Stats(1000));

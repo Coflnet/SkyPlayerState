@@ -789,6 +789,30 @@ public class RecommendationEngineTests
         (await engine.GetPlanWithin(Player, null, TimeSpan.FromSeconds(2), default)).ActiveTask.Id.Should().Be("task:gold");
     }
 
+    private static Recommendation InvestmentItem(string kind, string suffix, double paybackHours)
+    {
+        var item = Item(kind, suffix, RecommendationTypes.Investment, coinsPerHour: 100);
+        item.Value.PaybackHours = paybackHours;
+        return item;
+    }
+
+    [Test]
+    public async Task QuickPlan_KeepsTheFreshInvestments_AndBorrowsOnlyTheTaskListKindsFromTheLastPlan()
+    {
+        // regression: the quick plan copied the whole investment list of the last plan, discarding fresh minion/greenhouse results
+        var minions = new StubProvider(Kind("minion_setup")).Returning(InvestmentItem("minion_setup", "old", 100));
+        var upgrades = new StubProvider(Kind("upgrade_stat", needsTaskList: true)).Returning(InvestmentItem("upgrade_stat", "mid", 50));
+        var (engine, _, _, time) = Engine(minions, upgrades);
+        await engine.GetPlan(Player, default);
+        time.Advance(engine.PlanCacheDuration + TimeSpan.FromSeconds(1));
+        minions.Returning(InvestmentItem("minion_setup", "new", 10));
+        upgrades.Body = (_, _) => new TaskCompletionSource<IReadOnlyList<Recommendation>>().Task;
+
+        var quick = await engine.GetPlanWithin(Player, null, TimeSpan.Zero, default);
+
+        quick.Investments.Select(i => i.Id).Should().Equal("minion_setup:new", "upgrade_stat:mid");
+    }
+
     [Test]
     public async Task DegradedContext_WithoutALastPlan_SkipsTheTaskList_InsteadOfPendingForever()
     {

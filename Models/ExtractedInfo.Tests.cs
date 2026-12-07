@@ -64,4 +64,38 @@ public class ExtractedInfoTests
         constructed.LastCraftIngredients.Should().NotBeSameAs(info.LastCraftIngredients);
         constructed.PeriodSplitPending.Should().BeTrue();
     }
+
+    /// <summary>
+    /// A persisted property missing from the copy constructor is silently dropped wherever the state is copied
+    /// (SafariInventorySeen was). Covers the properties of scalar type; collections are checked by their own tests.
+    /// </summary>
+    [Test]
+    public void CopyConstructor_CopiesEveryScalarPersistedProperty()
+    {
+        var source = new ExtractedInfo();
+        var scalars = typeof(ExtractedInfo).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Where(p => p.GetCustomAttribute<KeyAttribute>() != null && p.CanWrite && p.GetIndexParameters().Length == 0)
+            .Where(p => NonDefaultScalar(p.PropertyType) != null).ToList();
+        foreach (var property in scalars)
+            property.SetValue(source, NonDefaultScalar(property.PropertyType));
+
+        var copy = new ExtractedInfo(source);
+
+        var dropped = scalars.Where(p => !Equals(p.GetValue(copy), p.GetValue(source))).Select(p => p.Name);
+        dropped.Should().BeEmpty("the copy constructor must copy every persisted property");
+    }
+
+    private static object NonDefaultScalar(Type type)
+    {
+        var inner = Nullable.GetUnderlyingType(type) ?? type;
+        if (inner == typeof(bool)) return true;
+        if (inner == typeof(int)) return 7;
+        if (inner == typeof(long)) return 7L;
+        if (inner == typeof(double)) return 7.5;
+        if (inner == typeof(string)) return "x";
+        if (inner == typeof(Guid)) return Guid.Parse("11111111-2222-3333-4444-555555555555");
+        if (inner == typeof(DateTime)) return new DateTime(2026, 12, 8, 10, 0, 0, DateTimeKind.Utc);
+        if (inner.IsEnum) return Enum.GetValues(inner).Cast<object>().Last();
+        return null;
+    }
 }
