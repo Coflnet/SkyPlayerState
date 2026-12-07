@@ -130,7 +130,9 @@ public class MinionSetupProvider(IPlacedMinionCache cache, IMinionSetupCache set
 
     private static ValueEstimate ValueOf(double delta, double? cost, bool costIsFloor) => new()
     {
-        CoinsPerHour = Math.Round(delta, 1), RateBasis = "wall_hour", UpfrontCost = cost,
+        // a recurring fuel has no one-off cost (0, its upkeep is already netted in the gain), so the investment order treats it
+        // as free with a gain; it still has no payback (null, never 0)
+        CoinsPerHour = Math.Round(delta, 1), RateBasis = "wall_hour", UpfrontCost = cost ?? 0,
         PaybackHours = cost == null ? null : Math.Round(cost.Value / delta, 1),
         // the recipe cost of a replacement misses unpriced ingredients, the item prices of the rest are current market prices
         Confidence = costIsFloor ? "low" : "medium", Basis = "formula"

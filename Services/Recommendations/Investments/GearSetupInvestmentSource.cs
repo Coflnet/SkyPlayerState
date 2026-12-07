@@ -1,0 +1,221 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Coflnet.Sky.PlayerState.Tasks.Gear;
+
+namespace Coflnet.Sky.PlayerState.Recommendations;
+
+/// <summary>A task whose stat model needs stats the state does not have (see <see cref="CurrentStatResolver"/>).</summary>
+public sealed record MissingStats(string TaskName, IReadOnlyList<string> Stats);
+
+/// <summary>What <see cref="GearSetupInvestmentSource.Evaluate"/> found: options, and the tasks it could not value.</summary>
+public sealed class StatUpgradeResult
+{
+    public List<InvestmentOption> Options { get; } = [];
+    public List<MissingStats> MissingStats { get; } = [];
+}
+
+/// <summary>
+/// Stat upgrades valued with the task's mechanistic rate model (<see cref="StatUpgradeModel"/>) at the player's current stats
+/// (<see cref="CurrentStatResolver"/>) and own rate and revenue shares (<see cref="PlayerRevenueShares"/>):
+/// <list type="bullet">
+/// <item>each upgrade setup of the task's gear profile the player does not fully own: its stat totals replace the player's for
+/// the stats the player's reading has (assumption: the setup's researched totals are what the player would reach), the cost is
+/// the current price of the items the player does not have (null when one is unpriced or needs auction filters); a setup with
+/// a missing untradeable piece is skipped (it cannot be bought);</item>
+/// <item>mining only: the next mining speed breakpoint, "+N speed is worth X/h" (no item, no cost). Mining speed is a step
+/// function, so a setup that adds speed between breakpoints gets exactly nothing for it, never a positive delta.</item>
+/// </list>
+/// At most <see cref="MaxPerTask"/> setups per task, best payback first, plus the breakpoint. Basis <c>model:&lt;kind&gt;</c>.
+/// </summary>
+public class GearSetupInvestmentSource : IInvestmentSource
+{
+    public const int MaxPerTask = 3;
+    /// <summary>Gains below this (coins per hour) are rounding noise of the model, not an upgrade.</summary>
+    internal const double MinGain = 1;
+    private readonly GearProfileCatalog catalog;
+
+    public GearSetupInvestmentSource() : this(GearProfileCatalog.Embedded)
+    {
+    }
+
+    internal GearSetupInvestmentSource(GearProfileCatalog catalog) => this.catalog = catalog;
+
+    public async Task<IReadOnlyList<InvestmentOption>> Find(RecommendationContext ctx, CancellationToken ct)
+        => (await Evaluate(ctx, ct)).Options;
+
+    public async Task<StatUpgradeResult> Evaluate(RecommendationContext ctx, CancellationToken ct)
+    {
+        var result = new StatUpgradeResult();
+        var targets = await UpgradeTargets.Of(ctx);
+        if (targets.Count == 0)
+            return result;
+        var pricing = await InvestmentPricing.For(ctx);
+        foreach (var target in targets)
+        {
+            ct.ThrowIfCancellationRequested();
+            AddTarget(result, target, ctx, pricing);
+        }
+        return result;
+    }
+
+    private void AddTarget(StatUpgradeResult result, UpgradeTarget target, RecommendationContext ctx, InvestmentPricing pricing)
+    {
+        var model = ModelOf(target);
+        if (model == null)
+            return;
+        var reading = CurrentStatResolver.Resolve(ctx, target.TaskName, model.PrimaryStats);
+        var current = new Dictionary<string, double>(reading?.Stats ?? new Dictionary<string, double>(), StringComparer.OrdinalIgnoreCase);
+        var missing = model.PrimaryStats.Where(s => !current.ContainsKey(s)).ToList();
+        if (reading == null || missing.Count > 0)
+        {
+            result.MissingStats.Add(new MissingStats(target.TaskName, missing));
+            return;
+        }
+        var evaluation = new StatEvaluation(target, model, reading, current, pricing);
+        var setups = (model.Profile.Setups ?? []).Select(s => SetupOption(evaluation, s)).OfType<InvestmentOption>();
+        result.Options.AddRange(InvestmentRanking.Order(setups).Take(MaxPerTask));
+        // the breakpoint has no cost, so it would always rank last: it gets its own place
+        if (BreakpointOption(evaluation) is { } breakpoint)
+            result.Options.Add(breakpoint);
+    }
+
+    private StatUpgradeModel? ModelOf(UpgradeTarget target)
+    {
+        if (!catalog.TryGet(target.TaskName, out var bound))
+            return null;
+        var profile = GearBindingResolver.Resolve(bound.Profile, bound.Binding);
+        return StatUpgradeModel.For(profile, PlayerRevenueShares.From(target.Estimate, bound.Binding.RareDropTags));
+    }
+
+    /// <summary>The player's stats and their model for one task.</summary>
+    private sealed record StatEvaluation(UpgradeTarget Target, StatUpgradeModel Model, StatReading Reading, Dictionary<string, double> Current,
+        InvestmentPricing Pricing)
+    {
+        public string Basis => "model:" + Model.Kind;
+        public double? ActiveHoursPerWeek => ActiveHours.PerWeek(Target.Estimate);
+    }
+
+    // ── setups ──
+
+    private static InvestmentOption? SetupOption(StatEvaluation e, GearSetup setup)
+    {
+        var missing = (setup.Items ?? []).Where(i => !e.Pricing.Owns(i.ItemTag)).ToList();
+        // nothing to buy is no investment; an untradeable piece (crafted, upgraded) cannot be bought, and leaving it out
+        // while keeping the setup's stats would credit its stats to the pieces that can
+        if (missing.Count == 0 || missing.Any(i => !i.Tradeable))
+            return null;
+        var after = WithSetupStats(e.Current, setup.Stats);
+        var (gain, clamped) = SetupGain(e, after);
+        if (!double.IsFinite(gain) || gain < MinGain)
+            return null;
+        var prices = missing.Select(i => ItemPrice(i, e.Pricing)).ToList();
+        var unknownStats = (setup.Stats?.Keys ?? Enumerable.Empty<string>()).Where(s => e.Model.ModelStats.Contains(s, StringComparer.OrdinalIgnoreCase) && !e.Current.ContainsKey(s)).ToList();
+        return new InvestmentOption
+        {
+            Id = InvestmentIds.Bounded($"{StatUpgradeProvider.Kind}:{e.Target.TaskName}:", setup.Id),
+            TaskName = e.Target.TaskName,
+            Title = $"{setup.Name} for {e.Target.TaskName}",
+            Summary = SetupSummary(e, after, missing, unknownStats),
+            Items = missing.Select((item, i) => e.Pricing.Item(item.ItemTag, item.Reason, prices[i], item.Name)).ToList(),
+            StatDelta = StatDelta(e.Current, after),
+            Cost = InvestmentPricing.Total(prices),
+            DeltaCoinsPerHour = gain,
+            ActiveHoursPerWeek = e.ActiveHoursPerWeek,
+            Confidence = Confidence(e, clamped || unknownStats.Count > 0 || e.Pricing.Incomplete),
+            Basis = e.Basis,
+            DataSeenAt = e.Reading.SeenAt
+        };
+    }
+
+    /// <summary>The gain of going to <paramref name="after"/>, the multiplier clamped to the profile's ceiling.</summary>
+    private static (double Gain, bool Clamped) SetupGain(StatEvaluation e, Dictionary<string, double> after)
+    {
+        var multiplier = e.Model.Multiplier(e.Current, after);
+        var upper = e.Model.Profile.Profile.MaxMultiplier ?? GearSetupEstimator.MaxMultiplier;
+        return (e.Target.Rate * (Math.Min(multiplier, upper) - 1), multiplier > upper);
+    }
+
+    /// <summary>Items with auction filters (pet level, rarity) have no single price by tag.</summary>
+    private static double? ItemPrice(GearItem item, InvestmentPricing pricing)
+        => item.PriceFilters is { Count: > 0 } ? null : pricing.Price(item.ItemTag);
+
+    /// <summary>The setup's totals for the stats the reading has; stats the reading lacks stay unknown on both sides.</summary>
+    internal static Dictionary<string, double> WithSetupStats(IReadOnlyDictionary<string, double> current, IReadOnlyDictionary<string, double>? setup)
+    {
+        var after = new Dictionary<string, double>(current, StringComparer.OrdinalIgnoreCase);
+        foreach (var (stat, value) in setup ?? new Dictionary<string, double>())
+            if (after.ContainsKey(stat) && double.IsFinite(value))
+                after[stat] = value;
+        return after;
+    }
+
+    private static Dictionary<string, double> StatDelta(IReadOnlyDictionary<string, double> current, IReadOnlyDictionary<string, double> after)
+        => after.Where(a => a.Value != current.GetValueOrDefault(a.Key)).ToDictionary(a => a.Key, a => a.Value - current.GetValueOrDefault(a.Key));
+
+    private static string SetupSummary(StatEvaluation e, Dictionary<string, double> after, List<GearItem> missing, List<string> unknownStats)
+    {
+        var changes = after.Where(a => a.Value != e.Current.GetValueOrDefault(a.Key))
+            .Select(a => $"{a.Key} {Number(e.Current[a.Key])} → {Number(a.Value)}");
+        var text = $"Stat model ({e.Model.Kind}) at your {SourceText(e.Reading)}: {string.Join(", ", changes)}. "
+            + $"Buy {string.Join(", ", missing.Select(i => i.Name))}.";
+        if (unknownStats.Count > 0)
+            text += $" Your {string.Join(", ", unknownStats)} is unknown and left out.";
+        return text;
+    }
+
+    // ── mining speed breakpoint ──
+
+    private static InvestmentOption? BreakpointOption(StatEvaluation e)
+    {
+        if (e.Model.NextSpeedBreakpoint(e.Current) is not { } breakpoint)
+            return null;
+        var after = new Dictionary<string, double>(e.Current, StringComparer.OrdinalIgnoreCase) { [breakpoint.Stat] = breakpoint.Target };
+        var gain = e.Model.Gain(e.Target.Rate, e.Current, after);
+        if (!double.IsFinite(gain) || gain < MinGain)
+            return null;
+        var increase = Number(breakpoint.Increase);
+        return new InvestmentOption
+        {
+            Id = InvestmentIds.Bounded($"{StatUpgradeProvider.Kind}:{e.Target.TaskName}:", "breakpoint"),
+            TaskName = e.Target.TaskName,
+            Title = $"+{increase} {breakpoint.Stat} for {e.Target.TaskName}",
+            Summary = $"The next {breakpoint.Stat} breakpoint is at {Number(breakpoint.Target)} (+{increase}): "
+                + $"{breakpoint.TicksNow} → {breakpoint.TicksThen} ticks per block. Any smaller increase is worth nothing.",
+            Items = [],
+            StatDelta = new() { [breakpoint.Stat] = breakpoint.Increase },
+            DeltaCoinsPerHour = gain,
+            ActiveHoursPerWeek = e.ActiveHoursPerWeek,
+            Confidence = Confidence(e, false),
+            Basis = e.Basis,
+            DataSeenAt = e.Reading.SeenAt
+        };
+    }
+
+    // ── shared ──
+
+    /// <summary>
+    /// The model's confidence (high with a formula source, else medium, capped by the profile's modelConfidence), at most medium
+    /// without a personal rate, low when the result was clamped, a changed stat is unknown or no drops tell the revenue split.
+    /// </summary>
+    private static string Confidence(StatEvaluation e, bool doubtful)
+    {
+        var profile = e.Model.Profile;
+        var level = profile.Model.Has("formulaSource") ? GearConfidence.High : GearConfidence.Medium;
+        if (GearSetupEstimator.ParseConfidence(profile.Profile.ModelConfidence) is { } cap && cap < level)
+            level = cap;
+        if (!e.Target.IsPersonal && level > GearConfidence.Medium)
+            level = GearConfidence.Medium;
+        if (doubtful || !e.Model.Shares.Itemized || !e.Model.Shares.NetPositive)
+            level = GearConfidence.Low;
+        return level.ToString().ToLowerInvariant();
+    }
+
+    private static string SourceText(StatReading reading)
+        => reading.Source == CurrentStatResolver.Tab ? "tab list stats" : "stats (Stats & Equipment plus your gear)";
+
+    internal static string Number(double value) => value.ToString("#,0.##", CultureInfo.InvariantCulture);
+}

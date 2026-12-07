@@ -299,8 +299,15 @@ public class ValueEstimate
     public double? RunsAloneMinutes { get; set; }
     public double? UpfrontCost { get; set; }
     public double? ResaleValue { get; set; }
+    /// <summary>Investments: active hours of the task until (cost − resale) is earned back; the full payback while the resale is unknown.</summary>
     public double? PaybackHours { get; set; }
+    /// <summary>Investments: active hours of the task until the whole cost is earned back.</summary>
     public double? PaybackHoursFull { get; set; }
+    /// <summary>
+    /// Investments: <see cref="PaybackHours"/> in calendar days at the hours a week the player spends on the task
+    /// (<see cref="ActiveHours.PerWeek"/>); null without tracked time on it.
+    /// </summary>
+    public double? PaybackDays { get; set; }
     /// <summary>"high", "medium" or "low".</summary>
     public string Confidence { get; set; }
     /// <summary>"personal", "global", "formula", ...</summary>

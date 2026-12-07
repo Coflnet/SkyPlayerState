@@ -42,11 +42,27 @@ internal static class RecommendationPlanBuilder
         plan.ActiveTaskAlternatives = activeTasks.Skip(1).ToList();
         plan.Companions = plan.ActiveTask == null ? []
             : visible.Where(i => i.Type == RecommendationTypes.Companion && i.AttachTo == plan.ActiveTask.Id).ToList();
-        plan.Investments = visible.Where(i => i.Type == RecommendationTypes.Investment)
-            .OrderBy(i => i.Value?.PaybackHours ?? double.MaxValue).ToList();
+        plan.Investments = SortInvestments(visible.Where(i => i.Type == RecommendationTypes.Investment));
         plan.Checklist = SortChecklist(visible.Where(i => RecommendationTypes.IsChecklist(i.Type)), kinds, now);
         plan.NextEventAt = NextEventAt(plan, now);
     }
+
+    /// <summary>
+    /// Shortest payback first (resale-adjusted active hours; unknown last, a gain without a cost has none), then the bigger gain
+    /// per active hour, then the id, so the order is stable across sources. A free investment with a gain (upfront cost 0)
+    /// sorts as payback 0 without changing its <c>PaybackHours</c>.
+    /// </summary>
+    internal static List<Recommendation> SortInvestments(IEnumerable<Recommendation> items)
+        => items.OrderBy(PaybackSortKey)
+            .ThenByDescending(i => i.Value?.CoinsPerHour ?? double.MinValue)
+            .ThenBy(i => i.Id, StringComparer.Ordinal)
+            .ToList();
+
+    private static double PaybackSortKey(Recommendation item)
+        => IsFreeWithGain(item.Value) ? 0 : item.Value?.PaybackHours ?? double.MaxValue;
+
+    private static bool IsFreeWithGain(ValueEstimate? value)
+        => value is { UpfrontCost: 0, CoinsPerHour: > 0 };
 
     /// <summary>The earliest future due time of the checklist, scans and active tasks (a task waiting for a buy order is due later).</summary>
     internal static DateTime? NextEventAt(RecommendationPlan plan, DateTime now)

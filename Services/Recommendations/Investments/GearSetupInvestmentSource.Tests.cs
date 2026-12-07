@@ -1,0 +1,206 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using AwesomeAssertions;
+using Coflnet.Sky.PlayerState.Models;
+using Coflnet.Sky.PlayerState.Tasks;
+using Coflnet.Sky.PlayerState.Tasks.Gear;
+using NUnit.Framework;
+using static Coflnet.Sky.PlayerState.Recommendations.InvestmentFixtures;
+
+namespace Coflnet.Sky.PlayerState.Recommendations;
+
+/// <summary>
+/// The synthetic mining fixture on Coal Mining (ticks = round(18000 / speed)) with a player at 1000 speed (18 ticks), 100 mining
+/// and 10 gemstone fortune: budget (1000/100/10) changes nothing, mid (1500/200/20) is 18/12 × 3.2/2.1 ≈ 2.29×, endgame
+/// (3000/300/30) 18/6 × 4.3/2.1 ≈ 6.1×, clamped to the 5× ceiling.
+/// </summary>
+public class GearSetupInvestmentSourceTests
+{
+    private const double Rate = 1_000_000;
+    private static readonly double MidGain = Rate * (18.0 / 12 * 3.2 / 2.1 - 1);
+
+    private static readonly Dictionary<string, long> Prices = new()
+    {
+        ["SYNTHETIC_HELMET_MID"] = 10_000_000, ["SYNTHETIC_TOOL_MID"] = 20_000_000,
+        ["SYNTHETIC_HELMET_ENDGAME"] = 100_000_000, ["SYNTHETIC_TOOL_ENDGAME"] = 100_000_000,
+        ["SYNTHETIC_HELMET_BUDGET"] = 1_000_000, ["SYNTHETIC_TOOL_BUDGET"] = 1_000_000
+    };
+
+    private static TaskEstimate PersonalEstimate()
+    {
+        var estimate = Estimate(Rate);
+        estimate.Drops = [new TaskDropRate { ItemTag = "COAL", ContributionPerHour = Rate }];
+        return estimate;
+    }
+
+    private static GearSetupInvestmentSource Source(string? profile = null)
+        => new(GearFixtures.Catalog(profile ?? GearFixtures.Mining));
+
+    private static RecommendationContext At(Dictionary<string, double>? live, FakeTaskSource? tasks = null, Dictionary<string, long>? prices = null)
+        => Context(Doing(CoalMining, live), tasks ?? TaskSource(PersonalEstimate()), prices ?? Prices);
+
+    [Test]
+    public async Task Setups_AreValuedWithTheModelAtThePlayersStats_BestPaybackFirst()
+    {
+        var result = await Source().Evaluate(At(Stats(1000)), default);
+
+        result.MissingStats.Should().BeEmpty();
+        result.Options.Select(o => o.Id).Should().Equal(
+            "upgrade_stat:Coal Mining:mid", "upgrade_stat:Coal Mining:endgame", "upgrade_stat:Coal Mining:breakpoint");
+        var mid = result.Options[0];
+        mid.DeltaCoinsPerHour.Should().BeApproximately(MidGain, 1e-3);
+        mid.Cost.Should().Be(30_000_000);
+        mid.Basis.Should().Be("model:mining");
+        mid.Confidence.Should().Be("low", "the setup changes pristine and spread, which the tab did not show");
+        mid.StatDelta.Should().Contain(Speed, 500);
+        mid.Items.Select(i => i.ItemTag).Should().Equal("SYNTHETIC_HELMET_MID", "SYNTHETIC_TOOL_MID");
+        mid.DataSeenAt.Should().Be(Now.AddMinutes(-2));
+    }
+
+    [Test]
+    public async Task AModelBeyondItsCeiling_IsClampedAndLowConfidence()
+    {
+        var endgame = (await Source().Evaluate(At(Stats(1000)), default)).Options.Single(o => o.Id.EndsWith(":endgame"));
+
+        endgame.DeltaCoinsPerHour.Should().BeApproximately(Rate * (GearSetupEstimator.MaxMultiplier - 1), 1e-3);
+        endgame.Confidence.Should().Be("low");
+    }
+
+    [Test]
+    public async Task TheNextBreakpoint_IsWorthTheTickSaving_WithoutAnItemOrCost()
+    {
+        var breakpoint = (await Source().Evaluate(At(Stats(1000)), default)).Options.Single(o => o.Id.EndsWith(":breakpoint"));
+
+        breakpoint.Title.Should().Be("+29 Mining Speed for Coal Mining");
+        breakpoint.DeltaCoinsPerHour.Should().BeApproximately(Rate * (18.0 / 17 - 1), 1e-3);
+        breakpoint.Cost.Should().BeNull();
+        breakpoint.Items.Should().BeEmpty();
+        breakpoint.Confidence.Should().Be("medium", "no formula source, but a personal rate and itemized drops");
+    }
+
+    [Test]
+    public async Task ASetupThatAddsSpeedBetweenBreakpoints_IsNoUpgrade()
+    {
+        // regression guard for the step function: 1000 -> 1020 speed is still 18 ticks, so the budget setup is worth nothing
+        var profile = GearFixtures.Mutable(GearFixtures.Mining);
+        profile["setups"]![0]!["stats"]![Speed] = 1020;
+
+        var result = await Source(profile.ToJsonString()).Evaluate(At(Stats(1000)), default);
+
+        result.Options.Should().NotContain(o => o.Id.EndsWith(":budget"));
+        result.Options.Should().Contain(o => o.Id.EndsWith(":mid"));
+        result.Options.Should().OnlyContain(o => o.DeltaCoinsPerHour > 0);
+    }
+
+    [Test]
+    public async Task TheBreakpoint_KeepsItsPlace_WhenEnoughPricedSetupsRankBeforeIt()
+    {
+        var profile = GearFixtures.Mutable(GearFixtures.Mining);
+        profile["setups"]![0]!["stats"]![Speed] = 1200; // the budget setup now gains too: three priced setups
+
+        var ids = (await Source(profile.ToJsonString()).Evaluate(At(Stats(1000)), default)).Options.Select(o => o.Id);
+
+        ids.Should().HaveCount(GearSetupInvestmentSource.MaxPerTask + 1);
+        ids.Last().Should().EndWith(":breakpoint");
+    }
+
+    [Test]
+    public async Task ASetupWithAMissingUntradeablePiece_IsSkipped()
+    {
+        // its stats would otherwise be credited to the pieces that can be bought
+        var profile = GearFixtures.Mutable(GearFixtures.Mining);
+        profile["setups"]![1]!["items"]![1]!["tradeable"] = false;
+
+        var options = (await Source(profile.ToJsonString()).Evaluate(At(Stats(1000)), default)).Options;
+
+        options.Should().NotContain(o => o.Id.EndsWith(":mid"));
+    }
+
+    [Test]
+    public async Task ASetupThePlayerOwns_IsNoInvestment()
+    {
+        var tasks = TaskSource(PersonalEstimate());
+        tasks.Params.OwnedItemTags = ["SYNTHETIC_HELMET_MID", "SYNTHETIC_TOOL_MID"];
+
+        var result = await Source().Evaluate(At(Stats(1000), tasks), default);
+
+        result.Options.Should().NotContain(o => o.Id.EndsWith(":mid"));
+    }
+
+    [Test]
+    public async Task AnUnpricedItem_LeavesTheCostUnknown_AndRanksAfterThePricedOnes()
+    {
+        var prices = new Dictionary<string, long>(Prices);
+        prices.Remove("SYNTHETIC_TOOL_MID");
+
+        var options = (await Source().Evaluate(At(Stats(1000), prices: prices), default)).Options;
+
+        options.Single(o => o.Id.EndsWith(":mid")).Cost.Should().BeNull("one item has no current price");
+        options[0].Id.Should().EndWith(":endgame");
+    }
+
+    [Test]
+    public async Task UnknownSpeed_AsksForTheStats_InsteadOfGuessing()
+    {
+        var result = await Source().Evaluate(At(new() { [Fortune] = 100 }), default);
+
+        result.Options.Should().BeEmpty();
+        var missing = result.MissingStats.Should().ContainSingle().Which;
+        missing.TaskName.Should().Be(CoalMining);
+        missing.Stats.Should().Equal(Speed);
+    }
+
+    [Test]
+    public async Task ATaskWithoutAPositiveEstimate_GetsNoAdvice()
+    {
+        var result = await Source().Evaluate(At(Stats(1000), TaskSource(Estimate(rate: 0))), default);
+
+        result.Options.Should().BeEmpty();
+        result.MissingStats.Should().BeEmpty();
+    }
+
+    [Test]
+    public async Task Provider_EmitsInvestments_WithBothPaybacks()
+    {
+        var items = await new StatUpgradeProvider(Source()).Evaluate(At(Stats(1000)), default);
+
+        var mid = items[0];
+        mid.Type.Should().Be(RecommendationTypes.Investment);
+        mid.Kind.Should().Be(StatUpgradeProvider.Kind);
+        var hours = 30_000_000 / MidGain;
+        mid.Value!.PaybackHours.Should().BeApproximately(hours, 1e-6);
+        mid.Value.PaybackHoursFull.Should().BeApproximately(hours, 1e-6, "no resale value yet");
+        mid.Value.PaybackDays.Should().BeApproximately(hours / ActiveHours.PerWeek(PersonalEstimate())!.Value * 7, 1e-6);
+        mid.Value.RateBasis.Should().Be("active_hour");
+        mid.Steps.Select(s => s.OnClick).Should().Equal("/ahs Synthetic helmet mid", "/ahs Synthetic tool mid");
+        items.Should().NotContain(i => i.Type == RecommendationTypes.Scan);
+    }
+
+    [Test]
+    public async Task Provider_AsksForAStatsScan_WhenTheStatsAreUnknown()
+    {
+        var items = await new StatUpgradeProvider(Source()).Evaluate(At(null), default);
+
+        var scan = items.Should().ContainSingle().Which;
+        scan.Type.Should().Be(RecommendationTypes.Scan);
+        scan.OnClick.Should().Be(StatUpgradeProvider.StatsCommand);
+        scan.DataState.Should().Be(DataStates.Missing);
+    }
+
+    [Test]
+    public async Task Provider_WithoutTasks_IsEmpty()
+        => (await new StatUpgradeProvider(Source()).Evaluate(Context(Doing(CoalMining, Stats(1000)), null), default)).Should().BeEmpty();
+
+    [Test]
+    public async Task Provider_MarksUnaffordableUpgrades_InsteadOfHidingThem()
+    {
+        var state = Doing(CoalMining, Stats(1000));
+        state.ExtractedInfo.Purse = 5_000_000;
+
+        var items = await new StatUpgradeProvider(Source()).Evaluate(Context(state, TaskSource(PersonalEstimate()), Prices), default);
+
+        items.Single(i => i.Id.EndsWith(":mid")).Affordable.Should().BeFalse();
+        items.Single(i => i.Id.EndsWith(":breakpoint")).Affordable.Should().BeNull("no cost is known");
+    }
+}

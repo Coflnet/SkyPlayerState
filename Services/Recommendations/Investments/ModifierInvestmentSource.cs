@@ -1,0 +1,214 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Coflnet.Sky.PlayerState.Models;
+using Coflnet.Sky.PlayerState.Services.Gear;
+
+namespace Coflnet.Sky.PlayerState.Recommendations;
+
+/// <summary>
+/// Discrete modifiers (enchant levels, drill and rod parts, applied items, reforges, tool, armor, equipment and pet swaps) valued
+/// with the hourly within-player effects measured over all players (<see cref="GearModifierEffects"/>, through
+/// <see cref="IMeasuredGearEffects"/>): an effect applies when the player's current gear for the task has exactly its "from"
+/// values (or its "to" values, then the inverse direction with the inverted ratio), and is worth
+/// <c>personalRate × (ratio − 1)</c>. Only improvements (ratio &gt; 1) and only additions or swaps, never removing a part on its
+/// own (parts of a swapped piece go with it; enchants both pieces share are not in the change and not priced). Gems
+/// are not part of the change keys, so there is no gem advice. Cost from <see cref="ModifierCost"/>. At most
+/// <see cref="MaxPerTask"/> options per task, best payback first. Basis <see cref="Basis"/>.
+/// </summary>
+public class ModifierInvestmentSource(IMeasuredGearEffects effects) : IInvestmentSource
+{
+    public const int MaxPerTask = 3;
+    public const string Basis = "measured-effect";
+    /// <summary>Effects measured over at least this many players are high confidence (below 5 they are rounded and low).</summary>
+    internal const int HighConfidencePlayers = 10;
+
+    public async Task<IReadOnlyList<InvestmentOption>> Find(RecommendationContext ctx, CancellationToken ct)
+    {
+        var targets = await UpgradeTargets.Of(ctx);
+        if (targets.Count == 0)
+            return [];
+        var pricing = await InvestmentPricing.For(ctx);
+        var options = new List<InvestmentOption>();
+        foreach (var target in targets)
+        {
+            ct.ThrowIfCancellationRequested();
+            options.AddRange(ForTarget(target, ctx, pricing));
+        }
+        return options;
+    }
+
+    private IEnumerable<InvestmentOption> ForTarget(UpgradeTarget target, RecommendationContext ctx, InvestmentPricing pricing)
+    {
+        var measured = effects.For(target.TaskName);
+        if (measured.Count == 0 || PlayerGearParts.Of(ctx, target.TaskName) is not { } gear)
+            return [];
+        var options = measured.Select(e => Option(e, target, gear, pricing)).OfType<InvestmentOption>();
+        return InvestmentRanking.Order(options).Take(MaxPerTask).ToList();
+    }
+
+    private static InvestmentOption? Option(GearModifierEffect effect, UpgradeTarget target, PlayerGearParts gear, InvestmentPricing pricing)
+    {
+        if (Upgrade(effect, gear) is not { } upgrade)
+            return null;
+        var gain = target.Rate * (upgrade.Ratio - 1);
+        if (!double.IsFinite(gain) || gain < GearSetupInvestmentSource.MinGain)
+            return null;
+        var purchases = upgrade.Steps.Select(s => ModifierCost.Of(s, pricing)).ToList();
+        return new InvestmentOption
+        {
+            Id = InvestmentIds.Bounded($"{ModifierUpgradeProvider.Kind}:{target.TaskName}:", StepsId(upgrade.Steps)),
+            TaskName = target.TaskName,
+            Title = string.Join(" + ", purchases.Select(p => p.Text)),
+            Summary = Summary(effect, upgrade.Ratio, target.TaskName),
+            Items = purchases.SelectMany(p => p.Items).Select(i => pricing.Item(i.Tag, "Measured upgrade", i.Price)).ToList(),
+            Cost = InvestmentPricing.Total(purchases.Select(p => p.Cost)),
+            DeltaCoinsPerHour = gain,
+            ActiveHoursPerWeek = ActiveHours.PerWeek(target.Estimate),
+            Confidence = Confidence(effect, target, pricing),
+            Basis = Basis,
+            DataSeenAt = gear.SeenAt
+        };
+    }
+
+    /// <summary>
+    /// The effect as steps from the player's current values, with the ratio in that direction; null when it does not apply,
+    /// is no improvement, or removes a part on its own. Removing a part of a piece that the same change swaps (an enchant
+    /// the new armor lacks) goes with the old piece and needs no step.
+    /// </summary>
+    internal static (List<ModifierStep> Steps, double Ratio)? Upgrade(GearModifierEffect effect, PlayerGearParts gear)
+    {
+        var changes = effect.Changes ?? [];
+        if (changes.Count == 0 || !double.IsFinite(effect.Ratio) || effect.Ratio <= 0 || Direction(changes, gear) is not { } forward)
+            return null;
+        var ratio = forward ? effect.Ratio : 1 / effect.Ratio;
+        var moves = changes.Select(c => forward ? new Move(c.Component, c.From, c.To) : new Move(c.Component, c.To, c.From)).ToList();
+        if (ratio <= 1 || moves.Any(m => m.To == null && !IsSwappedAway(m.Component, moves)))
+            return null;
+        return (moves.Where(m => m.To != null).Select(m => new ModifierStep(m.Component, m.From, m.To!)).ToList(), ratio);
+    }
+
+    private sealed record Move(string Component, string? From, string? To);
+
+    /// <summary>True when the player has the effect's "from" values, false when its "to" values, null when neither.</summary>
+    private static bool? Direction(List<GearKeyChange> changes, PlayerGearParts gear)
+    {
+        if (changes.All(c => gear.Has(c.Component, c.From)))
+            return true;
+        if (changes.All(c => gear.Has(c.Component, c.To)))
+            return false;
+        return null;
+    }
+
+    private static bool IsSwappedAway(string component, List<Move> moves)
+        => SwapOf(component) is { } swap && moves.Any(m => m.Component == swap && m.To != null);
+
+    /// <summary>The swap component of the piece a part belongs to ("helmet.enchants.x" → "armor"), null for a whole piece.</summary>
+    internal static string? SwapOf(string component)
+    {
+        var slot = component.Split('.')[0];
+        if (slot == component)
+            return null;
+        if (slot == GearSnapshot.Tool)
+            return "tool";
+        if (GearSnapshot.ArmorSlots.Contains(slot))
+            return "armor";
+        return GearSnapshot.EquipmentSlots.Contains(slot) ? "equipment" : null;
+    }
+
+    private static string StepsId(IEnumerable<ModifierStep> steps)
+        => string.Join("|", steps.Select(s => $"{s.Component}:{s.From ?? "-"}>{s.To}"));
+
+    private static string Summary(GearModifierEffect effect, double ratio, string task)
+    {
+        var percent = ((ratio - 1) * 100).ToString("0.#", CultureInfo.InvariantCulture);
+        var players = effect.Rounded ? $"{effect.Players}+" : effect.Players.ToString(CultureInfo.InvariantCulture);
+        return $"Measured: players earned {percent}% more on {task} after this change ({players} players, each compared with themselves).";
+    }
+
+    private static string Confidence(GearModifierEffect effect, UpgradeTarget target, InvestmentPricing pricing)
+    {
+        if (effect.Rounded || pricing.Incomplete)
+            return "low";
+        var level = effect.Players >= HighConfidencePlayers ? "high" : "medium";
+        return level == "high" && !target.IsPersonal ? "medium" : level;
+    }
+}
+
+/// <summary>The player's current gear for a task as change key parts (<see cref="GearChangeKeys.PartsOf"/>).</summary>
+public sealed class PlayerGearParts
+{
+    private readonly ObservedGear gear;
+    private readonly SortedDictionary<string, string> parts;
+
+    private PlayerGearParts(ObservedGear gear, SortedDictionary<string, string> parts, DateTime? seenAt)
+    {
+        this.gear = gear;
+        this.parts = parts;
+        SeenAt = seenAt;
+    }
+
+    /// <summary>The oldest read time of the gear groups (armor, equipment, tool, pet) that are known.</summary>
+    public DateTime? SeenAt { get; }
+
+    /// <summary>
+    /// The task's current gear (<see cref="TaskGear"/>) narrowed to the task's category like an observation, null when nothing
+    /// of it is known.
+    /// </summary>
+    public static PlayerGearParts? Of(RecommendationContext ctx, string task)
+    {
+        var gear = TaskGear.Current(ctx, task);
+        if (gear == null)
+            return null;
+        var category = CurrentStatResolver.CategoryOf(task);
+        var narrowed = new GearSnapshot(gear)
+        {
+            Slots = gear.Slots.ToDictionary(s => s.Key, s => GearNormalizer.Filter(s.Value, category, task)),
+            Pet = gear.Pet == null ? null : GearNormalizer.FilterPet(gear.Pet, category, task)
+        };
+        var observed = GearFingerprint.Observed(narrowed);
+        if (observed.Slots.Count == 0 && observed.Pet == null)
+            return null;
+        return new PlayerGearParts(observed, GearChangeKeys.PartsOf(observed, category), OldestSeen(narrowed));
+    }
+
+    /// <summary>The component's slot is known and its value is <paramref name="value"/> (null: the part is absent).</summary>
+    public bool Has(string component, string? value)
+        => GearChangeKeys.IsKnown(gear, component) && parts.GetValueOrDefault(component) == value;
+
+    private static DateTime? OldestSeen(GearSnapshot gear)
+    {
+        var times = new List<DateTime>();
+        if (GearSnapshot.ArmorSlots.Any(gear.Slots.ContainsKey))
+            times.Add(gear.ArmorAt);
+        if (GearSnapshot.EquipmentSlots.Any(gear.Slots.ContainsKey))
+            times.Add(gear.EquipmentAt);
+        if (gear.Slots.ContainsKey(GearSnapshot.Tool))
+            times.Add(gear.ToolAt);
+        if (gear.Pet != null)
+            times.Add(gear.PetAt);
+        return times.Count == 0 ? null : times.Min();
+    }
+}
+
+/// <summary>Recommendation ids within the 128 characters a preference item id may have.</summary>
+public static class InvestmentIds
+{
+    public const int MaxLength = 128;
+
+    /// <summary><paramref name="prefix"/> + <paramref name="key"/>, or the prefix plus a short hash of the key when that is too long.</summary>
+    public static string Bounded(string prefix, string key)
+    {
+        var id = prefix + key;
+        if (id.Length <= MaxLength)
+            return id;
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..16].ToLowerInvariant();
+        var shortPrefix = prefix.Length + hash.Length <= MaxLength ? prefix : prefix[..(MaxLength - hash.Length)];
+        return shortPrefix + hash;
+    }
+}

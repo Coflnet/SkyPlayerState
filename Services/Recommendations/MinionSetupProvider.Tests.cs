@@ -209,9 +209,22 @@ public class MinionSetupProviderTests
 
         var item = (await Evaluate()).Should().ContainSingle().Subject;
 
-        item.Value.UpfrontCost.Should().BeNull();
+        item.Value.UpfrontCost.Should().Be(0);
         item.Value.PaybackHours.Should().BeNull();
         item.Value.CoinsPerHour.Should().Be(3000);
+    }
+
+    [Test]
+    public async Task ARecurringFuel_SortsAsAFreeInvestment_NotAsUnknownCost()
+    {
+        // regression: a null upfront cost made the plan's investment order put a fuel change behind every paid upgrade
+        Rows(Minion(1), Minion(2));
+        Answer(Estimate(1, Change("fuel", "HAMSTER_WHEEL", 40_000, 3000, replaces: "COAL", recurring: true)),
+            Estimate(2, Change("upgrade", "COMPACTOR", 10_000, 1000)));
+
+        var sorted = RecommendationPlanBuilder.SortInvestments(await Evaluate());
+
+        sorted.Select(i => i.Id).Should().Equal("minion_setup:fuel:HAMSTER_WHEEL", "minion_setup:upgrade:COMPACTOR");
     }
 
     [Test]

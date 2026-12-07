@@ -171,6 +171,15 @@ mod ──HTTP──────> SkyApi ───────────┘  c
   over the steps of the same item; null without one or when the need is unknown (`OpenBuyOrders`, see plan.md). A waiting
   step also carries `orderFilledBaseline`/`orderCountedAt` (bookkeeping for the recheck, displays ignore them) and its
   progress in `GuideStep.done`/`total`.
+- Upgrade payback (WP14, `Services/Recommendations/Investments/`): `StatUpgradeProvider` (`upgrade_stat`) and
+  `ModifierUpgradeProvider` (`upgrade_modifier`), both NeedsTaskList, fill `RecommendationPlan.Investments` for the
+  current and the best active task only. Inputs, all already in memory: the player's stats (`CurrentStatResolver`: tab
+  widget or `BaseStats` + `CurrentGear`), the gear profiles (`GearProfileCatalog.Embedded`, rate models in
+  `Services/Tasks/Gear/`), the measured effects of the last hourly `GearModelService` derivation
+  (`IMeasuredGearEffects`), the task estimates (personal rate, drops for the revenue shares, tracked minutes for
+  hours per week) and the cached clean prices. `PaybackCalculator` is the one payback formula. Changing a rate
+  model, `GearChangeKeys` or `GearModifierEffect` changes what these offer; the payback figures are in
+  `ValueEstimate` (`PaybackDays` is new, so the PlayerState client needs a VERSION bump before consumers read it).
 - Focus push (WP3, `Services/Recommendations/Push/`): after an update with a `UserId` is applied to a real
   state, `FocusPushService` schedules (400 ms debounce, coalescing) a re-evaluation for players whose mod read
   the focus within 15 min, on a copy taken under the per-player lock. A changed focus is stamped as a new
@@ -256,6 +265,7 @@ view and all controls are `/cofl optimize` (alias `op`, `Commands/Guide/`), opt-
 | Minion setup advice (WP8c) | SkyApi `Controllers/MinionController.cs` `POST api/minions/evaluate`, `Services/MinionSetupEvaluator.cs`, `MinionSetupData.cs` (named fuel/upgrade/hopper effects, UNVERIFIED), `MinionMarketService.cs`; SkyUserState `MinionSetupProvider`, `MinionSetupCache`, `IMinionSetupEvaluator` | Api.Client 0.9.0 |
 | Pet leveling | SkyApi `Services/PetLevelingService.cs` | Api.Client `api/flip/pet/leveling` |
 | Gear payback, resale | SkyApi `Services/Tasks/Setups/` | `api/tasks/{slug}/setups[/details]` |
+| Per-player upgrade payback (advisor) | SkyUserState `Services/Recommendations/Investments/` (no resale yet: `ResaleMath` is SkyApi only) | recommendation plan `investments` |
 
 `minion_data.json` exists as byte-identical copies in BFF and in SkyUserState `Services/Tasks/`.
 

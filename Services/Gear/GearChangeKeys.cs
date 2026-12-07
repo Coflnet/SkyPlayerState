@@ -66,8 +66,56 @@ public static class GearChangeKeys
         var pet = gear.Pet;
         if (observation.Flags.Contains("pet_stale") || pet == null || string.IsNullOrEmpty(pet.Tier))
             return false;
-        parts["pet"] = $"{pet.Type}:{pet.Tier}" + (pet.Level >= 100 ? ":100+" : "");
+        parts["pet"] = PetPart(pet);
         return true;
+    }
+
+    private static string PetPart(GearPet pet) => $"{pet.Type}:{pet.Tier}" + (pet.Level >= 100 ? ":100+" : "");
+
+    /// <summary>
+    /// The parts of a possibly incomplete setup with the same names and values as <see cref="For"/>, for matching a
+    /// measured change against one player's current gear. Unlike <see cref="For"/> nothing is required: a part whose
+    /// slot is missing from <paramref name="gear"/> is left out, and <see cref="IsKnown"/> tells "absent" from "unknown".
+    /// </summary>
+    public static SortedDictionary<string, string> PartsOf(ObservedGear gear, string category)
+    {
+        var parts = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        var slots = gear.Slots ?? new();
+        var tool = slots.GetValueOrDefault(GearSnapshot.Tool);
+        if (tool != null)
+            parts["tool"] = tool.Tag;
+        if (GearSnapshot.ArmorSlots.Any(slots.ContainsKey))
+            parts["armor"] = JoinTags(slots, GearSnapshot.ArmorSlots);
+        if (gear.Pet != null && !string.IsNullOrEmpty(gear.Pet.Tier))
+            parts["pet"] = PetPart(gear.Pet);
+        if (IsCombat(category))
+            return parts;
+        if (GearSnapshot.EquipmentSlots.Any(slots.ContainsKey))
+            parts["equipment"] = JoinTags(slots, GearSnapshot.EquipmentSlots);
+        if (tool != null)
+            AddToolModifiers(parts, tool);
+        foreach (var slot in GearSnapshot.ArmorSlots.Concat(GearSnapshot.EquipmentSlots))
+            if (slots.TryGetValue(slot, out var piece))
+                AddEnchants(parts, slot, piece);
+        return parts;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="gear"/> shows the slot a component belongs to ("tool.enchants.x" needs the tool, "armor"
+    /// any armor piece, "helmet.enchants.x" the helmet, "pet" a pet with rarity), so a part missing from
+    /// <see cref="PartsOf"/> means absent, not unknown.
+    /// </summary>
+    public static bool IsKnown(ObservedGear gear, string component)
+    {
+        var slots = gear.Slots ?? new();
+        var slot = component.Split('.')[0];
+        return slot switch
+        {
+            "armor" => GearSnapshot.ArmorSlots.Any(slots.ContainsKey),
+            "equipment" => GearSnapshot.EquipmentSlots.Any(slots.ContainsKey),
+            "pet" => gear.Pet != null && !string.IsNullOrEmpty(gear.Pet.Tier),
+            _ => slots.ContainsKey(slot)
+        };
     }
 
     private static bool AddModifiers(SortedDictionary<string, string> parts, GearObservationRow observation, ObservedGear gear)

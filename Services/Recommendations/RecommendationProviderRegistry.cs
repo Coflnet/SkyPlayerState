@@ -27,6 +27,8 @@ public static class RecommendationProviderRegistry
         typeof(BankProvider),
         typeof(GardenVisitorsProvider),
         typeof(GreenhouseProvider),
+        typeof(StatUpgradeProvider),
+        typeof(ModifierUpgradeProvider),
     ];
 
     /// <summary>Registers the providers as singletons, the engine, the focus service and their stores.</summary>
@@ -35,6 +37,9 @@ public static class RecommendationProviderRegistry
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<ICoopMembers>(p => new CoopMemberService(p.GetService<Coflnet.Sky.Proxy.Client.Api.IProxyApi>(),
             p.GetRequiredService<TimeProvider>(), p.GetService<ILogger<CoopMemberService>>()));
+        services.TryAddSingleton<IMeasuredGearEffects>(p => new GearModelMeasuredEffects(p.GetService<Services.Gear.GearModelService>()));
+        services.TryAddSingleton<GearSetupInvestmentSource>();
+        services.TryAddSingleton<ModifierInvestmentSource>();
         foreach (var type in ProviderTypes)
         {
             services.AddSingleton(type);
