@@ -41,7 +41,7 @@ public class ActiveTaskProvider : IRecommendationProvider
     /// The best <see cref="MaxResults"/> tasks the player has not snoozed or disabled, plus the hidden ones ranked
     /// among them, which the engine lists as suppressed (so hiding the best task promotes the next one).
     /// </summary>
-    private static List<TaskResult> TakeVisible(IEnumerable<TaskResult> ordered, RecommendationContext ctx)
+    internal static List<TaskResult> TakeVisible(IEnumerable<TaskResult> ordered, RecommendationContext ctx)
     {
         var result = new List<TaskResult>();
         var visible = 0;

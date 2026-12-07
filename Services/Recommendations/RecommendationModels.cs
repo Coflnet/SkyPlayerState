@@ -117,6 +117,11 @@ public class Recommendation
     public DateTime? DueAt { get; set; }
     /// <summary>When the item should be evaluated again although nothing is due then (for example when a throttled read is allowed again).</summary>
     public DateTime? RefreshAt { get; set; }
+    /// <summary>
+    /// Informational: when the opportunity ends (for example the next interest payout). The engine does not drop an item
+    /// at this time: providers re-evaluate on <see cref="RefreshAt"/> and the focus refresh, and an item whose window
+    /// passed must come from the provider's own check, so the display never hides something the player can still do.
+    /// </summary>
     public DateTime? ExpiresAt { get; set; }
     /// <summary>One of <see cref="DataStates"/>.</summary>
     public string DataState { get; set; }

@@ -32,16 +32,19 @@ public class KatChatListener : UpdateListener
                     args.currentState.ExtractedInfo.KatStatus ??= new();
                     args.currentState.ExtractedInfo.KatStatus.ItemName = match.Groups["item"].Value;
                     args.currentState.ExtractedInfo.KatStatus.IsKatActive = true;
-                    args.currentState.ExtractedInfo.KatStatus.KatEnd = DateTime.UtcNow.AddHours(1);
+                    args.currentState.ExtractedInfo.KatStatus.KatEnd = ReceivedAtGuard.BaseTime(args).AddHours(1);
                 }
             }
             else if (line.Contains("Come back in"))
             {
+                ForgetPreviousUpgrade(args);
                 var match = Regex.Match(line, @"\[NPC\] Kat: Come back in (?<time>.+) to pick it up!");
                 if (match.Success)
                 {
                     var timeString = match.Groups["time"].Value;
-                    args.currentState.ExtractedInfo.KatStatus.KatEnd = DateTime.UtcNow.Add(ParseTime(timeString));
+                    args.currentState.ExtractedInfo.KatStatus ??= new();
+                    args.currentState.ExtractedInfo.KatStatus.IsKatActive = true;
+                    args.currentState.ExtractedInfo.KatStatus.KatEnd = ReceivedAtGuard.BaseTime(args).Add(ParseTime(timeString));
                 }
             }
             else if (line.Contains("I'm currently taking care of your"))
@@ -61,10 +64,11 @@ public class KatChatListener : UpdateListener
                 if (match.Success)
                 {
                     Logger.LogInformation("Found Kat end time in line: {line}", line);
+                    ForgetPreviousUpgrade(args);
                     args.currentState.ExtractedInfo.KatStatus ??= new();
                     args.currentState.ExtractedInfo.KatStatus.IsKatActive = true;
                     var timeString = match.Groups["time"].Value;
-                    args.currentState.ExtractedInfo.KatStatus.KatEnd = DateTime.UtcNow.Add(ParseTime(timeString));
+                    args.currentState.ExtractedInfo.KatStatus.KatEnd = ReceivedAtGuard.BaseTime(args).Add(ParseTime(timeString));
                 }
                 else
                 {
@@ -100,5 +104,16 @@ public class KatChatListener : UpdateListener
                 timeSpan = timeSpan.Add(TimeSpan.FromSeconds(int.Parse(secMatch.Groups[1].Value)));
             return timeSpan;
         }
+    }
+
+    /// <summary>
+    /// A timer line without the line that names the pet: when Kat was idle before, it belongs to a new upgrade, so the pet name
+    /// of the finished one is dropped. While Kat was already busy the name is still right and stays.
+    /// </summary>
+    private static void ForgetPreviousUpgrade(UpdateArgs args)
+    {
+        var status = args.currentState.ExtractedInfo.KatStatus;
+        if (status is { IsKatActive: false })
+            status.ItemName = string.Empty;
     }
 }

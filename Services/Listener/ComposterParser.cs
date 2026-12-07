@@ -9,8 +9,9 @@ namespace Coflnet.Sky.PlayerState.Services;
 
 /// <summary>
 /// Reads the "Composter" and "Composter Upgrades" menus (real samples: <c>Mock/composter.json</c>, <c>Mock/composterUpgrades.json</c>).
-/// The menu shows no production timer: the stored amounts, their caps, the cost of one compost and the upgrade
-/// levels are all there is, the advisor derives the rest (see <c>ComposterOutlook</c>).
+/// Besides the stored amounts, their caps, the cost of one compost and the upgrade levels, the "Collect Compost" item
+/// shows "Compost Available: 7" and, while the composter runs, "Next Compost: 00:10:00" (HH:MM:SS countdown, real sample
+/// of the menu store 2026-12-07); the advisor derives the rest (see <c>ComposterOutlook</c>).
 /// </summary>
 public static class ComposterParser
 {
@@ -19,6 +20,7 @@ public static class ComposterParser
     private static readonly Regex Meter = new(@"([\d.,]+[kKmMbB]?)\s*/\s*([\d.,]+[kKmMbB]?)", RegexOptions.Compiled);
     private static readonly Regex MustHave = new(@"must have\s+([\d,]+)", RegexOptions.Compiled);
     private static readonly Regex CompostAvailable = new(@"Compost Available:\s*([\d.,]+[kKmMbB]?)", RegexOptions.Compiled);
+    private static readonly Regex NextCompost = new(@"Next Compost:\s*(\d{1,3}):(\d{2}):(\d{2})", RegexOptions.Compiled);
     private static readonly Regex SpeedLine = new(@"speed by\s+(\d+)%", RegexOptions.Compiled);
     private static readonly Regex MultiDropLine = new(@"(\d+)%\s+chance", RegexOptions.Compiled);
     private static readonly Regex FuelCapLine = new(@"hold to\s+([\d.,]+[kKmMbB]?)", RegexOptions.Compiled);
@@ -41,7 +43,9 @@ public static class ComposterParser
         target.FuelStored = ToInt(fuel.Value.Stored);
         target.MatterPerCompost = ReadCost(Find(items, "Crop Meter"), target.MatterPerCompost);
         target.FuelPerCompost = ReadCost(Find(items, "Fuel Meter"), target.FuelPerCompost);
-        target.LastCompostToClaim = ReadCompostWaiting(Find(items, "Collect Compost"));
+        var collect = Find(items, "Collect Compost");
+        target.LastCompostToClaim = ReadCompostWaiting(collect);
+        target.NextCompostAt = ReadNextCompost(collect, seenAt);
         target.SeenAt = seenAt;
         return true;
     }
@@ -125,6 +129,20 @@ public static class ComposterParser
     {
         var match = CompostAvailable.Match(Strip(item?.Description));
         return match.Success && ParseAmount(match.Groups[1].Value) is { } waiting ? ToInt(waiting) : 0;
+    }
+
+    /// <summary>
+    /// When the next compost is done: the read time plus the countdown, so a clock that differs from the game's only
+    /// shifts it with <paramref name="seenAt"/> (which is the capped base time). Default when the line is missing (not running).
+    /// </summary>
+    internal static DateTime ReadNextCompost(Item item, DateTime seenAt)
+    {
+        var match = NextCompost.Match(Strip(item?.Description));
+        if (!match.Success)
+            return default;
+        var countdown = new TimeSpan(int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture), int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture),
+            int.Parse(match.Groups[3].Value, CultureInfo.InvariantCulture));
+        return seenAt + countdown;
     }
 
     private static int ToInt(double value) => (int)Math.Clamp(Math.Floor(value), 0, int.MaxValue);

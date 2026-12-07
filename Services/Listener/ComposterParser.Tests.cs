@@ -65,6 +65,49 @@ public class ComposterParserTests
     }
 
     [Test]
+    public void MainMenu_RunningSample_ReadsCompostAvailableAndTheNextCompostCountdown()
+    {
+        var composter = new Composter();
+
+        ComposterParser.ApplyMenu(composter, Sample("composterRunning", 0), Seen).Should().BeTrue();
+
+        // "Compost Available: 7", "Next Compost: 00:10:00" (production sample 2026-12-07)
+        composter.LastCompostToClaim.Should().Be(7);
+        composter.NextCompostAt.Should().Be(Seen.AddMinutes(10), "the countdown is added to the read time");
+    }
+
+    [Test]
+    public void MainMenu_WithoutTheNextCompostLine_ClearsAnOlderTimer()
+    {
+        var composter = new Composter { NextCompostAt = Seen.AddMinutes(3) };
+
+        ComposterParser.ApplyMenu(composter, Sample("composter", 0), Seen); // not running: only "Compost Available"
+
+        composter.NextCompostAt.Should().Be(default(DateTime));
+    }
+
+    [TestCase("Next Compost: §a01:02:03", 3723)]
+    [TestCase("Next Compost: §a00:00:09", 9)]
+    [TestCase("Next Compost: soon", 0)]
+    public void ReadNextCompost_ParsesTheHourMinuteSecondCountdown(string line, int seconds)
+    {
+        var item = new Item { ItemName = "Collect Compost", Description = "§7Compost Available: §a3\n§7" + line };
+
+        var at = ComposterParser.ReadNextCompost(item, Seen);
+
+        at.Should().Be(seconds == 0 ? default : Seen.AddSeconds(seconds));
+    }
+
+    [Test]
+    public void ReadNextCompost_CountsFromTheGivenBaseTime_SoAClockSkewMovesBothTogether()
+    {
+        var item = new Item { Description = "§7Next Compost: §a00:10:00" };
+        var skewed = Seen.AddHours(5);
+
+        (ComposterParser.ReadNextCompost(item, skewed) - skewed).Should().Be(TimeSpan.FromMinutes(10));
+    }
+
+    [Test]
     public void MainMenu_WithoutTheMeters_ChangesNothing()
     {
         var composter = new Composter { MatterStored = 5, SeenAt = Seen.AddDays(-1) };

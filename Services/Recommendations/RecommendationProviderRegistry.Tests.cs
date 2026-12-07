@@ -13,8 +13,8 @@ namespace Coflnet.Sky.PlayerState.Recommendations;
 /// </summary>
 public class RecommendationProviderRegistryTests
 {
-    private static readonly string[] ExpectedProviders = ["PassiveSlotProvider", "ActiveTaskProvider", "MinionProvider", "MinionCollectProvider", "MinionPlaceProvider", "BazaarSlotProvider", "AuctionSlotsProvider"];
-    private static readonly string[] ExpectedKinds = ["kat", "forge", "composter", "risky_picks", "active_task", "minion_scan", "minion_collect", "minion_place", "bazaar_slots", "auction_slots"];
+    private static readonly string[] ExpectedProviders = ["PassiveSlotProvider", "ActiveTaskProvider", "MinionProvider", "MinionCollectProvider", "MinionPlaceProvider", "BazaarSlotProvider", "AuctionSlotsProvider", "PetCompanionProvider", "BankProvider"];
+    private static readonly string[] ExpectedKinds = ["kat", "forge", "composter", "risky_picks", "active_task", "minion_scan", "minion_collect", "minion_place", "bazaar_slots", "auction_slots", "pet_companion", "bank"];
 
     private static IRecommendationProvider Create(Type type)
     {
@@ -38,11 +38,11 @@ public class RecommendationProviderRegistryTests
     }
 
     [Test]
-    public void OnlyActiveTask_NeedsTheTaskList()
+    public void OnlyTaskBasedKinds_NeedTheTaskList()
     {
         var kinds = RecommendationProviderRegistry.ProviderTypes.SelectMany(t => Create(t).Kinds);
 
-        kinds.Where(k => k.NeedsTaskList).Select(k => k.Kind).Should().Equal(ActiveTaskProvider.Kind);
+        kinds.Where(k => k.NeedsTaskList).Select(k => k.Kind).Should().Equal(ActiveTaskProvider.Kind, PetCompanionProvider.Kind);
     }
 
     [Test]

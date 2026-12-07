@@ -201,11 +201,38 @@ public static class PassiveSlotSteps
         return (int)Math.Clamp(Math.Floor(perCraft), 1, int.MaxValue);
     }
 
+    /// <summary>
+    /// The picks the player's Heart of the Mountain tier allows: a pick whose recipe needs a higher tier than the known one
+    /// is dropped, but only when the tier is exact (a lower bound proves nothing: the real tier may allow the recipe). An
+    /// unknown or inexact tier keeps every pick (the requirement is then listed as unknown, see <see cref="HotmRequirements"/>).
+    /// </summary>
+    internal static List<ForgePick> AllowedByHotm(IEnumerable<ForgePick> picks, RecommendationContext ctx)
+    {
+        if (HotmTiers.Of(ctx.Info) is not { Exact: true } known)
+            return picks?.ToList();
+        return picks?.Where(p => p.RequiredHotMLevel <= known.Tier).ToList();
+    }
+
+    /// <summary>
+    /// The Heart of the Mountain requirement of the picks (the highest tier among them), evaluated against the known tier
+    /// (<see cref="TaskRequirement.Met"/> null while it is unknown); null when no pick needs one.
+    /// </summary>
+    internal static List<TaskRequirement> HotmRequirements(IEnumerable<ForgePick> picks, RecommendationContext ctx)
+    {
+        var needed = picks?.Select(p => p.RequiredHotMLevel).DefaultIfEmpty(0).Max() ?? 0;
+        if (needed <= 0)
+            return null;
+        var evaluated = RequirementEvaluator.Evaluate([TaskRequirement.HeartOfTheMountain(needed)], new RequirementContext(null, ctx.Info));
+        if (HotmTiers.Of(ctx.Info) is not { Exact: true })
+            evaluated.ForEach(r => r.Met = r.Met == true ? true : null); // a lower bound cannot prove it is missing
+        return evaluated;
+    }
+
     private static bool ApplyForge(Recommendation item, RecommendationContext ctx)
     {
-        var slots = ctx.Info?.ForgeItems?.Where(s => s != null).ToList() ?? [];
-        var free = slots.Count(s => string.IsNullOrEmpty(s.Tag));
-        var shares = Plan(item.Plan.Forge, ctx, free);
+        var free = ForgeSlotsView.Of(ctx.Info)?.Free ?? 0;
+        var allowed = AllowedByHotm(item.Plan.Forge, ctx);
+        var shares = Plan(allowed, ctx, free);
         if (shares.Count == 0)
         {
             ClearPlan(item);
@@ -217,6 +244,7 @@ public static class PassiveSlotSteps
         item.Title = "Forge " + string.Join(", ", shares.Select(s => $"{s.Slots}× {s.Pick.ItemName}"));
         item.Summary = WithSacksHint(PassiveSummary.Forge(shares, ctx, RiskyAllowed(ctx), SacksHintLines(materials)), materials);
         item.Steps = steps;
+        item.Requirements = HotmRequirements(shares.Select(s => s.Pick), ctx);
         OpenBuyOrders.Apply(item, ctx);
         item.OnClick = NextClickOrNone(item.Steps);
         AlignValue(item, shares[0].Pick);

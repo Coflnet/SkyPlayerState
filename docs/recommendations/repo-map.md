@@ -93,6 +93,11 @@ mod ──HTTP──────> SkyApi ───────────┘  c
   refreshed when a minion menu is seen. 8b idea: "collect for Derpy" leaves storage almost, not fully, filled when the
   Derpy mayor term starts (mayor history: `IElectionPeriodsApi` / `IMayorApi` of `Coflnet.Sky.Mayor.Client`, see
   `Services/Tasks/CurrentMayorService.cs`). The table is cleared per profile in `PlayerDataDeletionService`.
+- Bank (WP7): `BankListener` + `BankParser` read the "Bank", "Personal Bank Account", "Co-op Bank Account" and "Bank Deposit" menus per profile into
+  `ExtractedInfo.Bank` (key 98: balances, tier, limit, the player's effective interest tranches, interest share of a co-op member's personal
+  account = 20%, deposit view time); `BankProvider` (`bank`, group "Coins") reads only that. Interest is paid at each SkyBlock season start
+  (every 31 h, `BankInterest.NextPayout` via `SkyblockCalendar`), the menu countdown is hour-rounded and unused. Open it with `/bank`
+  (SkyBlock menu "Personal Bank" item) or a Banker in the Hub.
 - Update order: SkyApi may defer an inventory update by up to ~6 s (waiting for the user id), so an older update can
   reach Kafka after a newer one. `UpdateMessage.ReceivedAt` (when the mod's request started) is the real order.
   **A listener that overwrites stored data last-write-wins must compare `ReceivedAt`** and skip the write when the

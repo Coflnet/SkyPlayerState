@@ -89,6 +89,7 @@ public class ForgeTask : ProfitTask
         ItemName = flip.CraftData.ItemName,
         DurationSeconds = (int)flip.Duration,
         ProfitPerHour = flip.ProfitPerHour,
+        RequiredHotMLevel = flip.RequiredHotMLevel,
         ProfitPerCraft = ForgeFlipProfit.PerCraft(flip),
         VolumePerDay = Convert.ToDouble(flip.CraftData.Volume),
         CraftCost = flip.CraftData.CraftCost,

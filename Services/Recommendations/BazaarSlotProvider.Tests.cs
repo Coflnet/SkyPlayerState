@@ -52,7 +52,7 @@ public class BazaarSlotProviderTests
         item.Kind.Should().Be("bazaar_slots");
         item.Id.Should().Be("bazaar_slots:fill");
         item.Type.Should().Be(RecommendationTypes.Housekeeping);
-        item.Title.Should().Be("About 11 free Bazaar order slots");
+        item.Title.Should().Be("About 18 free Bazaar order slots");
         item.OnClick.Should().Be("/cofl bz list");
         item.Value.Should().BeNull();
         item.DataState.Should().Be(DataStates.Fresh);
@@ -60,10 +60,75 @@ public class BazaarSlotProviderTests
     }
 
     [Test]
-    public async Task ExactlyHalfUsed_EmitsNothing() => (await Evaluate(StateWith(7))).Should().BeEmpty();
+    public async Task MoreThanHalfUsed_EmitsNothing() => (await Evaluate(StateWith(11))).Should().BeEmpty();
 
     [Test]
-    public async Task AllSlotsUsed_EmitsNothing() => (await Evaluate(StateWith(14))).Should().BeEmpty();
+    public async Task AllSlotsUsed_EmitsNothing() => (await Evaluate(StateWith(21))).Should().BeEmpty();
+
+    [Test]
+    public async Task WithoutKnownUpgradeState_AssumesTheUpgradedLimitOf21()
+    {
+        var item = (await Evaluate(StateWith(3))).Should().ContainSingle().Subject;
+
+        item.Title.Should().Be("About 18 free Bazaar order slots");
+        item.Summary.Should().Contain("3 of about 21").And.Contain("assumed");
+    }
+
+    [Test]
+    public async Task FourteenOrdersOpen_WithoutKnownUpgradeState_IsNotFull()
+        => (await Evaluate(StateWith(14))).Should().BeEmpty("14 of 21 is more than half and not full, and nothing says the player lacks the upgrade");
+
+    private static StateObject WithObservedLimit(StateObject state, int? limit)
+    {
+        state.ExtractedInfo.ObservedBazaarOrderLimit = limit;
+        return state;
+    }
+
+    [Test]
+    public async Task PlayerKnownToHaveOnly14_IsToldToUpgradeAtElizabeth()
+    {
+        var items = await Evaluate(WithObservedLimit(StateWith(14), 14));
+
+        var upgrade = items.Should().ContainSingle().Subject;
+        upgrade.Id.Should().Be("bazaar_slots:upgrade");
+        upgrade.Kind.Should().Be("bazaar_slots");
+        upgrade.Type.Should().Be(RecommendationTypes.Housekeeping);
+        upgrade.Title.Should().Be("Upgrade your Bazaar order limit to 21 at Elizabeth");
+        upgrade.OnClick.Should().Be("/warp elizabeth");
+        upgrade.Value.Should().BeNull();
+    }
+
+    [Test]
+    public async Task PlayerKnownToHaveOnly14_UsesTheBaseLimitForTheSlotItems()
+    {
+        var items = await Evaluate(WithObservedLimit(StateWith(3), 14));
+
+        items.Select(i => i.Id).Should().Equal("bazaar_slots:fill", "bazaar_slots:upgrade");
+        items[0].Title.Should().Be("About 11 free Bazaar order slots");
+        items[0].Summary.Should().Contain("3 of 14").And.NotContain("assumed");
+    }
+
+    [Test]
+    public async Task PlayerKnownToHave21_GetsNoUpgradeAdvice()
+        => (await Evaluate(WithObservedLimit(StateWith(21), 21))).Should().BeEmpty();
+
+    [Test]
+    public async Task MoreThan14OrdersOpen_ContradictsTheObservedBaseLimit_AndDropsTheAdvice()
+    {
+        var items = await Evaluate(WithObservedLimit(StateWith(16), 14));
+
+        items.Should().NotContain(i => i.Id == "bazaar_slots:upgrade");
+        BazaarSlots.LimitFor(16, BazaarSlots.KnownLimit(WithObservedLimit(StateWith(16), 14).ExtractedInfo, 16)).Should().Be(21, "an outdated 14 falls back to the 21 assumption");
+    }
+
+    [Test]
+    public async Task UpgradeAdvice_FollowsTheKindPreference()
+    {
+        var prefs = new RecommendationPreferences();
+        prefs.Entries.Add(new RecommendationPreference { Kind = "bazaar_slots", ItemId = "", Disabled = true });
+
+        (await Evaluate(WithObservedLimit(StateWith(14), 14), prefs)).Should().BeEmpty();
+    }
 
     [Test]
     public void ExpiredOrdersCount_ButOldLeftoversAndClosedOrdersDoNot()
@@ -81,7 +146,7 @@ public class BazaarSlotProviderTests
     }
 
     [Test]
-    public void MoreOrdersThanTheAssumedLimit_RaisesTheLimit() => BazaarSlots.LimitFor(20).Should().Be(20);
+    public void MoreOrdersThanTheAssumedLimit_RaisesTheLimit() => BazaarSlots.LimitFor(25).Should().Be(25);
 
     [Test]
     public async Task HoldingGoodsThatHaveNoSellOffer_AddsSellStepsBeforeTheFlipStep()
@@ -111,7 +176,7 @@ public class BazaarSlotProviderTests
     [Test]
     public async Task HalfUsedWithGoods_EmitsTheSellItem()
     {
-        var state = StateWith(7);
+        var state = StateWith(11);
         state.ClosedBazaarOffers = [new Offer { ItemTag = "ENCHANTED_DIAMOND", ItemName = "Enchanted Diamond", IsSell = true, ClosedAt = Now }];
         WithInventory(WithCookie(state), InventoryItem("ENCHANTED_DIAMOND", 30), InventoryItem("ENCHANTED_DIAMOND", 34));
 
@@ -124,7 +189,7 @@ public class BazaarSlotProviderTests
     [Test]
     public async Task FullSlotsWithGoods_EmitsNothing()
     {
-        var state = StateWith(14);
+        var state = StateWith(21);
         WithInventory(state, InventoryItem("ITEM_0", 5));
 
         (await Evaluate(state)).Should().BeEmpty();

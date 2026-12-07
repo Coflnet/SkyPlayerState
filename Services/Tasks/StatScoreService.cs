@@ -148,7 +148,7 @@ public class StatScoreService
                 case "stat":
                     return info?.PlayerStats != null && info.PlayerStats.TryGetValue(name, out var stat) && stat > 0 ? stat : null;
                 case "hotm":
-                    return info?.HeartOfTheMountain?.Tier is > 0 and var hotm ? hotm : null;
+                    return HotmTiers.Best(info, null);
                 case "hotf":
                     return info?.HeartOfTheForest?.Tier is > 0 and var hotf ? hotf : null;
                 case "agatha":

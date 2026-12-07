@@ -122,6 +122,29 @@ public class PassiveSlotProviderTests
     }
 
     [Test]
+    public async Task ForgeCollect_HasTheSameFocusHash_MinutesApart()
+    {
+        var info = new ExtractedInfo
+        {
+            ForgeItems =
+            [
+                new ForgeItem { Tag = "REFINED_MITHRIL", ForgeEnd = Now.AddMinutes(-1) },
+                new ForgeItem { Tag = "FUEL_TANK", ForgeEnd = Now.AddHours(1) },
+            ]
+        };
+        string HashAt(DateTime at)
+        {
+            var state = State();
+            state.ExtractedInfo = info;
+            var items = Provider.Evaluate(Context(state, new FakeTaskSource(), null, at), default).GetAwaiter().GetResult();
+            var collect = items.Single(i => i.Id == "forge:collect");
+            return RecommendationFocusService.FocusHash(new FocusSnapshot { Focus = collect, Status = FocusStatuses.Ok });
+        }
+
+        HashAt(Now.AddMinutes(10)).Should().Be(HashAt(Now), "the summary carries no countdown");
+    }
+
+    [Test]
     public async Task Forge_AllBusy_IsNotDue_UntilTheFirstSlotEnds()
     {
         var info = new ExtractedInfo

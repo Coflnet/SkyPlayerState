@@ -102,6 +102,7 @@ public class RecommendationFocusService
         return new RecommendationPlan
         {
             Checklist = items.Where(i => RecommendationTypes.IsChecklist(i.Type)).ToList(),
+            Scans = items.Where(i => i.Type == RecommendationTypes.Scan).ToList(),
             ActiveTask = tasks.FirstOrDefault(),
             ActiveTaskAlternatives = tasks.Skip(1).ToList(),
             ProviderStatus = items.Select(i => i.Kind).Distinct()
@@ -252,13 +253,35 @@ public class RecommendationFocusService
         var refresher = new KindRefresher(engine, ctx.WithoutTasks(), view, ct);
         var focus = await StillCurrent(current, refresher, ctx)
             ?? await FirstStillDue(view.Plan, refresher, ctx.Now) ?? FullActiveTask(view.Plan)
-            ?? await KeptWithoutPlan(keptWithoutPlan, view, refresher, ctx);
+            ?? await KeptWithoutPlan(keptWithoutPlan, view, refresher, ctx)
+            ?? await NothingDueFallback(view.Plan, refresher, ctx.Now);
         return new FocusSnapshot
         {
             Focus = focus,
             Status = AutomaticStatus(ctx, view, focus),
             Queue = Queue(view.Plan, focus, refresher, ctx.Now)
         };
+    }
+
+    /// <summary>
+    /// The display should never be empty while the plan holds something: with nothing due and no active task (everything
+    /// running, no tasks, or all of them snoozed) the focus is a scan (open a menu the advisor lacks), else the item that
+    /// becomes due next, shown as waiting. Only an empty plan (every item snoozed or hidden by the player) stays without focus.
+    /// </summary>
+    private static async Task<Recommendation> NothingDueFallback(RecommendationPlan plan, KindRefresher refresher, DateTime now)
+    {
+        var upcoming = plan.Checklist.Where(i => !i.IsDue(now)).OrderBy(i => i.DueAt);
+        foreach (var candidate in plan.Scans.Concat(upcoming).Where(i => i is { IsSlim: false }).Take(MaxCandidates))
+        {
+            var evaluation = await refresher.Items(candidate.Kind);
+            if (!evaluation.Ok)
+                return candidate; // not re-evaluated: trust the plan
+            var current = evaluation.Items.FirstOrDefault(i => i.Id == candidate.Id)
+                ?? evaluation.Items.FirstOrDefault(i => i.IsDue(now) && RecommendationTypes.IsChecklist(i.Type)); // it turned into a due item
+            if (current != null)
+                return current;
+        }
+        return null;
     }
 
     /// <summary>
@@ -385,7 +408,8 @@ public class RecommendationFocusService
     /// </summary>
     private async Task<Recommendation> StillCurrent(Recommendation current, KindRefresher refresher, RecommendationContext ctx)
     {
-        if (current?.Id == null || engine.FindKind(current.Kind) == null)
+        // a scan is only ever the fallback focus (see NothingDueFallback): keeping it would hold the focus against items that become due
+        if (current?.Id == null || current.Type == RecommendationTypes.Scan || engine.FindKind(current.Kind) == null)
             return null;
         var evaluation = await refresher.Items(current.Kind);
         var now = evaluation.Items.FirstOrDefault(i => i.Id == current.Id && i.IsDue(ctx.Now));

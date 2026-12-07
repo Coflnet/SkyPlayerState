@@ -10,9 +10,12 @@ namespace Coflnet.Sky.PlayerState.Recommendations;
 /// Own auction slots, read from the "Manage Auctions" menu (<see cref="ExtractedInfo.AuctionSlots"/>, state only, no
 /// store read): ended auctions waiting to be claimed, and listing more when fewer than half of the slots are in use.
 /// Without a reading of the current profile that is newer than the first login and at most <see cref="MaxReadingAge"/>
-/// old, it is a scan. The menu does not show the slot limit, see <see cref="SlotLimit"/>.
+/// old, it is a scan. The menu does not show the slot limit: it is 14 plus 3 per further co-op member
+/// (<see cref="LimitOf(AuctionSlotsReading, int?)"/>), shared by the co-op, so the auctions of the other members in the menu count as in use.
+/// The member count comes from <see cref="ICoopMembers"/> (cached, never loaded during an evaluation); until it is known
+/// the player is assumed to be alone.
 /// </summary>
-public class AuctionSlotsProvider : IRecommendationProvider
+public class AuctionSlotsProvider(ICoopMembers coop = null) : IRecommendationProvider
 {
     public const string Kind = "auction_slots";
     public const string ScanId = Kind + ":scan", ClaimId = Kind + ":claim", ListId = Kind + ":list";
@@ -21,12 +24,10 @@ public class AuctionSlotsProvider : IRecommendationProvider
     /// age would keep asking for listings the player already made.
     /// </summary>
     public static readonly TimeSpan MaxReadingAge = TimeSpan.FromHours(6);
-    /// <summary>
-    /// UNVERIFIED: the number of auction slots of a player. The menu never shows it (production samples have 72 and 90
-    /// slot views, one with 27 own running auctions), so this is the commonly known default; <see cref="LimitOf"/>
-    /// never lets it drop below what was seen in use.
-    /// </summary>
+    /// <summary>Auction slots of a player on their own.</summary>
     public const int SlotLimit = 14;
+    /// <summary>Slots every further co-op member adds; the slots are shared by the co-op.</summary>
+    public const int SlotsPerExtraMember = 3;
     /// <summary>The auction house and, from there, the own auctions.</summary>
     public const string AuctionHouseCommand = "/ah";
     /// <summary>Lists the most profitable crafts, whose results are what to put up for auction.</summary>
@@ -54,13 +55,18 @@ public class AuctionSlotsProvider : IRecommendationProvider
         var result = new List<Recommendation>();
         if (reading.Waiting > 0)
             result.Add(Claim(ctx, reading));
-        if (reading.InUse * 2 < LimitOf(reading))
-            result.Add(List(ctx, reading));
+        var members = coop?.Cached(ctx.PlayerUuid, ctx.ProfileId) ?? (reading.Others > 0 ? 2 : null); // auctions of another seller prove at least two members
+        if (reading.InUse * 2 < LimitOf(reading, members))
+            result.Add(List(ctx, reading, members));
         return result;
     }
 
-    /// <summary>The assumed limit, or the number of auctions in the menu when that is more (the assumption is wrong then).</summary>
-    internal static int LimitOf(AuctionSlotsReading reading) => Math.Max(SlotLimit, reading.InUse);
+    /// <summary>
+    /// 14 plus 3 per member beyond the first, or the number of auctions in the menu when that is more (the member count
+    /// is outdated then). <paramref name="members"/> null (unknown) counts as a lone player.
+    /// </summary>
+    internal static int LimitOf(AuctionSlotsReading reading, int? members = null)
+        => Math.Max(SlotLimit + SlotsPerExtraMember * Math.Max((members ?? 1) - 1, 0), reading.InUse);
 
     private static Recommendation Scan(RecommendationContext ctx, AuctionSlotsReading reading) => new()
     {
@@ -105,10 +111,10 @@ public class AuctionSlotsProvider : IRecommendationProvider
         return reading.Waiting == 1 ? "Claim 1 ended auction" : $"Claim {reading.Waiting} ended auctions";
     }
 
-    private static Recommendation List(RecommendationContext ctx, AuctionSlotsReading reading) => new()
+    private static Recommendation List(RecommendationContext ctx, AuctionSlotsReading reading, int? members) => new()
     {
         Kind = Kind, Id = ListId, Type = RecommendationTypes.Housekeeping, Title = "List more items on the auction house",
-        Summary = $"{reading.InUse} of about {LimitOf(reading)} auction slots are in use (the limit is assumed, the menu does not show it).",
+        Summary = ListSummary(reading, members),
         OnClick = CraftCommand, DataState = DataStates.Fresh, DataSeenAt = reading.SeenAt,
         Steps =
         [
@@ -116,6 +122,14 @@ public class AuctionSlotsProvider : IRecommendationProvider
             new GuideStep { Text = "Create the auction" + AuctionHouseSuffix(ctx), OnClick = AuctionHouseClick(ctx), Status = GuideStepStatus.Todo },
         ]
     };
+
+    private static string ListSummary(AuctionSlotsReading reading, int? members)
+    {
+        var used = $"{reading.InUse} of {LimitOf(reading, members)} auction slots are in use";
+        if (members is not > 1)
+            return $"{used} ({SlotLimit} slots, more with every co-op member; shared by the co-op).";
+        return $"{used} ({SlotLimit} slots plus {SlotsPerExtraMember} per further member of your {members}-player co-op; shared by the co-op).";
+    }
 
     private static GuideStep OpenMenuStep(RecommendationContext ctx) => new()
     {

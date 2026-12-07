@@ -22,12 +22,16 @@ public static class RecommendationProviderRegistry
         typeof(MinionPlaceProvider),
         typeof(BazaarSlotProvider),
         typeof(AuctionSlotsProvider),
+        typeof(PetCompanionProvider),
+        typeof(BankProvider),
     ];
 
     /// <summary>Registers the providers as singletons, the engine, the focus service and their stores.</summary>
     public static IServiceCollection AddRecommendations(this IServiceCollection services)
     {
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<ICoopMembers>(p => new CoopMemberService(p.GetService<Coflnet.Sky.Proxy.Client.Api.IProxyApi>(),
+            p.GetRequiredService<TimeProvider>(), p.GetService<ILogger<CoopMemberService>>()));
         foreach (var type in ProviderTypes)
         {
             services.AddSingleton(type);

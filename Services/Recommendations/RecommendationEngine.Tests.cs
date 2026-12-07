@@ -600,6 +600,24 @@ public class RecommendationEngineTests
     }
 
     [Test]
+    public void ApplyPreferences_PromotedActiveTask_DoesNotKeepTheCompanionOfTheHiddenOne()
+    {
+        var (engine, _, _, _) = Engine(new StubProvider(Kind("t")));
+        var best = Item("t", "best", RecommendationTypes.ActiveTask);
+        var companion = Item("t", "pet", RecommendationTypes.Companion);
+        companion.AttachTo = best.Id;
+        var plan = new RecommendationPlan
+        {
+            ActiveTask = best, ActiveTaskAlternatives = [Item("t", "second", RecommendationTypes.ActiveTask)], Companions = [companion]
+        };
+        var prefs = new RecommendationPreferences();
+        prefs.Entries.Add(new RecommendationPreference { Kind = "t", ItemId = "t:best", Disabled = true });
+
+        engine.ApplyPreferences(plan, Context(State(), prefs: prefs)).Companions.Should().BeEmpty();
+        engine.ApplyPreferences(plan, Context(State())).Companions.Should().ContainSingle();
+    }
+
+    [Test]
     public async Task PreferenceWrite_DropsTheLastKnownCopy()
     {
         var provider = new StubProvider(Kind("kat")).Returning(Item("kat", "start"));

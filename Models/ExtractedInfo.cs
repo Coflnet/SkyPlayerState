@@ -339,6 +339,10 @@ public class ExtractedInfo
         MinionsSeenAt = extractedInfo.MinionsSeenAt == null ? new() : new Dictionary<Guid, DateTime>(extractedInfo.MinionsSeenAt);
         MinionCounts = extractedInfo.MinionCounts == null ? new() : extractedInfo.MinionCounts.ToDictionary(c => c.Key, c => new MinionCountReading { Placed = c.Value.Placed, Max = c.Value.Max, SeenAt = c.Value.SeenAt });
         AuctionSlots = extractedInfo.AuctionSlots == null ? new() : extractedInfo.AuctionSlots.ToDictionary(c => c.Key, c => new AuctionSlotsReading(c.Value));
+        ObservedBazaarOrderLimit = extractedInfo.ObservedBazaarOrderLimit;
+        ForgeSlots = extractedInfo.ForgeSlots == null ? new() : extractedInfo.ForgeSlots.ToDictionary(c => c.Key, c => new ForgeSlotsReading(c.Value));
+        HotmTiers = extractedInfo.HotmTiers == null ? new() : extractedInfo.HotmTiers.ToDictionary(c => c.Key, c => new HotmTierReading(c.Value));
+        Bank = extractedInfo.Bank == null ? new() : extractedInfo.Bank.ToDictionary(c => c.Key, c => new BankReading(c.Value));
     }
 
     /// <summary>
@@ -549,9 +553,180 @@ public class ExtractedInfo
     /// <summary>Per profile id, the "Minions: placed/max" tab widget reading (see <see cref="Services.MinionCountTab"/>).</summary>
     [Key(90)]
     public Dictionary<Guid, MinionCountReading> MinionCounts { get; set; } = new();
-    /// <summary>Per profile id, what the "Manage Auctions" menu showed (see <see cref="Services.ManageAuctionsParser"/>). Key 96 is reserved for a later auction field.</summary>
+    /// <summary>Per profile id, what the "Manage Auctions" menu showed (see <see cref="Services.ManageAuctionsParser"/>).</summary>
     [Key(95)]
     public Dictionary<Guid, AuctionSlotsReading> AuctionSlots { get; set; } = new();
+    /// <summary>
+    /// The Bazaar order limit the player is known to have (14 without the Community Shop upgrade, 21 with it), null while unknown. Key 96 stays reserved.
+    /// Nothing writes it yet: no menu or chat sample shows the limit (see <c>BazaarSlots</c>); the advisor reads it once a parser does.
+    /// </summary>
+    [Key(97)]
+    public int? ObservedBazaarOrderLimit { get; set; }
+    /// <summary>Per profile id, what "The Forge" menu showed: usable and locked slots and their state (see <see cref="Bazaar.ForgeMenuParser"/>).</summary>
+    [Key(100)]
+    public Dictionary<Guid, ForgeSlotsReading> ForgeSlots { get; set; } = new();
+    /// <summary>Per profile id, the Heart of the Mountain tier the menu showed (see <see cref="Tasks.HotmTiers"/>).</summary>
+    [Key(101)]
+    public Dictionary<Guid, HotmTierReading> HotmTiers { get; set; } = new();
+    /// <summary>Per profile id, what the bank menus showed (see <see cref="Services.BankParser"/>). Key 99 is reserved for a later bank field.</summary>
+    [Key(98)]
+    public Dictionary<Guid, BankReading> Bank { get; set; } = new();
+}
+
+/// <summary>
+/// "The Forge" menu of one profile. Locked slots ("Requires Heart of the Mountain Tier 5") are not in
+/// <see cref="Items"/>, so <see cref="Items"/> holds exactly the slots the player can use, running or empty.
+/// </summary>
+[MessagePackObject]
+public class ForgeSlotsReading
+{
+    public ForgeSlotsReading() { }
+    public ForgeSlotsReading(ForgeSlotsReading other)
+    {
+        SeenAt = other.SeenAt;
+        Locked = other.Locked;
+        NextLockedTier = other.NextLockedTier;
+        Items = other.Items?.Select(i => new ForgeItem { ItemName = i.ItemName, ForgeEnd = i.ForgeEnd, Tag = i.Tag }).ToList() ?? [];
+    }
+
+    /// <summary>When the menu was read (the message time).</summary>
+    [Key(0)]
+    public DateTime SeenAt { get; set; }
+    /// <summary>The usable slots: a craft running or finished (tag set) or empty (tag null).</summary>
+    [Key(1)]
+    public List<ForgeItem> Items { get; set; } = [];
+    /// <summary>Slots shown as locked behind a Heart of the Mountain tier.</summary>
+    [Key(2)]
+    public int Locked { get; set; }
+    /// <summary>The lowest Heart of the Mountain tier a locked slot asks for, 0 when none is locked.</summary>
+    [Key(3)]
+    public int NextLockedTier { get; set; }
+}
+
+/// <summary>The Heart of the Mountain tier of one profile as the menu showed it.</summary>
+[MessagePackObject]
+public class HotmTierReading
+{
+    public HotmTierReading() { }
+    public HotmTierReading(HotmTierReading other)
+    {
+        Tier = other.Tier;
+        Exact = other.Exact;
+        SeenAt = other.SeenAt;
+    }
+
+    /// <summary>The highest unlocked tier seen.</summary>
+    [Key(0)]
+    public int Tier { get; set; }
+    /// <summary>True when a locked tier was visible above it, so this is the real tier; false when the menu was scrolled and it is only a lower bound.</summary>
+    [Key(1)]
+    public bool Exact { get; set; }
+    [Key(2)]
+    public DateTime SeenAt { get; set; }
+}
+
+
+/// <summary>The bank of one profile: the personal and the co-op account as the "Bank" menus showed them.</summary>
+[MessagePackObject]
+public class BankReading
+{
+    public BankReading() { }
+    public BankReading(BankReading other)
+    {
+        Personal = other.Personal == null ? null : new BankAccountReading(other.Personal);
+        CoOp = other.CoOp == null ? null : new BankAccountReading(other.CoOp);
+        Tier = other.Tier;
+        TierSeenAt = other.TierSeenAt;
+    }
+
+    /// <summary>The personal account; null until one of its menus was read.</summary>
+    [Key(0)]
+    public BankAccountReading? Personal { get; set; }
+    /// <summary>
+    /// The co-op account, shared with the co-op members; null until one of its menus was read. A solo player has no
+    /// such menu: the only account is stored as <see cref="Personal"/> (with an interest share of 100%).
+    /// </summary>
+    [Key(1)]
+    public BankAccountReading? CoOp { get; set; }
+    /// <summary>Account tier name ("Starter", "Premier"), as the bank menus print it; null when never shown.</summary>
+    [Key(2)]
+    public string? Tier { get; set; }
+    /// <summary>When <see cref="Tier"/> was read; an older menu view does not replace it.</summary>
+    [Key(3)]
+    public DateTime TierSeenAt { get; set; }
+}
+
+/// <summary>One bank account. Unknown values are null, never 0.</summary>
+[MessagePackObject]
+public class BankAccountReading
+{
+    public BankAccountReading() { }
+    public BankAccountReading(BankAccountReading other)
+    {
+        Balance = other.Balance;
+        BalanceSeenAt = other.BalanceSeenAt;
+        Limit = other.Limit;
+        NextInterestAt = other.NextInterestAt;
+        LastInterest = other.LastInterest;
+        Tranches = other.Tranches?.Select(t => new BankTranche { UpTo = t.UpTo, Rate = t.Rate }).ToList();
+        InterestSeenAt = other.InterestSeenAt;
+        InterestShare = other.InterestShare;
+        DepositViewAt = other.DepositViewAt;
+        ShareSeenAt = other.ShareSeenAt;
+    }
+
+    /// <summary>Coins in the account.</summary>
+    [Key(0)]
+    public double? Balance { get; set; }
+    /// <summary>When <see cref="Balance"/> was read (the mod's request time).</summary>
+    [Key(1)]
+    public DateTime BalanceSeenAt { get; set; }
+    /// <summary>The most coins the account holds ("Balance limit").</summary>
+    [Key(2)]
+    public double? Limit { get; set; }
+    /// <summary>
+    /// When the next interest is paid: the read time plus the "Interest in" countdown. The countdown is rounded down
+    /// to its biggest unit ("11h"), so the real payout is at or up to one unit after it.
+    /// </summary>
+    [Key(3)]
+    public DateTime? NextInterestAt { get; set; }
+    /// <summary>The coins of the last interest payout.</summary>
+    [Key(4)]
+    public double? LastInterest { get; set; }
+    /// <summary>The interest tranches of the player with their effective rates (the account bonus included), ascending.</summary>
+    [Key(5)]
+    public List<BankTranche>? Tranches { get; set; }
+    /// <summary>When the interest fields (<see cref="NextInterestAt"/>, <see cref="Tranches"/>, <see cref="LastInterest"/>) were read.</summary>
+    [Key(6)]
+    public DateTime InterestSeenAt { get; set; }
+    /// <summary>
+    /// The part of the tranche interest this account earns: 0.2 for the personal account of a co-op member ("you will
+    /// only earn 20% of it on your personal account"), 1 for the co-op account and the only account of a solo player;
+    /// null when unknown (taken as 1).
+    /// </summary>
+    [Key(7)]
+    public double? InterestShare { get; set; }
+    /// <summary>
+    /// When the deposit menu of this account was last opened. A deposit made there is not visible until an account menu
+    /// is read again, so while this is not older than <see cref="BalanceSeenAt"/> the balance may be out of date.
+    /// </summary>
+    [Key(8)]
+    public DateTime DepositViewAt { get; set; }
+    /// <summary>When the "Bank" menu last stated <see cref="InterestShare"/>; an account view that is older does not replace it.</summary>
+    [Key(9)]
+    public DateTime ShareSeenAt { get; set; }
+}
+
+/// <summary>One interest tranche: the coins up to <see cref="UpTo"/> that are not in a lower tranche yield <see cref="Rate"/>.</summary>
+[MessagePackObject]
+public class BankTranche
+{
+    /// <summary>Balance this tranche ends at.</summary>
+    [Key(0)]
+    public double UpTo { get; set; }
+    /// <summary>Interest of one payout as a fraction (0.0232 for 2.32%), the player's bonus included.</summary>
+    [Key(1)]
+    public double Rate { get; set; }
 }
 
 /// <summary>The own auctions of one "Manage Auctions" view: running ones, and ended ones still waiting to be claimed.</summary>

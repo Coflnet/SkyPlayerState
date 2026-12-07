@@ -15,7 +15,7 @@ public class AuctionSlotsProviderTests
     private static readonly Guid Profile = Guid.NewGuid();
 
     private static async Task<IReadOnlyList<Recommendation>> Evaluate(int active, int sold = 0, int expired = 0, TimeSpan? age = null,
-        RecommendationPreferences prefs = null, Action<StateObject> adjust = null, bool cookie = true, int ended = 0, int others = 0)
+        RecommendationPreferences prefs = null, Action<StateObject> adjust = null, bool cookie = true, int ended = 0, int others = 0, ICoopMembers coop = null)
     {
         var state = State();
         state.ExtractedInfo.CurrentProfileId = Profile;
@@ -23,7 +23,7 @@ public class AuctionSlotsProviderTests
         { Active = active, Sold = sold, Expired = expired, Ended = ended, Others = others, SeenAt = Now - (age ?? TimeSpan.FromMinutes(5)) };
         state.ExtractedInfo.BoosterCookieExpires = cookie ? Now.AddDays(1) : default;
         adjust?.Invoke(state);
-        return await new AuctionSlotsProvider().Evaluate(Context(state, prefs: prefs), default);
+        return await new AuctionSlotsProvider(coop).Evaluate(Context(state, prefs: prefs), default);
     }
 
     [Test]
@@ -36,7 +36,7 @@ public class AuctionSlotsProviderTests
         item.Type.Should().Be(RecommendationTypes.Housekeeping);
         item.OnClick.Should().Be("/cofl craft");
         item.Steps.Select(s => s.OnClick).Should().Equal("/cofl craft", "/ah");
-        item.Summary.Should().Contain("6 of about 14");
+        item.Summary.Should().Contain("6 of 14");
         item.Value.Should().BeNull("no coins can be derived from slot usage");
         item.DataState.Should().Be(DataStates.Fresh);
         item.DataSeenAt.Should().Be(Now - TimeSpan.FromMinutes(5));
@@ -56,7 +56,7 @@ public class AuctionSlotsProviderTests
     {
         var item = (await Evaluate(active: 2, ended: 3)).Single(i => i.Id == "auction_slots:list");
 
-        item.Summary.Should().Contain("5 of about 14");
+        item.Summary.Should().Contain("5 of 14");
     }
 
     [Test]
@@ -187,6 +187,64 @@ public class AuctionSlotsProviderTests
         prefs.Entries.Add(new RecommendationPreference { Kind = "auction_slots", ItemId = "", Disabled = true });
 
         (await Evaluate(active: 1, sold: 1, prefs: prefs)).Should().BeEmpty();
+    }
+
+    private sealed class FixedMembers(int? count) : ICoopMembers
+    {
+        public Guid AskedPlayer, AskedProfile;
+        public int? Cached(Guid playerUuid, Guid profileId)
+        {
+            (AskedPlayer, AskedProfile) = (playerUuid, profileId);
+            return count;
+        }
+    }
+
+    [Test]
+    public async Task CoopOfThree_HasTwentyAuctionSlots_SharedByTheMembers()
+    {
+        // 14 + 3 * (3 - 1) = 20: 4 own + 5 of the other members = 9 of 20 is below half
+        var members = new FixedMembers(3);
+
+        var item = (await Evaluate(active: 4, others: 5, coop: members)).Should().ContainSingle().Subject;
+
+        item.Id.Should().Be("auction_slots:list");
+        item.Summary.Should().Contain("9 of 20").And.Contain("3-player co-op").And.NotContain("assumed");
+        members.AskedProfile.Should().Be(Profile);
+        members.AskedPlayer.Should().NotBe(Guid.Empty);
+    }
+
+    [Test]
+    public async Task CoopMembersAuctions_CountAsInUse_AgainstTheSharedLimit()
+    {
+        // 6 own + 5 of others = 11 of 20 is more than half, so no listing is asked
+        (await Evaluate(active: 6, others: 5, coop: new FixedMembers(3))).Should().BeEmpty();
+    }
+
+    [Test]
+    public async Task UnknownMemberCount_AssumesALonePlayer()
+    {
+        var item = (await Evaluate(active: 6, coop: new FixedMembers(null))).Should().ContainSingle().Subject;
+
+        item.Summary.Should().Contain("6 of 14");
+    }
+
+    [Test]
+    public async Task UnknownMemberCount_WithAuctionsOfOthers_AssumesAtLeastTwoMembers()
+    {
+        var item = (await Evaluate(active: 2, others: 1, coop: new FixedMembers(null))).Should().ContainSingle().Subject;
+
+        item.Summary.Should().Contain("3 of 17");
+    }
+
+    [Test]
+    public void Limit_Is14PlusThreePerFurtherMember()
+    {
+        var reading = new AuctionSlotsReading { Active = 1 };
+
+        AuctionSlotsProvider.LimitOf(reading, 1).Should().Be(14);
+        AuctionSlotsProvider.LimitOf(reading, 2).Should().Be(17);
+        AuctionSlotsProvider.LimitOf(reading, 5).Should().Be(26);
+        AuctionSlotsProvider.LimitOf(reading, 0).Should().Be(14, "a nonsensical count does not shrink the limit");
     }
 
     [Test]

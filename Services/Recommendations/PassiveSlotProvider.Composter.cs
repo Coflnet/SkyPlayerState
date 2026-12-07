@@ -14,7 +14,8 @@ public partial class PassiveSlotProvider
 {
     /// <summary>
     /// Scan until the menu was read (after the first login); then a fill item: due when the composter has run dry (at
-    /// <see cref="ComposterOutlook.DryAt"/>), "running" before that. Reads nothing but the state.
+    /// <see cref="ComposterOutlook.DryAt"/>), "running" before that. Compost waiting in the menu is its own collect item
+    /// (<see cref="ComposterCollect"/>). Reads nothing but the state.
     /// </summary>
     private static async Task<List<Recommendation>> EvaluateComposter(RecommendationContext ctx, CancellationToken ct)
     {
@@ -23,12 +24,63 @@ public partial class PassiveSlotProvider
             return [ComposterScan(ctx, null)];
         if (ctx.IsStale(composter.SeenAt))
             return [ComposterScan(ctx, composter.SeenAt)];
+        var main = await ComposterMain(ctx, composter, ct);
+        return ComposterCollect(ctx, composter) is { } collect ? [collect, main] : [main];
+    }
+
+    private static async Task<Recommendation> ComposterMain(RecommendationContext ctx, Models.Composter composter, CancellationToken ct)
+    {
         var upgradesKnown = composter.UpgradesSeenAt != default && !ctx.IsStale(composter.UpgradesSeenAt);
         var outlook = ComposterOutlook.Of(composter, upgradesKnown);
         if (outlook == null)
-            return [UpgradesScan(ctx, composter.UpgradesSeenAt)];
+            return UpgradesScan(ctx, composter.UpgradesSeenAt);
         var task = await TaskOrNull(ctx, "Composter", ct);
-        return [outlook.Composts > 0 && outlook.DryAt > ctx.Now ? ComposterRunning(composter, outlook, task) : await ComposterFill(ctx, composter, outlook, task)];
+        return outlook.Composts > 0 && outlook.DryAt > ctx.Now ? ComposterRunning(composter, outlook, task) : await ComposterFill(ctx, composter, outlook, task);
+    }
+
+    /// <summary>
+    /// The compost "Compost Available" showed at the last read, as something to pick up; null when none or not known.
+    /// Ranking is left to the checklist sort: with a price it leads by profit per active minute (picking up is quick and the
+    /// player is at the composter anyway), without one it follows a due refill, which has a rate. The mod is not known to
+    /// upload the chest again after the click, so the item is shown until another menu is opened (see <see cref="LeftComposterSince"/>) or the composter menu is read again.
+    /// </summary>
+    private static Recommendation ComposterCollect(RecommendationContext ctx, Models.Composter composter)
+    {
+        var waiting = composter.LastCompostToClaim;
+        if (waiting <= 0 || LeftComposterSince(ctx, composter.SeenAt))
+            return null;
+        var count = waiting.ToString("N0", Invariant);
+        var item = Slot(Composter, "composter:collect", RecommendationTypes.Collect, $"Collect {count} compost from your Composter", null, "/warp garden");
+        item.Summary = $"{count} compost was waiting in the Composter when you last opened it.";
+        item.Value = CompostValue(waiting, ctx);
+        item.DataState = ctx.DataStateOf(composter.SeenAt);
+        item.DataSeenAt = composter.SeenAt;
+        item.Steps =
+        [
+            TravelStep.Step(TravelStep.Garden, ctx, RecentMenu.Composter),
+            InPlaceStep("Open the Composter", RecentMenu.Composter, ctx),
+            Step($"Click Collect Compost for the {count} compost", null, GuideStepStatus.Todo),
+        ];
+        return item;
+    }
+
+    /// <summary>
+    /// True when a menu other than the Composter (or its upgrades) was opened after the reading: the click on Collect, if
+    /// any, came before that, and the mod does not upload the Composter again after it, so the count is not trusted.
+    /// </summary>
+    private static bool LeftComposterSince(RecommendationContext ctx, DateTime seenAt)
+    {
+        var views = ctx.State?.RecentViews?.ToArray() ?? [];
+        return views.Any(v => v != null && v.OpenedAt > seenAt
+            && v.Name != RecentMenu.Composter.Title && v.Name != RecentMenu.ComposterUpgrades.Title);
+    }
+
+    /// <summary>Count times the Bazaar price of compost; null (unknown) without a price.</summary>
+    private static ValueEstimate CompostValue(int count, RecommendationContext ctx)
+    {
+        if (!ctx.Prices.TryGetValue("COMPOST", out var price) || price <= 0)
+            return null;
+        return new ValueEstimate { OneOffProfit = price * (double)count, Confidence = "low", Basis = "formula" };
     }
 
     private static Recommendation ComposterScan(RecommendationContext ctx, DateTime? seenAt)
@@ -110,8 +162,6 @@ public partial class PassiveSlotProvider
             TravelStep.Step(TravelStep.Garden, ctx, RecentMenu.Composter),
             InPlaceStep("Open the Composter", RecentMenu.Composter, ctx)
         };
-        if (composter.LastCompostToClaim > 0)
-            steps.Add(Step($"Collect the {composter.LastCompostToClaim.ToString("N0", Invariant)} waiting compost", null, GuideStepStatus.Todo));
         var purchases = BazaarClicks(task).ToList();
         if (purchases.Count != 2)
         {

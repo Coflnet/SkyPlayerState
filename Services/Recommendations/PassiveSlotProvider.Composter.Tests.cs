@@ -34,7 +34,7 @@ public class PassiveSlotProviderComposterTests
         state.ExtractedInfo.Composter = composter;
         adjust?.Invoke(state);
         var items = await Provider.Evaluate(Context(state, tasks, prefs), default);
-        return items.SingleOrDefault(i => i.Kind == PassiveSlotProvider.Composter);
+        return items.SingleOrDefault(i => i.Kind == PassiveSlotProvider.Composter && i.Id != "composter:collect");
     }
 
     private static FakeTaskSource Priced(int perHour)
@@ -201,15 +201,139 @@ public class PassiveSlotProviderComposterTests
     private static List<Item> ComposterParserTests_Sample() => Coflnet.Sky.PlayerState.Services.ComposterParserTests.Sample("composterUpgrades", 0);
 
     [Test]
-    public async Task WaitingCompost_GetsAStep_AndIsMentioned()
+    public async Task WaitingCompost_IsMentionedInTheFillSummary()
     {
         var composter = Reading(TimeSpan.FromMinutes(30));
         composter.LastCompostToClaim = 73;
 
         var item = await Run(composter);
 
-        item.Steps.Select(s => s.Text).Should().Contain("Collect the 73 waiting compost");
         item.Summary.Should().Contain("73 compost was waiting");
+    }
+
+    private static async Task<IReadOnlyList<Recommendation>> RunAll(Composter composter, Dictionary<string, long> prices = null, Action<StateObject> adjust = null)
+    {
+        var state = State();
+        state.ExtractedInfo.Composter = composter;
+        adjust?.Invoke(state);
+        var ctx = Context(state);
+        if (prices != null)
+            foreach (var price in prices)
+                ctx.Prices[price.Key] = price.Value;
+        return await Provider.Evaluate(ctx, default);
+    }
+
+    [Test]
+    public async Task WaitingCompost_IsACollectItem_ValuedByTheBazaarPrice()
+    {
+        var composter = Reading(TimeSpan.FromMinutes(30));
+        composter.LastCompostToClaim = 73;
+
+        var items = await RunAll(composter, new() { ["COMPOST"] = 2_000 });
+
+        var collect = items.Single(i => i.Id == "composter:collect");
+        collect.Type.Should().Be(RecommendationTypes.Collect);
+        collect.Title.Should().Be("Collect 73 compost from your Composter");
+        collect.Value.OneOffProfit.Should().Be(146_000);
+        collect.Steps.Select(s => s.Text).Should().Contain("Click Collect Compost for the 73 compost");
+        collect.DataSeenAt.Should().Be(composter.SeenAt);
+        items.Should().Contain(i => i.Id != "composter:collect", "the fill or running item stays");
+    }
+
+    [Test]
+    public async Task WaitingCompost_AfterLeavingTheComposterMenu_IsNotACollectItem()
+    {
+        var composter = Reading(TimeSpan.FromMinutes(30));
+        composter.LastCompostToClaim = 73;
+
+        var items = await RunAll(composter, adjust: s => s.RecentViews.Enqueue(new ChestView { Name = "Composter", OpenedAt = composter.SeenAt }));
+        items.Should().Contain(i => i.Id == "composter:collect", "still in the menu: nothing newer was opened");
+
+        items = await RunAll(composter, adjust: s =>
+        {
+            s.RecentViews.Enqueue(new ChestView { Name = "Composter", OpenedAt = composter.SeenAt });
+            s.RecentViews.Enqueue(new ChestView { Name = "SkyBlock Menu", OpenedAt = composter.SeenAt.AddMinutes(1) });
+        });
+        items.Should().NotContain(i => i.Id == "composter:collect", "the player left the menu, the click on Collect may have happened");
+        items.Should().Contain(i => i.Kind == PassiveSlotProvider.Composter, "the fill or running item stays");
+    }
+
+    [Test]
+    public async Task WaitingCompost_WithoutAPrice_HasNoValue()
+    {
+        var composter = Reading(TimeSpan.FromMinutes(30));
+        composter.LastCompostToClaim = 5;
+
+        var collect = (await RunAll(composter)).Single(i => i.Id == "composter:collect");
+
+        collect.Value.Should().BeNull("an unknown price is not 0 coins");
+    }
+
+    [Test]
+    public async Task NoWaitingCompost_HasNoCollectItem()
+        => (await RunAll(Reading(TimeSpan.FromMinutes(30)))).Should().NotContain(i => i.Id == "composter:collect");
+
+    [Test]
+    public async Task WaitingCompost_StaysACollectItemWhileTheUpgradesAreUnknown()
+    {
+        var composter = Reading(TimeSpan.FromMinutes(5), upgrades: false);
+        composter.LastCompostToClaim = 4;
+
+        var items = await RunAll(composter);
+
+        items.Select(i => i.Id).Should().Contain("composter:collect");
+        items.Should().Contain(i => i.Type == RecommendationTypes.Scan);
+    }
+
+    [Test]
+    public async Task ObservedNextCompost_ReplacesTheFirstCycleGuess()
+    {
+        // 10 composts at 100 s (speed +500%) read 30 s ago, the menu said the next one is done in 60 s
+        var composter = Reading(TimeSpan.FromSeconds(30));
+        composter.NextCompostAt = composter.SeenAt.AddSeconds(60);
+
+        var item = await Run(composter);
+
+        item.Id.Should().Be("composter:running");
+        item.DueAt.Should().Be(composter.SeenAt.AddSeconds(60 + 10 * 100), "the observed running compost, then the ten paid ones");
+    }
+
+    [Test]
+    public async Task WithoutAnObservedNextCompost_TheCycleGuessIsUsed()
+    {
+        var composter = Reading(TimeSpan.FromSeconds(30));
+
+        var item = await Run(composter);
+
+        item.DueAt.Should().Be(composter.SeenAt.AddSeconds(10 * 100));
+    }
+
+    [Test]
+    public void NextCompost_RunningWithNothingPaidFor_IsDryWhenThatCompostIsDone()
+    {
+        var composter = Reading(TimeSpan.FromSeconds(30), matter: 100);
+        composter.NextCompostAt = composter.SeenAt.AddSeconds(60);
+
+        ComposterOutlook.Of(composter, true).DryAt.Should().Be(composter.SeenAt.AddSeconds(60));
+    }
+
+    [Test]
+    public void NextCompost_LongerThanACycle_IsIgnoredAsAMisread()
+    {
+        var composter = Reading(TimeSpan.FromSeconds(30));
+        composter.NextCompostAt = composter.SeenAt.AddHours(3);
+
+        ComposterOutlook.Of(composter, true).DryAt.Should().Be(composter.SeenAt.AddSeconds(1000));
+    }
+
+    [Test]
+    public void NextCompost_OnTheBaseCycleBoundary_IsObserved()
+    {
+        var composter = Reading(TimeSpan.FromSeconds(30));
+        composter.SpeedPercentIncrease = 0; // the sample: speed 0% shows "Next Compost: 00:10:00" right after a compost
+        composter.NextCompostAt = composter.SeenAt.AddMinutes(10);
+
+        ComposterOutlook.Of(composter, true).DryAt.Should().Be(composter.SeenAt.AddMinutes(10 + 10 * 10));
     }
 
     [Test]

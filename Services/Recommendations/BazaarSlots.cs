@@ -14,12 +14,18 @@ public readonly record struct SellableGoods(string Tag, string Name, int Count);
 /// </summary>
 public static class BazaarSlots
 {
+    /// <summary>Order slots every player starts with.</summary>
+    public const int BaseOrderLimit = 14;
+    /// <summary>Order slots with the Community Shop upgrade at Elizabeth (two week wait).</summary>
+    public const int UpgradedOrderLimit = 21;
+
     /// <summary>
-    /// Order slots a player has. UNVERIFIED: no menu sample (Your Bazaar Orders, Order options) shows a used/limit line,
-    /// so this is the limit as known from the game's "maximum of 14 orders" rule. The count of open orders raises it
-    /// when it is exceeded (<see cref="LimitFor"/>), so a wrong constant never reports more than 100% use.
+    /// The limit assumed while nothing shows otherwise: most players have the upgrade. UNVERIFIED per player: no menu sample
+    /// (Your Bazaar Orders, Order options, the "Manage Orders" lore "You have N other orders", up to 20 seen) states the limit
+    /// or the upgrade, see <see cref="ExtractedInfo.ObservedBazaarOrderLimit"/>. The count of open orders
+    /// raises the limit when it is exceeded (<see cref="LimitFor"/>), so a wrong assumption never reports more than 100% use.
     /// </summary>
-    public const int AssumedOrderLimit = 14;
+    public const int AssumedOrderLimit = UpgradedOrderLimit;
 
     /// <summary>Menu-made orders are stamped up to one row apart after the menu's own time.</summary>
     private static readonly TimeSpan MenuStampTolerance = TimeSpan.FromSeconds(1);
@@ -32,7 +38,25 @@ public static class BazaarSlots
     public static IReadOnlyList<Offer> OpenOrders(StateObject state, DateTime now)
         => (state?.BazaarOffers ?? []).Where(o => o != null && IsOpen(o, state, now)).ToList();
 
-    public static int LimitFor(int openOrders) => Math.Max(AssumedOrderLimit, openOrders);
+    public static int LimitFor(int openOrders, int? knownLimit = null) => Math.Max(knownLimit ?? AssumedOrderLimit, openOrders);
+
+    /// <summary>
+    /// The observed limit; null while unknown, and also when it says 14 but more orders are open (the observation is outdated,
+    /// the player has the upgrade now), so the 21 assumption applies again.
+    /// </summary>
+    public static int? KnownLimit(ExtractedInfo info, int openOrders)
+    {
+        var observed = info?.ObservedBazaarOrderLimit;
+        return observed == BaseOrderLimit && openOrders > BaseOrderLimit ? null : observed;
+    }
+
+    /// <summary>
+    /// The player is known to have only the base limit and has not got more orders open than that, so the upgrade at
+    /// Elizabeth is still to buy. Once a parser writes the field this also needs a "bought, waiting" state (the upgrade
+    /// takes two weeks), or the advice nags through the wait.
+    /// </summary>
+    public static bool NeedsLimitUpgrade(ExtractedInfo info, int openOrders)
+        => KnownLimit(info, openOrders) == BaseOrderLimit;
 
     /// <summary>
     /// Inventory items the player has sold on the Bazaar before (their tag is on one of their own sell offers, open or

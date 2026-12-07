@@ -12,13 +12,14 @@ namespace Coflnet.Sky.PlayerState.Recommendations;
 /// Reminds the player to use their Bazaar order slots: fill them when fewer than half are in use, and put goods they hold
 /// into sell offers. State only (<see cref="StateObject.BazaarOffers"/>, <see cref="StateObject.BazaarObservedAt"/>), no store
 /// read and no price lookup: the value stays unknown, the click points at <c>/cofl bz list</c> (top Bazaar flips).
-/// Without a recent reading of the orders it asks for a scan instead. The slot limit is assumed
-/// (<see cref="BazaarSlots.AssumedOrderLimit"/>).
+/// Without a recent reading of the orders it asks for a scan instead. The slot limit is assumed to be 21
+/// (<see cref="BazaarSlots.AssumedOrderLimit"/>, the upgrade most players have); a player known to have only the base 14
+/// is also told to buy the upgrade (<see cref="UpgradeId"/>, in this kind so one switch hides the Bazaar advice).
 /// </summary>
 public class BazaarSlotProvider : IRecommendationProvider
 {
     public const string Kind = "bazaar_slots";
-    public const string FillId = Kind + ":fill", SellId = Kind + ":sell", ScanId = Kind + ":scan";
+    public const string FillId = Kind + ":fill", SellId = Kind + ":sell", ScanId = Kind + ":scan", UpgradeId = Kind + ":upgrade";
     /// <summary>How old the last sight of the orders may be; chat lines keep it current while the player trades.</summary>
     public static readonly TimeSpan MaxReadingAge = TimeSpan.FromDays(3);
     /// <summary>The command listing the top Bazaar flips.</summary>
@@ -37,6 +38,9 @@ public class BazaarSlotProvider : IRecommendationProvider
     public Task<IReadOnlyList<Recommendation>> Evaluate(RecommendationContext ctx, CancellationToken ct)
         => Task.FromResult<IReadOnlyList<Recommendation>>(Build(ctx));
 
+    /// <summary>The Elizabeth warp of the Community Shop.</summary>
+    public const string ElizabethWarp = "/warp elizabeth";
+
     private IReadOnlyList<Recommendation> Build(RecommendationContext ctx)
     {
         if (ctx.State == null || ctx.Preferences.IsKindHidden(Kinds[0], ctx.Now) || ctx.State.Settings?.DisableBazaarTracking == true)
@@ -44,13 +48,29 @@ public class BazaarSlotProvider : IRecommendationProvider
         if (!HasFreshReading(ctx))
             return [Scan(ctx)];
         var open = BazaarSlots.OpenOrders(ctx.State, ctx.Now).Count;
-        var limit = BazaarSlots.LimitFor(open);
+        var slots = SlotItems(ctx, open);
+        return BazaarSlots.NeedsLimitUpgrade(ctx.Info, open) ? [.. slots, Upgrade(ctx)] : slots;
+    }
+
+    private static Recommendation Upgrade(RecommendationContext ctx) => new()
+    {
+        Kind = Kind, Id = UpgradeId, Type = RecommendationTypes.Housekeeping,
+        Title = $"Upgrade your Bazaar order limit to {BazaarSlots.UpgradedOrderLimit} at Elizabeth",
+        Summary = $"You can have {BazaarSlots.BaseOrderLimit} Bazaar orders open. The Community Shop upgrade at Elizabeth raises that to {BazaarSlots.UpgradedOrderLimit} (it takes a two week wait).",
+        OnClick = ElizabethWarp,
+        Steps = [new GuideStep { Text = "Buy the Bazaar order upgrade from Elizabeth in the Community Shop", OnClick = ElizabethWarp, Status = GuideStepStatus.Todo }],
+        DataState = ctx.DataStateOf(ctx.State.BazaarObservedAt), DataSeenAt = ctx.State.BazaarObservedAt
+    };
+
+    private static IReadOnlyList<Recommendation> SlotItems(RecommendationContext ctx, int open)
+    {
+        var limit = BazaarSlots.LimitFor(open, BazaarSlots.KnownLimit(ctx.Info, open));
         if (open >= limit)
             return [];
         var goods = InventoryIsFresh(ctx) ? BazaarSlots.Sellable(ctx.State, ctx.Now) : [];
         if (open * 2 < limit)
-            return [Item(ctx, FillId, FillTitle(limit - open), Summary(open, limit), goods)];
-        return goods.Count == 0 ? [] : [Item(ctx, SellId, "Sell your goods on the Bazaar", Summary(open, limit), goods)];
+            return [Item(ctx, FillId, FillTitle(limit - open), Summary(open, limit, BazaarSlots.KnownLimit(ctx.Info, open) != null), goods)];
+        return goods.Count == 0 ? [] : [Item(ctx, SellId, "Sell your goods on the Bazaar", Summary(open, limit, BazaarSlots.KnownLimit(ctx.Info, open) != null), goods)];
     }
 
     /// <summary>The orders menu itself was seen recently: chat lines also bump <c>BazaarUpdatedAt</c> but cannot tell the orders already open.</summary>
@@ -69,8 +89,11 @@ public class BazaarSlotProvider : IRecommendationProvider
 
     private static string FillTitle(int free) => free == 1 ? "About 1 free Bazaar order slot" : $"About {free} free Bazaar order slots";
 
-    private static string Summary(int open, int limit)
-        => $"{open} of about {limit} Bazaar order slots are in use (limit assumed). Sell offers first: they free the goods, buy orders tie up coins.";
+    private static string Summary(int open, int limit, bool known)
+    {
+        return $"{open} of {(known ? "" : "about ")}{limit} Bazaar order slots are in use{(known ? "" : " (assumed: most players have the upgrade to 21)")}. "
+            + "Sell offers first: they free the goods, buy orders tie up coins.";
+    }
 
     private static Recommendation Item(RecommendationContext ctx, string id, string title, string summary, List<SellableGoods> goods)
     {

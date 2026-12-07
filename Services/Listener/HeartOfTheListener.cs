@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Cassandra.Data.Linq;
 using Coflnet.Sky.PlayerState.Models;
+using Coflnet.Sky.PlayerState.Tasks;
 using Microsoft.Extensions.Logging;
 
 namespace Coflnet.Sky.PlayerState.Services;
@@ -31,6 +32,10 @@ public class HeartOfTheListener : UpdateListener
             targetHeart.Tier = parsedTier;
             Logger.LogInformation("Updated {chestName} tier to {tier} for player {playerId}", args.msg.Chest.Name, targetHeart.Tier, args.currentState.PlayerId);
         }
+
+        if (args.msg.Chest.Name == "Heart of the Mountain" && !IsAlphaNetwork(args) && args.currentState.ExtractedInfo.CurrentProfileId != Guid.Empty
+            && HotmTiers.Read(args.msg.Chest.Items, ReceivedAtGuard.BaseTime(args)) is { } reading)
+            HotmTiers.Store(args.currentState.ExtractedInfo, args.currentState.ExtractedInfo.CurrentProfileId, reading);
 
         var mithrilPowder = ParseMithrilPowderFromHeartOfThe(args.msg.Chest);
         if (mithrilPowder.HasValue)

@@ -32,6 +32,14 @@ public class ForgeFlipService : IForgeFlipService
         this.profileClient = profileClient;
     }
 
+    /// <summary>
+    /// The tier the menu readings give. The profile data may be up to 10 min old and a reading a lower bound (a scrolled view);
+    /// tiers never drop, so the higher one is right. The old profile independent field may be another profile's tier, it is
+    /// only used while the profile data knows nothing (tier 0).
+    /// </summary>
+    internal static int MenuTier(ExtractedInfo extractedInfo, int profileTier)
+        => (profileTier > 0 ? HotmTiers.OfProfile(extractedInfo) : HotmTiers.Of(extractedInfo))?.Tier ?? 0;
+
     public Task<IEnumerable<ForgeFlip>> GetForgeFlips(TaskParams parameters)
         => GetForgeFlips(parameters.PlayerUuid, parameters.ExtractedInfo);
 
@@ -44,8 +52,7 @@ public class ForgeFlipService : IForgeFlipService
         var forgeFlips = await forgeApi.GetAllForgeAsync();
         if (unlocked == null)
             return forgeFlips;
-        if (extractedInfo?.HeartOfTheMountain?.Tier > 0)
-            unlocked.HotMLevel = extractedInfo.HeartOfTheMountain.Tier;
+        unlocked.HotMLevel = Math.Max(unlocked.HotMLevel, MenuTier(extractedInfo, unlocked.HotMLevel));
         var result = new List<ForgeFlip>();
         foreach (var item in forgeFlips)
         {

@@ -410,6 +410,113 @@ public class RecommendationFocusServiceTests
     }
 
     [Test]
+    public async Task NothingDue_NoTasks_FocusIsTheItemThatIsDueNext_NotEmpty()
+    {
+        slotsA.Returning(Item("a", "later", dueAt: Now.AddHours(2)));
+        slotsB.Returning(Item("b", "sooner", dueAt: Now.AddMinutes(10)));
+        tasks.Returning();
+        await engine.GetPlan(Player, default);
+
+        var snapshot = await focus.Get(Player, default);
+
+        snapshot.Focus.Id.Should().Be("b:sooner", "a running composter or forge is better than an empty display");
+        snapshot.Status.Should().Be(FocusStatuses.Ok);
+        snapshot.Queue.Select(i => i.Id).Should().Equal("a:later");
+    }
+
+    [Test]
+    public async Task NothingDue_NoTasks_ScanBeatsAnItemThatIsNotDueYet()
+    {
+        slotsA.Returning(Item("a", "busy", dueAt: Now.AddHours(1)));
+        slotsB.Returning(Item("b", "scan", RecommendationTypes.Scan));
+        tasks.Returning();
+        await engine.GetPlan(Player, default);
+
+        var snapshot = await focus.Get(Player, default);
+
+        snapshot.Focus.Id.Should().Be("b:scan", "opening a menu the advisor lacks is something to do now");
+        snapshot.Status.Should().Be(FocusStatuses.Ok);
+    }
+
+    [Test]
+    public async Task FallbackScan_DoesNotStick_AnItemThatBecomesDueTakesTheFocus()
+    {
+        slotsA.Returning(Item("a", "scan", RecommendationTypes.Scan));
+        slotsB.Returning(Item("b", "soon", dueAt: Now.AddMinutes(10)));
+        tasks.Returning();
+        await engine.GetPlan(Player, default);
+        (await focus.Get(Player, default)).Focus.Id.Should().Be("a:scan");
+
+        time.Advance(TimeSpan.FromMinutes(20));
+        var snapshot = await focus.Get(Player, default);
+
+        snapshot.Focus.Id.Should().Be("b:soon");
+    }
+
+    [Test]
+    public async Task FallbackItem_ThatTurnedIntoADueItemOfTheSameKind_IsFound()
+    {
+        slotsA.Returning();
+        slotsB.Returning(Item("b", "running", dueAt: Now.AddMinutes(10)));
+        tasks.Returning();
+        await engine.GetPlan(Player, default);
+        (await focus.Get(Player, default)).Focus.Id.Should().Be("b:running");
+
+        slotsB.Returning(Item("b", "refill")); // due now, other id
+        var snapshot = await focus.Get(Player, default);
+
+        snapshot.Focus.Id.Should().Be("b:refill");
+    }
+
+    [Test]
+    public async Task Unpin_KeepsThePinnedActiveTask_WhenThisReplicaHasNoRecentPlan_EvenIfASlotItemIsNotDueYet()
+    {
+        slotsA.Returning(Item("a", "busy", dueAt: Now.AddHours(1)));
+        slotsB.Returning();
+        await engine.GetPlan(Player, default);
+        (await focus.Pin(Player, State(), "task", "task:gold", default)).Focus.Id.Should().Be("task:gold");
+        focus.MaxFallbackAge = TimeSpan.FromSeconds(30);
+        engine.PartialFallbackAge = TimeSpan.FromSeconds(30);
+        time.Advance(TimeSpan.FromMinutes(3));
+        tasks.Body = (_, _) => new TaskCompletionSource<IReadOnlyList<Recommendation>>().Task;
+        engine.ProviderTimeout = TimeSpan.FromMilliseconds(200);
+
+        var snapshot = await focus.Unpin(Player, State(), default);
+
+        snapshot.Focus.Id.Should().Be("task:gold", "the not-due slot item must not replace the task the player is doing");
+    }
+
+    [Test]
+    public async Task EveryKindDisabled_StaysIdle_TheChoiceIsRespected()
+    {
+        slotsA.Returning(Item("a", "busy", dueAt: Now.AddHours(1)));
+        slotsB.Returning();
+        tasks.Returning();
+        await prefs.Set(Uuid, "a", "", disabled: true, snoozedUntil: null);
+        await engine.GetPlan(Player, default);
+
+        var snapshot = await focus.Get(Player, default);
+
+        snapshot.Focus.Should().BeNull();
+        snapshot.Status.Should().Be(FocusStatuses.Idle);
+    }
+
+    [Test]
+    public async Task EveryItemSnoozed_StaysIdle()
+    {
+        slotsA.Returning(Item("a", "busy", dueAt: Now.AddHours(1)));
+        slotsB.Returning();
+        tasks.Returning();
+        await prefs.Set(Uuid, "a", "a:busy", false, Now.AddHours(3));
+        await engine.GetPlan(Player, default);
+
+        var snapshot = await focus.Get(Player, default);
+
+        snapshot.Focus.Should().BeNull();
+        snapshot.Status.Should().Be(FocusStatuses.Idle);
+    }
+
+    [Test]
     public async Task OneGet_UsesOneContext_AndRunsEachProviderOnce()
     {
         var both = new StubProvider(Kind("x"), Kind("y")).Returning(Item("x", "gone", oneOff: 100), Item("y", "due", oneOff: 1));
@@ -638,6 +745,25 @@ public class RecommendationFocusServiceTests
         var pushed = await focus.Republish(Player, new StateObject(state), default);
 
         pushed.Changed.Should().BeFalse();
+        (await focus.Get(Player, new StateObject(state), default)).Revision.Should().Be(shown.Revision);
+    }
+
+    [Test]
+    public async Task Republish_KeepsAScanThatWasTheFallbackFocus()
+    {
+        slotsA.Returning(Item("a", "busy", dueAt: Now.AddHours(1)));
+        slotsB.Returning(Item("b", "scan", RecommendationTypes.Scan));
+        tasks.Returning();
+        await engine.GetPlan(Player, default);
+        var state = contexts.States[Player];
+        var shown = await focus.Get(Player, new StateObject(state), default);
+        shown.Focus.Id.Should().Be("b:scan");
+
+        state.MarkApplied(Now);
+        var pushed = await focus.Republish(Player, new StateObject(state), default);
+
+        pushed.Changed.Should().BeFalse("PlanOf must hold the scans, else the focus is lost on every push");
+        pushed.Snapshot.Focus.Id.Should().Be("b:scan");
         (await focus.Get(Player, new StateObject(state), default)).Revision.Should().Be(shown.Revision);
     }
 

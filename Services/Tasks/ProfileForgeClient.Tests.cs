@@ -126,8 +126,11 @@ public class ProfileForgeClientTests
             .ReturnsAsync(() => new List<ForgeFlip> { Flip("LOW", 1), Flip("HIGH", 5) });
         var service = new ForgeFlipService(forgeApi.Object, client);
 
-        var withTier7 = await service.GetForgeFlips("uuid", new ExtractedInfo { HeartOfTheMountain = new HeartOfThe { Tier = 7 } });
-        var withoutTier = await service.GetForgeFlips("uuid", new ExtractedInfo());
+        // the menu reading of the profile (the older profile independent field no longer raises the profile service's tier)
+        var live = new ExtractedInfo { CurrentProfileId = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001") };
+        live.HotmTiers[live.CurrentProfileId] = new HotmTierReading { Tier = 7, Exact = true };
+        var withTier7 = await service.GetForgeFlips("uuid", live);
+        var withoutTier = await service.GetForgeFlips("uuid", new ExtractedInfo { CurrentProfileId = live.CurrentProfileId });
 
         withTier7.Select(f => f.CraftData.ItemId).Should().Equal("LOW", "HIGH");
         withoutTier.Select(f => f.CraftData.ItemId).Should().Equal("LOW");

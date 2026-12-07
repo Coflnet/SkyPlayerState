@@ -233,10 +233,12 @@ public class RecommendationEngine
     {
         List<Recommendation> Visible(IEnumerable<Recommendation> items) => items.Where(i => IsVisible(i, ctx)).ToList();
         var tasks = Visible(new[] { plan.ActiveTask }.Where(i => i != null).Concat(plan.ActiveTaskAlternatives));
+        var active = tasks.FirstOrDefault();
         return new RecommendationPlan
         {
-            Checklist = Visible(plan.Checklist), ActiveTask = tasks.FirstOrDefault(), ActiveTaskAlternatives = tasks.Skip(1).ToList(),
-            Companions = Visible(plan.Companions), Investments = Visible(plan.Investments), Scans = Visible(plan.Scans),
+            Checklist = Visible(plan.Checklist), ActiveTask = active, ActiveTaskAlternatives = tasks.Skip(1).ToList(),
+            // companions belong to the task they were built for, a promoted alternative has none
+            Companions = Visible(plan.Companions.Where(c => active != null && c.AttachTo == active.Id)), Investments = Visible(plan.Investments), Scans = Visible(plan.Scans),
             Suppressed = plan.Suppressed, NextEventAt = plan.NextEventAt, ProviderStatus = plan.ProviderStatus, GeneratedAt = plan.GeneratedAt
         };
     }

@@ -13,8 +13,9 @@ namespace Coflnet.Sky.PlayerState.Recommendations;
 /// Passive income slots: Kat, forge and composter. Busy, due and unknown are read directly from
 /// <see cref="ExtractedInfo.KatStatus"/>, <see cref="ExtractedInfo.ForgeItems"/> and <see cref="ExtractedInfo.Composter"/>
 /// (the tasks only report them as text with 0 coins per hour); the value of starting a slot comes from the
-/// Kat, Forge and Composter tasks. Kat and forge inputs have no timestamp, so they are <see cref="DataStates.Undated"/>;
-/// the composter is read by <c>ComposterListener</c> with a time (see <c>PassiveSlotProvider.Composter.cs</c>).
+/// Kat, Forge and Composter tasks. Kat has no timestamp, so its items are <see cref="DataStates.Undated"/>; the forge menu
+/// reading (<see cref="ExtractedInfo.ForgeSlots"/>) and the composter (<c>ComposterListener</c>, see
+/// <c>PassiveSlotProvider.Composter.cs</c>) carry a time, the older untimed forge field is undated.
 /// </summary>
 public partial class PassiveSlotProvider : IRecommendationProvider
 {
@@ -63,9 +64,12 @@ public partial class PassiveSlotProvider : IRecommendationProvider
         if (!status.IsKatActive)
             return (await KatStart(ctx, ct)) is { } start ? [start] : [];
         if (status.KatEnd == default)
-            return [KatScan(ctx, "Check when Kat is done", $"Talk to Kat to see when your {status.ItemName} is ready.")];
+            return [KatScan(ctx, "Check when Kat is done", $"Talk to Kat to see when your {PetName(status)} is ready.")];
         return [status.KatEnd > ctx.Now ? KatBusy(status) : KatCollect(ctx, status)];
     }
+
+    /// <summary>The pet's name, "pet" when Kat's timer was read without it.</summary>
+    private static string PetName(KatStatus status) => string.IsNullOrEmpty(status.ItemName) ? "pet" : status.ItemName;
 
     private static Recommendation KatScan(RecommendationContext ctx, string title, string summary)
         => Scan(ctx, Kat, title, summary, TravelStep.Hub, "Talk to Kat at Pet Care", RecentMenu.Kat);
@@ -88,7 +92,7 @@ public partial class PassiveSlotProvider : IRecommendationProvider
 
     private static Recommendation KatBusy(KatStatus status)
     {
-        var item = Slot(Kat, "kat:busy", RecommendationTypes.Slot, $"Kat is upgrading your {status.ItemName}", null, null);
+        var item = Slot(Kat, "kat:busy", RecommendationTypes.Slot, $"Kat is upgrading your {PetName(status)}", null, null);
         item.DueAt = status.KatEnd;
         item.Steps = [Step("Wait for the upgrade to finish", null, GuideStepStatus.Doing)];
         return item;
@@ -96,7 +100,7 @@ public partial class PassiveSlotProvider : IRecommendationProvider
 
     private static Recommendation KatCollect(RecommendationContext ctx, KatStatus status)
     {
-        var item = Slot(Kat, "kat:collect", RecommendationTypes.Collect, $"Collect your {status.ItemName} from Kat", null, "/warp hub");
+        var item = Slot(Kat, "kat:collect", RecommendationTypes.Collect, $"Collect your {PetName(status)} from Kat", null, "/warp hub");
         item.DueAt = status.KatEnd;
         return WithSteps(item,
         [
@@ -110,32 +114,62 @@ public partial class PassiveSlotProvider : IRecommendationProvider
 
     private static async Task<List<Recommendation>> EvaluateForge(RecommendationContext ctx, CancellationToken ct)
     {
-        var slots = ctx.Info?.ForgeItems?.Where(s => s != null).ToList();
-        if (slots == null || slots.Count == 0)
-            return [Scan(ctx, Forge, "Check your Forge", "Open the Forge in the Dwarven Mines so the advisor sees your slots.", TravelStep.Forge, "Open the Forge", RecentMenu.Forge)];
-        var finished = slots.Count(s => IsUsed(s) && s.ForgeEnd != default && s.ForgeEnd <= ctx.Now);
+        var view = ForgeSlotsView.Of(ctx.Info);
+        if (view == null)
+            return [ForgeScan(ctx)];
+        if (view.Slots.Count == 0)
+            return []; // the menu showed no usable slot: the Forge is not unlocked yet
+        var slots = view.Slots;
+        var finished = slots.Where(s => IsUsed(s) && s.ForgeEnd != default && s.ForgeEnd <= ctx.Now).ToList();
         var running = slots.Where(s => IsUsed(s) && s.ForgeEnd > ctx.Now).ToList();
-        var free = slots.Count(s => !IsUsed(s));
         var result = new List<Recommendation>();
-        if (finished > 0)
-            result.Add(ForgeCollect(ctx, finished));
-        if (free > 0 && await ForgeFill(ctx, slots.Count - free, slots.Count, ct) is { } fill)
+        if (finished.Count > 0)
+            result.Add(ForgeCollect(ctx, finished, running));
+        if (view.Free > 0 && await ForgeFill(ctx, slots.Count - view.Free, slots.Count, ct) is { } fill)
             result.Add(fill);
         if (result.Count == 0 && running.Count > 0)
-            result.Add(ForgeBusy(running));
-        return result;
+            result.Add(ForgeBusy(running, view.Free));
+        return Stamped(ctx, result, view, running);
     }
 
-    private static bool IsUsed(ForgeItem slot) => !string.IsNullOrEmpty(slot.Tag);
+    private static Recommendation ForgeScan(RecommendationContext ctx)
+        => Scan(ctx, Forge, "Check your Forge", "Open the Forge in the Dwarven Mines so the advisor sees your slots.", TravelStep.Forge, "Open the Forge", RecentMenu.Forge);
 
-    private static Recommendation ForgeCollect(RecommendationContext ctx, int finished)
+    /// <summary>
+    /// A reading from the forge menu dates the items (stale before the login, still shown: the end times are absolute); and
+    /// while crafts still run the plan is evaluated again when the first one ends (<see cref="Recommendation.RefreshAt"/>),
+    /// also when something else (fill) is shown meanwhile.
+    /// </summary>
+    private static List<Recommendation> Stamped(RecommendationContext ctx, List<Recommendation> items, ForgeSlotsView view, List<ForgeItem> running)
     {
-        var item = Slot(Forge, "forge:collect", RecommendationTypes.Collect, $"Collect {finished} finished forge item(s)", null, "/warp forge");
+        var nextEnd = running.Count == 0 ? (DateTime?)null : running.Min(s => s.ForgeEnd);
+        foreach (var item in items)
+        {
+            if (view.SeenAt is { } seen)
+            {
+                item.DataState = ctx.DataStateOf(seen);
+                item.DataSeenAt = seen;
+            }
+            if (nextEnd != null && (item.DueAt == null || item.DueAt < nextEnd))
+                item.RefreshAt = nextEnd;
+        }
+        return items;
+    }
+
+    private static bool IsUsed(ForgeItem slot) => ForgeSlotsView.IsUsed(slot);
+
+    /// <summary>One collect for every finished slot; due since the first one finished, and says how many others still run (no countdown: the text is part of the focus hash).</summary>
+    private static Recommendation ForgeCollect(RecommendationContext ctx, List<ForgeItem> finished, List<ForgeItem> running)
+    {
+        var item = Slot(Forge, "forge:collect", RecommendationTypes.Collect, $"Collect {finished.Count} finished forge item(s)", null, "/warp forge");
+        item.DueAt = finished.Min(s => s.ForgeEnd);
+        if (running.Count > 0)
+            item.Summary = $"{running.Count} more still running.";
         return WithSteps(item,
         [
             TravelStep.Step(TravelStep.Forge, ctx, RecentMenu.Forge),
             InPlaceStep("Open the Forge", RecentMenu.Forge, ctx),
-            new GuideStep { Text = "Claim the finished items", Status = GuideStepStatus.Todo, Done = 0, Total = finished },
+            new GuideStep { Text = "Claim the finished items", Status = GuideStepStatus.Todo, Done = 0, Total = finished.Count },
         ]);
     }
 
@@ -144,7 +178,11 @@ public partial class PassiveSlotProvider : IRecommendationProvider
     {
         var task = await TaskOrNull(ctx, "Forge", ct);
         var item = Slot(Forge, "forge:fill", RecommendationTypes.Slot, $"Start {total - used} free forge slot(s)", task, "/warp forge");
-        item.Plan = task?.ForgePicks?.Count > 0 ? new SlotPlan { Forge = task.ForgePicks } : null;
+        var picks = PassiveSlotSteps.AllowedByHotm(task?.ForgePicks, ctx);
+        item.Plan = picks?.Count > 0 ? new SlotPlan { Forge = picks } : null;
+        item.Requirements = PassiveSlotSteps.HotmRequirements(picks, ctx);
+        if (task?.ForgePicks?.Count > 0 && picks.Count == 0)
+            return null; // every pick needs a higher Heart of the Mountain tier than the player has
         if (item.Plan != null)
             return Planned(item, ctx);
         return WithSteps(item,
@@ -163,9 +201,13 @@ public partial class PassiveSlotProvider : IRecommendationProvider
     private static Recommendation Planned(Recommendation item, RecommendationContext ctx)
         => PassiveSlotSteps.Apply(item, ctx) ? item : null;
 
-    private static Recommendation ForgeBusy(List<ForgeItem> running)
+    /// <summary>Waiting for the first craft; says so when free slots are left that nothing is worth starting in.</summary>
+    private static Recommendation ForgeBusy(List<ForgeItem> running, int free)
     {
-        var item = Slot(Forge, "forge:busy", RecommendationTypes.Slot, $"All {running.Count} forge slots are busy", null, null);
+        var title = free > 0
+            ? $"{running.Count} forge slot(s) busy, {free} free with no forge pick worth starting"
+            : $"All {running.Count} forge slots are busy";
+        var item = Slot(Forge, "forge:busy", RecommendationTypes.Slot, title, null, null);
         item.DueAt = running.Min(s => s.ForgeEnd);
         item.Steps = [Step("Wait for the first craft to finish", null, GuideStepStatus.Doing)];
         return item;

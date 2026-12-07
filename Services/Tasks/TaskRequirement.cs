@@ -166,7 +166,7 @@ public static class RequirementEvaluator
             c.Snapshot == null ? Unknown : AtLeast(c.Snapshot.Slayers.GetValueOrDefault(r.Key)?.Level ?? 0, r.Target),
         // the mod reads the tier from the game itself, so it wins over the profile (cached up to 3 hours)
         [RequirementKinds.HeartOfTheMountain] = (r, c) =>
-            AtLeast(c.Info?.HeartOfTheMountain?.Tier is > 0 and var modTier ? modTier : c.Snapshot?.HotmTier, r.Target),
+            AtLeast(HotmTiers.Best(c.Info, c.Snapshot?.HotmTier), r.Target),
         [RequirementKinds.HeartOfTheForest] = (r, c) =>
             AtLeast(c.Info?.HeartOfTheForest?.Tier is > 0 and var modTier ? modTier : null, r.Target),
     };

@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Coflnet.Sky.PlayerState.Models;
@@ -16,16 +17,19 @@ public class ForgeListener : UpdateListener
         if (!ReceivedAtGuard.TryClaim(args, ReceivedAtGuard.Forge))
             return;
 
-        var inprocess = args.msg.Chest.Items.Take(17)
-            .Where(i => i.Tag != null || (i.Description?.Contains("Click to select") ?? false))
-            .ToList();
+        var seenAt = ReceivedAtGuard.BaseTime(args);
+        var slots = args.msg.Chest.Items.Take(ForgeMenuParser.SlotArea).Where(ForgeMenuParser.IsUsable)
+            .Select(i => new ForgeItem
+            {
+                ItemName = i.ItemName!,
+                ForgeEnd = ParseTimeFromDescription(i, seenAt),
+                Tag = i.Tag
+            }).ToList();
 
-        args.currentState.ExtractedInfo.ForgeItems = inprocess.Select(i => i == null ? null : new ForgeItem
-        {
-            ItemName = i.ItemName!,
-            ForgeEnd = ParseTimeFromDescription(i, ReceivedAtGuard.BaseTime(args)), // Placeholder, replace with actual end time
-            Tag = i.Tag
-        }).ToList();
+        var info = args.currentState.ExtractedInfo;
+        info.ForgeItems = slots;
+        if (!IsAlphaNetwork(args) && info.CurrentProfileId != Guid.Empty) // the profile is unknown right after a switch
+            info.ForgeSlots[info.CurrentProfileId] = ForgeMenuParser.Reading(args.msg.Chest.Items, [.. slots], seenAt);
     }
 
     public DateTime ParseTimeFromDescription(Item i, DateTime? baseTime = null)
