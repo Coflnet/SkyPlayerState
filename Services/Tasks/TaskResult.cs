@@ -111,6 +111,19 @@ public class MethodBreakdown
     /// <summary>Players behind <see cref="TopPlayersCoinsPerHour"/>, null when it is null.</summary>
     public int? TopPlayersSampleSize { get; set; }
     /// <summary>
+    /// Drops of SkyBlock events the task does not own, kept apart from its year-round rate, with whether each is part of
+    /// the profit (by default only while the event runs) and a note line; see TaskEstimate.EventBonuses. Empty when none,
+    /// and on results not computed from the server estimate.
+    /// </summary>
+    public List<TaskEventBonus> EventBonuses { get; set; } = [];
+    /// <summary>Part of the profit per hour from the included <see cref="EventBonuses"/>, null when there are none.</summary>
+    public double? EventBonusPerHour { get; set; }
+    /// <summary>
+    /// Extra explanation lines of where part of the profit comes from or goes (pest loot of a crop, mineshaft keys, an Ender
+    /// Dragon fight's loss, the Kuudra per run-hour label). Informative, already part of the profit. Empty when none.
+    /// </summary>
+    public List<TaskBreakdownLine> Lines { get; set; } = [];
+    /// <summary>
     /// Category for grouping (Fishing, Mining, Slayer, Dungeon, Farming, etc.)
     /// </summary>
     public string Category { get; set; }

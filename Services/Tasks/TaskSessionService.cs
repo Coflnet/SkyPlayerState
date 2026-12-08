@@ -132,7 +132,8 @@ public class TaskSessionService
         var newTask = classifier.Classify(fragment.Location, tentativePositive, minutes, claimedTask, prices,
             info.CurrentIsland, info.CurrentIslandAt, info.CurrentLocationSince, info.CurrentLocationSeenAt)?.TaskName;
 
-        var differentTask = session.DetectedTask != null && newTask != null && newTask != session.DetectedTask;
+        var differentTask = session.DetectedTask != null && newTask != null && newTask != session.DetectedTask
+            && !CritterSafariLootShare.IsSameRun(session.DetectedTask, newTask, tentative);
         if (differentTask || CarriesForeignPurchase(session, fragment) || LeftIsland(session, fragment, newTask)
             || IsForeignAdoption(session, fragment, newTask))
         {

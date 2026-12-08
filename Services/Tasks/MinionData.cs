@@ -232,6 +232,32 @@ internal static class EnchantedForms
     public static IEnumerable<string> CompactedFormsOf(string rawTag) =>
         rawTag != null && Map.TryGetValue(rawTag, out var forms) ? forms : [];
 
+    /// <summary>Each tag of a compaction chain (raw first, then its forms in compaction order) with its chain and position.</summary>
+    private static readonly Lazy<Dictionary<string, (string Raw, int Step)>> ChainSteps = new(() =>
+    {
+        var steps = new Dictionary<string, (string Raw, int Step)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (raw, forms) in Map)
+        {
+            steps.TryAdd(raw, (raw, 0));
+            for (var i = 0; i < forms.Length; i++)
+                steps.TryAdd(forms[i], (raw, i + 1));
+        }
+        return steps;
+    });
+
+    /// <summary>
+    /// True when a (Super) Compactor turns <paramref name="input"/> into <paramref name="output"/>, directly or over
+    /// several steps: COAL into ENCHANTED_COAL or ENCHANTED_COAL_BLOCK, ENCHANTED_COAL into ENCHANTED_COAL_BLOCK.
+    /// </summary>
+    public static bool IsCompactedInto(string input, string output)
+    {
+        if (input == null || output == null)
+            return false;
+        if (!ChainSteps.Value.TryGetValue(input, out var from) || !ChainSteps.Value.TryGetValue(output, out var to))
+            return false;
+        return string.Equals(from.Raw, to.Raw, StringComparison.OrdinalIgnoreCase) && from.Step < to.Step;
+    }
+
     /// <summary>Public accessor for tests - the raw tag -&gt; enchanted forms map itself.</summary>
     internal static IReadOnlyDictionary<string, string[]> MapForTest => Map;
 }

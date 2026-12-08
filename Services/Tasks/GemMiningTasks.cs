@@ -177,7 +177,8 @@ public class CoalMiningTask : BaseMiningTask
     {
         ["Magma Fields"] = [.. MagmaCoreFishingTask.MagmaFieldsLavaCatches, "WORM_MEMBRANE", "YOGGIE", "SHARD_BAL", "PET_BAL"]
     };
-    protected override List<MethodDrop> FormulaDrops => [new("ENCHANTED_COAL", 500), new("ENCHANTED_COAL_BLOCK", 30)];
+    // Enchanted Coal reseeded 2026-12-08 from 500: live median 24,650/h over 73.9 h, 20,000 keeps the seed below the live rate.
+    protected override List<MethodDrop> FormulaDrops => [new("ENCHANTED_COAL", 20_000), new("ENCHANTED_COAL_BLOCK", 30)];
     protected override string Where => "Magma Fields";
     protected override string HowTo =>
         "Mine coal in the Magma Fields in the Crystal Hollows, on a long route of instamined coal and hard stone, "
@@ -768,6 +769,8 @@ public class GlaciteMineshaftTask : BaseGlaciteMiningTask
     // Opening a corpse consumes its key, so keys show as negative counts.
     // https://hypixelskyblock.minecraft.wiki/w/Frozen_Corpses
     protected override List<MethodDrop> FormulaCosts => [new("UMBER_KEY", 1.24), new("TUNGSTEN_KEY", 1.27)];
+    protected override IEnumerable<TaskBreakdownLine> BreakdownLinesFor(TaskEstimate estimate, MayorSnapshot mayor)
+        => [BreakdownLines.MineshaftKeys(estimate)];
     // A Vanguard corpse consumes a Skeleton Key (forged, ~28M); no measured rate, so it only counts when observed, and only
     // with full value rates, which net observed costs into the rate.
     protected override HashSet<string> FullValueCostItems => ["SKELETON_KEY"];
@@ -1010,6 +1013,18 @@ public class LapisMiningTask : BaseMiningTask
 {
     protected override string MethodName => "Lapis Mining";
     protected override HashSet<string> Locations => ["Lapis Quarry"];
+    // Lapis Zombies drop the armor and the shard: 93% of this task's value was zombie loot (audit 2026-12-08), so such a
+    // period is Lapis Zombie (Hunting).
+    protected override Dictionary<string, HashSet<string>> ZoneExcludedItems => new() { ["Lapis Quarry"] = LapisZombieLoot };
+    internal static readonly HashSet<string> LapisZombieLoot =
+    [
+        "LAPIS_ARMOR_HELMET", "LAPIS_ARMOR_CHESTPLATE", "LAPIS_ARMOR_LEGGINGS", "LAPIS_ARMOR_BOOTS", "SHARD_LAPIS_ZOMBIE"
+    ];
+    // ...but a single zombie drop must not veto real mining: a period with lapis volume (half the 6,400/h seed, or its
+    // compacted form) is Lapis Mining whatever dropped next to it (a stray armor piece is ~1M of a 30 minute period)
+    protected override BulkItemRule BulkClaim => LapisBulk;
+    internal static readonly BulkItemRule LapisBulk = new(
+        new Dictionary<string, int> { ["INK_SACK:4"] = 3200, ["ENCHANTED_LAPIS_LAZULI"] = 20 });
     protected override HashSet<string> DetectionItems => ["INK_SACK:4", "ENCHANTED_LAPIS_LAZULI", "ENCHANTED_LAPIS_LAZULI_BLOCK"];
     protected override List<MethodDrop> FormulaDrops => [new("INK_SACK:4", 6400)];
     protected override string HowTo => "Mine lapis ore in the Lapis Quarry with a pickaxe.";

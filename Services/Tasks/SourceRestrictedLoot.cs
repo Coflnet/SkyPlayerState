@@ -15,8 +15,14 @@ public static class SourceRestrictedLoot
     private static readonly Dictionary<string, Func<MethodTask, bool>> AllowedTasks = new(StringComparer.OrdinalIgnoreCase)
     {
         // Tomb Floodway fishing treasure, fishing only (wiki)
-        ["FLEXBONE"] = IsFishing
+        ["FLEXBONE"] = IsFishing,
+        // Zealots holding an Ender Chest, End Stone Protector placements and Ender Crystals of the dragon fight - not
+        // Obsidian Defenders, Seers or Bruisers (wiki Crystal_Fragment / Obsidian_Defender, checked 2026-12-08)
+        ["CRYSTAL_FRAGMENT"] = IsZealotOrDragonFight
     };
+
+    private static bool IsZealotOrDragonFight(MethodTask task)
+        => task is ZealotHuntingTask or ZealotsFdTask or EnderDragonTask;
 
     private static bool IsFishing(MethodTask task) => task is BaseFishingTask;
 

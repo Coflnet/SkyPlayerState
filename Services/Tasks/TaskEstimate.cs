@@ -71,6 +71,63 @@ public class TaskEstimate
     public string AvailabilityNote { get; set; }
     /// <summary>When an unavailable task is possible again (UTC), null when available or unknown.</summary>
     public DateTime? NextAvailableAt { get; set; }
+    /// <summary>
+    /// The drops of SkyBlock events this task does not own (Spooky candy, Mining Fiesta gems), kept apart from its year-round
+    /// rate: one entry per event with enough data, whether its bonus is in <see cref="CoinsPerHour"/> (by default only
+    /// while the event runs) and a note for the task details. Empty when the task has none.
+    /// </summary>
+    public List<TaskEventBonus> EventBonuses { get; set; } = new();
+    /// <summary>The part of <see cref="CoinsPerHour"/> from the <see cref="EventBonuses"/> marked included, 0 when none is.</summary>
+    public double EventBonusCoinsPerHour { get; set; }
+    /// <summary>Extra explanation lines (pest loot of a crop, mineshaft keys, an Ender Dragon fight's loss, Kuudra per run-hour), see <see cref="TaskBreakdownLine"/>. Empty when none.</summary>
+    public List<TaskBreakdownLine> Lines { get; set; } = new();
+    /// <summary>
+    /// <see cref="CoinsPerHour"/> with the published bazaar drops at their instant-sell price instead of the weighted task
+    /// price (costs unchanged), see <see cref="TaskSellAnalysis"/>. Null when no published drop is a bazaar product.
+    /// </summary>
+    public double? InstaSellCoinsPerHour { get; set; }
+    /// <summary>How long one hour's bazaar loot takes to sell through sell offers, null without demand data.</summary>
+    public TaskSellTime SellTime { get; set; }
+    /// <summary>
+    /// Details line, e.g. "At insta-sell: 31.2M/h (-4.1M). Selling an hour's loot via sell offers takes about 3 h
+    /// (slowest: Magma Urchin, 2 days)". Null when <see cref="InstaSellCoinsPerHour"/> is.
+    /// </summary>
+    public string MarketNote { get; set; }
+}
+
+/// <summary>
+/// What one SkyBlock event adds to a task that does not own it: the value of its drops over the hours folded while it ran
+/// (see EventOnlyLoot, EventBonuses).
+/// </summary>
+public class TaskEventBonus
+{
+    /// <summary>Stable event key, e.g. "mining_fiesta" (accepted by the estimate endpoints' events parameter).</summary>
+    public string Event { get; set; }
+    /// <summary>Display name, e.g. "Mining Fiesta".</summary>
+    public string Name { get; set; }
+    /// <summary>Coins per hour the event drops add while it runs (after the same saturation as the task's rate).</summary>
+    public double CoinsPerHour { get; set; }
+    /// <summary>Tags of the event drops behind it, most valuable first.</summary>
+    public List<string> Items { get; set; } = new();
+    /// <summary>True while the event plainly runs.</summary>
+    public bool Active { get; set; }
+    /// <summary>False when it could not be checked whether the event runs (mayor unknown, Foxy extra event).</summary>
+    public bool StatusKnown { get; set; }
+    /// <summary>True when <see cref="CoinsPerHour"/> is part of the task's coins per hour.</summary>
+    public bool Included { get; set; }
+    /// <summary>When the running event ends (UTC), null when it does not run or that is unknown.</summary>
+    public DateTime? EndsAt { get; set; }
+    /// <summary>When the event starts again (UTC), null while it runs or when unknown.</summary>
+    public DateTime? NextStartAt { get; set; }
+    /// <summary>Hours folded while the event ran that the bonus is measured over.</summary>
+    public double TrackedHours { get; set; }
+    /// <summary>Players with time on the task while the event ran.</summary>
+    public int Contributors { get; set; }
+    /// <summary>
+    /// One line for the task details, e.g. "Mining Fiesta active: +4.1M/h from Glossy Gemstone, Refined Mineral (included)".
+    /// No relative times: clients render <see cref="EndsAt"/> themselves.
+    /// </summary>
+    public string Note { get; set; }
 }
 
 /// <summary>The public, player independent part of a <see cref="TaskRequirement"/>.</summary>
@@ -96,7 +153,8 @@ public class TaskDropRate
     public double ContributionPerHour { get; set; }
     /// <summary>
     /// Null for a regular drop; <see cref="RareKind"/> for an item of the rare/EV pool, whose rate is its share of the
-    /// pool (drift and evidence scaled like the coins/hour) divided by its price.
+    /// pool (drift and evidence scaled like the coins/hour) divided by its price; <see cref="EventKind"/> for an event drop
+    /// whose bonus is included (see <see cref="TaskEstimate.EventBonuses"/>).
     /// </summary>
     public string Kind { get; set; }
 
@@ -104,6 +162,10 @@ public class TaskDropRate
     public const string RareKind = "rare";
     /// <summary>Display label of a <see cref="RareKind"/> drop.</summary>
     public const string RareLabel = "Rare drop";
+    /// <summary>Value of <see cref="Kind"/> for a drop of an event the task does not own, listed while its bonus is included.</summary>
+    public const string EventKind = "event";
+    /// <summary>Display label of an <see cref="EventKind"/> drop.</summary>
+    public const string EventLabel = "Event drop";
 }
 
 /// <summary>A zone with the coins/hour observed there and the distinct players it came from.</summary>

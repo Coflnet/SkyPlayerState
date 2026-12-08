@@ -27,6 +27,7 @@ public class CurrentMayorService
     private readonly SemaphoreSlim refreshLock = new(1, 1);
     private MayorSnapshot currentMayor;
     private DateTimeOffset nextRefresh = DateTimeOffset.MinValue;
+    private DateTimeOffset requestsBlockedUntil = DateTimeOffset.MinValue;
 
     public CurrentMayorService(Mayor.Client.Api.IMayorApi mayorApi, ILogger<CurrentMayorService> logger, TimeProvider time = null,
         Mayor.Client.Api.IElectionPeriodsApi electionApi = null)
@@ -64,10 +65,27 @@ public class CurrentMayorService
     }
 
     /// <summary>
-    /// Makes the next <see cref="GetCurrentMayorSnapshot"/> refresh (in the background once a mayor is known), for a caller that
-    /// knows a term just started and does not want to wait up to an hour for the new mayor.
+    /// The mayor loaded so far, null when none is yet; never waits. Starts the background refresh when one is due, for callers
+    /// that must not wait for the mayor service (folding periods).
     /// </summary>
-    public void RequestRefresh() => nextRefresh = DateTimeOffset.MinValue;
+    public MayorSnapshot PeekCurrentMayor()
+    {
+        if (IsRefreshDue())
+            _ = RefreshUnlessRunning();
+        return currentMayor;
+    }
+
+    /// <summary>
+    /// Makes the next <see cref="GetCurrentMayorSnapshot"/> refresh (in the background once a mayor is known), for a caller that
+    /// knows a term just started and does not want to wait up to an hour for the new mayor. Ignored while the retry delay of the
+    /// last failure runs, so a caller asking every few seconds does not hammer a failing service.
+    /// </summary>
+    public void RequestRefresh()
+    {
+        if (time.GetUtcNow() < requestsBlockedUntil)
+            return;
+        nextRefresh = DateTimeOffset.MinValue;
+    }
 
     private bool IsRefreshDue() => time.GetUtcNow() >= nextRefresh;
 
@@ -89,19 +107,23 @@ public class CurrentMayorService
     /// <summary>Loads the mayor; on failure keeps the known one and retries in 5 minutes instead of hammering a failing service.</summary>
     private async Task Refresh()
     {
+        // stamped before the call: a slow answer is at most as new as the moment it was asked for
+        var requestedAt = time.GetUtcNow();
         try
         {
             var mayor = await mayorApi.MayorCurrentGetAsync();
             var (minister, loaded) = await LoadMinister(mayor?.Name);
             if (!loaded)
                 minister = PreviousMinisterOf(mayor?.Name);
-            currentMayor = ToSnapshot(mayor, minister) ?? currentMayor;
+            currentMayor = ToSnapshot(mayor, minister, requestedAt.UtcDateTime, currentMayor) ?? currentMayor;
             // a failed minister lookup is retried soon, like a failed mayor lookup
             nextRefresh = time.GetUtcNow() + (loaded ? RefreshInterval : RetryAfterFailure);
+            requestsBlockedUntil = loaded ? DateTimeOffset.MinValue : time.GetUtcNow() + RetryAfterFailure;
         }
         catch (Exception e)
         {
             nextRefresh = time.GetUtcNow() + RetryAfterFailure;
+            requestsBlockedUntil = nextRefresh;
             logger.LogError(e, "could not load current mayor, keeping {mayor}", currentMayor?.Name);
         }
     }
@@ -143,11 +165,16 @@ public class CurrentMayorService
         return new MinisterSnapshot(minister.Name.ToLowerInvariant(), new MayorPerk(minister.Perk.Name, minister.Perk.Description));
     }
 
-    private static MayorSnapshot ToSnapshot(Mayor.Client.Model.CoflnetSkyMayorModelsModelCandidate mayor, MinisterSnapshot minister)
+    private static MayorSnapshot ToSnapshot(Mayor.Client.Model.CoflnetSkyMayorModelsModelCandidate mayor, MinisterSnapshot minister,
+        DateTime loadedAt, MayorSnapshot previous)
     {
         if (mayor?.Name == null)
             return null;
         var perks = mayor.Perks?.Select(p => new MayorPerk(p.Name, p.Description)).ToList();
-        return new MayorSnapshot(mayor.Name.ToLowerInvariant(), perks, minister);
+        return new MayorSnapshot(mayor.Name.ToLowerInvariant(), perks, minister)
+        {
+            LoadedAt = loadedAt,
+            ChangedFromPrevious = previous != null && !string.Equals(previous.Name, mayor.Name, StringComparison.OrdinalIgnoreCase)
+        };
     }
 }

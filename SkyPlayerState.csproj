@@ -28,6 +28,8 @@
     <EmbeddedResource Include="Services\Gear\gear-effects.json" LogicalName="Coflnet.Sky.PlayerState.Services.Gear.gear-effects.json" />
     <!-- Greenhouse mutations (Services/Greenhouse/GreenhouseCatalog.cs): in-game menu samples plus a wiki mirror, 2026-12-07. -->
     <EmbeddedResource Include="Services\Greenhouse\greenhouse-mutations.json" LogicalName="Coflnet.Sky.PlayerState.Services.Greenhouse.greenhouse-mutations.json" />
+    <!-- Items the sacks hold (Services/Tasks/SackItems.cs): byte-identical copy of NotEnoughUpdates-REPO constants/sacks.json (upstream 2fa8cefc2, 2026-12-08). -->
+    <EmbeddedResource Include="Services\Tasks\sacks.json" LogicalName="Coflnet.Sky.PlayerState.Tasks.sacks.json" />
   </ItemGroup>
 
   <ItemGroup>

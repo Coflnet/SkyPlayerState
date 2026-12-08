@@ -11,13 +11,16 @@ using Microsoft.Extensions.Logging;
 namespace Coflnet.Sky.PlayerState.Tasks;
 
 /// <summary>
-/// Merged clean price lookup (bazaar sell overlaid with auction clean prices)
-/// for the estimate endpoint, cached so each request does not refetch.
+/// Merged price lookup (bazaar at <see cref="BazaarTaskPrice"/> overlaid with auction clean prices, see
+/// <see cref="PriceMerge"/>) for the estimate endpoint, cached so each request does not refetch.
 /// </summary>
 public class TaskPriceService
 {
     private readonly ISniperApi sniperApi;
     private readonly IBazaarApi bazaarApi;
+    // optional so tests without them value at current prices and the blacklist fallbacks
+    private readonly BazaarWeeklyMedians? sellOfferMedians;
+    private readonly NpcSellPrices? npcSellPrices;
     private readonly ILogger<TaskPriceService> logger;
     private PriceSet current;
     private Task<PriceSet> refreshing;
@@ -55,11 +58,14 @@ public class TaskPriceService
     private DateTime bazaarPricesFetchedAt = DateTime.MinValue;
     private readonly SemaphoreSlim bazaarPricesRefreshLock = new(1, 1);
 
-    public TaskPriceService(ISniperApi sniperApi, IBazaarApi bazaarApi, ILogger<TaskPriceService> logger)
+    public TaskPriceService(ISniperApi sniperApi, IBazaarApi bazaarApi, ILogger<TaskPriceService> logger,
+        BazaarWeeklyMedians? sellOfferMedians = null, NpcSellPrices? npcSellPrices = null)
     {
         this.sniperApi = sniperApi;
         this.bazaarApi = bazaarApi;
         this.logger = logger;
+        this.sellOfferMedians = sellOfferMedians;
+        this.npcSellPrices = npcSellPrices;
     }
 
     public async Task<Dictionary<string, double>> GetPrices(CancellationToken cancellationToken = default)
@@ -157,10 +163,18 @@ public class TaskPriceService
             RecordBazaar(bazaar.ToList(), now);
         if (clean != null)
             RecordClean(cleanHistory.Add(clean.ToDictionary(c => c.Key, c => (double)c.Value), now), now);
-        var set = Build(lastBazaar, lastBazaarAt, lastClean, lastCleanAt, degraded);
+        StartSlowRefreshes(now);
+        var set = Build(lastBazaar, lastBazaarAt, lastClean, lastCleanAt, degraded, sellOfferMedians?.Current, npcSellPrices?.Current);
         AfterBuild?.Invoke(set);
         Publish(set, span);
         return set;
+    }
+
+    /// <summary>The hourly medians and the NPC prices refresh in the background, this refresh uses what they hold now.</summary>
+    private void StartSlowRefreshes(DateTime now)
+    {
+        sellOfferMedians?.RefreshIfDue(now);
+        npcSellPrices?.RefreshIfDue(now);
     }
 
     private void RecordBazaar(List<ItemPrice> bazaar, DateTime now)
@@ -178,14 +192,16 @@ public class TaskPriceService
     }
 
     /// <summary>A source whose last good data is older than <see cref="MaxSourceAge"/> counts as missing.</summary>
-    internal static PriceSet Build(List<ItemPrice> bazaar, DateTime bazaarAt, Dictionary<string, double> clean, DateTime cleanAt, bool degraded)
+    internal static PriceSet Build(List<ItemPrice> bazaar, DateTime bazaarAt, Dictionary<string, double> clean, DateTime cleanAt, bool degraded,
+        IReadOnlyDictionary<string, double>? sellOfferMedians = null, IReadOnlyDictionary<string, double>? npcSellPrices = null)
     {
         var now = DateTime.UtcNow;
         if (now - bazaarAt > MaxSourceAge)
             bazaar = null;
         if (now - cleanAt > MaxSourceAge)
             clean = null;
-        var prices = PriceMerge.Merge(bazaar, clean, CopperValue.Current);
+        var prices = PriceMerge.Merge(bazaar, clean, CopperValue.Current, sellOfferMedians, npcSellPrices);
+        BazaarMarkets.Attach(prices, BazaarMarkets.From(bazaar));
         var complete = bazaar != null && clean != null;
         var fetchedAt = OldestSuccess(bazaar != null ? bazaarAt : null, clean != null ? cleanAt : null) ?? now;
         return new PriceSet(prices, complete, fetchedAt, now, degraded || !complete ? DegradedCacheDuration : CacheDuration,

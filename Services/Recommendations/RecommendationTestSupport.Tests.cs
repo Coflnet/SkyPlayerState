@@ -55,6 +55,8 @@ internal sealed class FakeContextFactory(ManualTimeProvider time, IRecommendatio
     public FakeTaskSource Tasks { get; set; } = new();
     /// <summary>Throws from Create when set, like a state read that fails.</summary>
     public Exception Failure { get; set; }
+    /// <summary>The event states fingerprint the created contexts carry, see RecommendationContext.EventFingerprint.</summary>
+    public string EventFingerprint { get; set; } = "";
     public int Creates;
     /// <summary>Creates that had to read the state themselves.</summary>
     public int StateReads;
@@ -72,7 +74,8 @@ internal sealed class FakeContextFactory(ManualTimeProvider time, IRecommendatio
         var prefs = await Reader.Read(state?.McInfo?.Uuid ?? Guid.Empty, ct, allowFresh: forPush);
         return new RecommendationContext(playerName, state, time.Now, prefs.Preferences, new Dictionary<string, long>(), Tasks)
         {
-            PreferencesDegraded = prefs.Degraded
+            PreferencesDegraded = prefs.Degraded,
+            EventFingerprint = EventFingerprint
         };
     }
 }

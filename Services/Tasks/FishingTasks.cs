@@ -306,7 +306,8 @@ public class WaterWormFishingTask : BaseFishingTask
     // priced tie-breaking WORM_MEMBRANE is the more specific evidence for this exact activity (gems
     // are an incidental byproduct of the sea creature fight, not the defining drop).
     protected override int Priority => 1;
-    protected override List<MethodDrop> FormulaDrops => [new("ROUGH_AMBER_GEM", 60), new("WORM_MEMBRANE", 9)];
+    // Worm Membrane reseeded 2026-12-08 from 9: live median 139/h.
+    protected override List<MethodDrop> FormulaDrops => [new("ROUGH_AMBER_GEM", 60), new("WORM_MEMBRANE", 140)];
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Water_Worm";
     protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("fishing", 15)];
     protected override string HowTo =>

@@ -30,6 +30,10 @@ public class ReseededFormulasTests
     [TestCase("Amber Mining", "FLAWED_AMBER_GEM", 6034)]
     [TestCase("Aquamarine Mining", "FLAWED_AQUAMARINE_GEM", 5641)]
     [TestCase("Citrine Mining", "FLAWED_CITRINE_GEM", 6171)]
+    [TestCase("Matcho", "SHARD_MATCHO", 16.6)]
+    [TestCase("Obsidian Defender (Hunting)", "SHARD_OBSIDIAN_DEFENDER", 35.5)]
+    [TestCase("Water Worm Fishing", "WORM_MEMBRANE", 139)]
+    [TestCase("Coal Mining", "ENCHANTED_COAL", 24650)]
     public void FormulaSeed_IsWithinTwiceTheLiveMedian(string taskName, string tag, double liveRatePerHour)
     {
         var formula = ((MethodTask)Registry.GetByName(taskName)).FormulaDropsForTest.Single(d => d.ItemTag == tag).RatePerHour;

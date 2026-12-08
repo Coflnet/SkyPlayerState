@@ -25,6 +25,8 @@ public abstract class BaseForagingTask : MethodTask
 /// <summary>The Torrhus zones without the Critter Safari minigame, shared by Helix Foraging and the Helix lathering hunt.</summary>
 internal static class TorrhusLandZones
 {
+    public static readonly HashSet<string> SafariZones = ["Critter Safari", "Critter Safari Entrance"];
+
     public static readonly string[] WithoutSafari =
     [
         "Torrhus Canyon", "Miria's Hut", "Pangolin Hideaway", "Torrhus Heights", "Spring Path", "Torrhus Springs",
@@ -144,6 +146,8 @@ public class HoneycombGatheringTask : BaseForagingTask
     protected override string MethodName => "Honeycomb Gathering";
     // Island key (Torrhus zones are Torrhus Canyon, Torrhus Heights, Miria's Hut, ... - see SkyblockZones).
     protected override HashSet<string> Locations => ["Torrhus"];
+    // The Critter Safari shares the island key: its runs (Hideonwall, Bluebird, ... shards) held 68% of this task's value.
+    protected override HashSet<string> ExcludedZones => TorrhusLandZones.SafariZones;
     protected override string Where => "Torrhus Canyon";
     protected override HashSet<string> DetectionItems =>
     [

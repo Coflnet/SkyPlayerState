@@ -29,11 +29,13 @@ public class RecommendationContextFactory : IRecommendationContextFactory
     private readonly TaskPriceService prices;
     private readonly RecommendationPreferenceReader preferences;
     private readonly TimeProvider time;
+    private readonly SkyblockEventClock eventClock;
     private readonly ILogger<RecommendationContextFactory> logger;
 
     public RecommendationContextFactory(TaskExecutionService tasks, TaskPriceService prices, RecommendationPreferenceReader preferences,
-        TimeProvider time, ILogger<RecommendationContextFactory> logger)
+        TimeProvider time, ILogger<RecommendationContextFactory> logger, SkyblockEventClock eventClock = null)
     {
+        this.eventClock = eventClock;
         this.tasks = tasks;
         this.prices = prices;
         this.preferences = preferences;
@@ -44,15 +46,21 @@ public class RecommendationContextFactory : IRecommendationContextFactory
     public async Task<RecommendationContext> Create(string playerName, StateObject state, CancellationToken ct, bool forPush = false)
     {
         var pricesTask = LoadPrices(ct);
+        var eventsTask = EventFingerprint(ct);
         var taskContext = state == null ? await tasks.BuildContext(playerName, ct) : tasks.ContextFor(playerName, state, ct);
         var prefs = await preferences.Read(taskContext.PlayerUuid, ct, allowFresh: forPush);
         var source = new PlayerTaskSource(tasks, taskContext);
         var (marketPrices, buyPrices) = await pricesTask;
         return new RecommendationContext(playerName, taskContext.State, time.GetUtcNow().UtcDateTime, prefs.Preferences, marketPrices, source, buyPrices)
         {
-            PreferencesDegraded = prefs.Degraded
+            PreferencesDegraded = prefs.Degraded,
+            EventFingerprint = await eventsTask
         };
     }
+
+    /// <summary>Which events run now (see <see cref="RecommendationContext.EventFingerprint"/>); empty without the clock.</summary>
+    private async Task<string> EventFingerprint(CancellationToken ct)
+        => eventClock == null ? "" : (await eventClock.Current(ct)).Fingerprint;
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PriceSet, ConvertedPrices> ConvertedSets = new();
 

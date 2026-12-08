@@ -38,13 +38,15 @@ public class TaskGearController : ControllerBase
     /// Empty when no profile is shipped. Recomputed with the community estimates (about once a minute).
     /// </summary>
     [HttpGet]
-    [ResponseCache(Duration = 120)]
+    [ResponseCache(Duration = SetupsResponseSeconds)]
     [ProducesResponseType(typeof(List<TaskGearSetups>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<TaskGearSetups>>> GetAll(CancellationToken cancellationToken)
     {
         try
         {
-            return await gearSetups.GetAll(cancellationToken);
+            var all = await gearSetups.GetAll(cancellationToken);
+            await LimitCacheToEvents(cancellationToken);
+            return all;
         }
         catch (PricesUnavailableException)
         {
@@ -64,7 +66,7 @@ public class TaskGearController : ControllerBase
     /// unknown task, gear_setups_not_found for a task without a researched profile.
     /// </summary>
     [HttpGet("{taskName}")]
-    [ResponseCache(Duration = 120)]
+    [ResponseCache(Duration = SetupsResponseSeconds)]
     [ProducesResponseType(typeof(TaskGearSetups), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TaskGearSetups>> Get(string taskName, CancellationToken cancellationToken)
@@ -82,7 +84,21 @@ public class TaskGearController : ControllerBase
         }
         if (setups == null)
             return NotFound(new ErrorResponse { Slug = NoGearSetups, Message = $"No gear setups are researched for '{taskName}' yet." });
+        await LimitCacheToEvents(cancellationToken);
         return setups;
+    }
+
+    private const int SetupsResponseSeconds = 120;
+
+    /// <summary>
+    /// The setups' rates include the bonuses of the events running now, so the response is cacheable only until the next
+    /// event start or end (the same limit as /Task/estimates).
+    /// </summary>
+    private async Task LimitCacheToEvents(CancellationToken cancellationToken)
+    {
+        var states = await gearSetups.CurrentEventStates(cancellationToken);
+        if (HttpContext != null)
+            Response.Headers.CacheControl = TaskController.CacheControlUntil(states.NextChangeAt, states.AsOf, SetupsResponseSeconds);
     }
 
     /// <summary>

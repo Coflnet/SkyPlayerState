@@ -49,7 +49,7 @@ public class FormulaCostTopUpTests
     [Test]
     public void ObservedBelowTheScaledFormula_ChargesTheDifference()
     {
-        // two hours at half the ceiling: 12 Moondew expected, 5 of them observed
+        // 4.2 books are 12 moths however long it took (one Moondew per moth): 12 Moondew expected, 5 of them observed
         new LunarMothTrappingTask().ScaledFormulaCost(Moths(4.2, -5), 2, MothPrice).Should().BeApproximately(7 * MoondewPrice, 1);
     }
 
@@ -211,49 +211,35 @@ public class FormulaCostTopUpTests
         cost.Should().BeApproximately(8 * MoondewPrice, 1);
     }
 
-    [Test]
-    public void LunarMoth_BooksFarAboveTheTrapCeiling_ChargeAtMostTheCeilingAndWithholdTheExcess()
-    {
-        // 75 books an hour (18x what 3 traps can produce) with 10 Moondew seen: before the bound this charged 204 Moondew (-150M/h)
-        var counts = new Dictionary<string, double>
-        {
-            ["ENCHANTMENT_ULTIMATE_SUNSET_1"] = 75, ["SHARD_LUNAR_MOTH"] = 20, ["MOONDEW"] = -10
-        };
-
-        var cost = new LunarMothTrappingTask().ScaledFormulaCost(counts, 1, MothPrice);
-
-        cost.Should().BeApproximately((12 - 10) * MoondewPrice + (75 - 4.2) * SunsetPrice, 1);
-    }
-
     /// <summary>
-    /// Review regression: with 12 Moondew observed (a normal hour at the ceiling) all 70.8 impossible books counted. Observed
-    /// Moondew pays only for the books it bought: 0.35 per bait, so 75 books need about 214 Moondew.
+    /// Per moth since 2026-12-08 (user decision): 75 books an hour are about 214 moths, each of which used up one Moondew, so
+    /// they are charged in full instead of being capped at the 12 baits an hour of three traps (with the books above withheld).
     /// </summary>
-    [TestCase(10, 75 - 4.2)]
-    [TestCase(12, 75 - 4.2)]
-    [TestCase(100, 75 - 35)]
-    [TestCase(75 / 0.35, 0)]
-    [TestCase(300, 0)]
-    public void LunarMoth_ObservedMoondewPaysOnlyForTheBooksItBought(double moondew, double withheldBooks)
+    [TestCase(10)]
+    [TestCase(12)]
+    [TestCase(100)]
+    [TestCase(75 / 0.35)]
+    [TestCase(300)]
+    public void LunarMoth_BooksWithoutFlowers_ChargeOneMoondewPerExpectedMoth(double moondew)
     {
         var counts = new Dictionary<string, double>
         {
             ["ENCHANTMENT_ULTIMATE_SUNSET_1"] = 75, ["SHARD_LUNAR_MOTH"] = 20, ["MOONDEW"] = -moondew
         };
-        var topUp = Math.Max(0, 12 - moondew) * MoondewPrice;
 
-        new LunarMothTrappingTask().ScaledFormulaCost(counts, 1, MothPrice).Should().BeApproximately(topUp + withheldBooks * SunsetPrice, 1);
+        new LunarMothTrappingTask().ScaledFormulaCost(counts, 1, MothPrice)
+            .Should().BeApproximately(Math.Max(0, 75 / 0.35 - moondew) * MoondewPrice, 1);
     }
 
     /// <summary>Review regression: 11.99 against 12 observed Moondew swung the withheld books by about 28.6M.</summary>
     [TestCase(12)]
     [TestCase(75 / 0.35)]
-    public void LunarMoth_WithheldValueIsContinuous(double moondew)
+    public void LunarMoth_CostIsContinuous(double moondew)
     {
         double Cost(double observed) => new LunarMothTrappingTask().ScaledFormulaCost(
             new() { ["ENCHANTMENT_ULTIMATE_SUNSET_1"] = 75, ["SHARD_LUNAR_MOTH"] = 20, ["MOONDEW"] = -observed }, 1, MothPrice);
 
-        Math.Abs(Cost(moondew - 0.01) - Cost(moondew + 0.01)).Should().BeLessThan(20_000, "0.01 Moondew (7k) and the 0.0035 books it buys");
+        Math.Abs(Cost(moondew - 0.01) - Cost(moondew + 0.01)).Should().BeLessThan(20_000, "0.02 Moondew is 15k");
     }
 
     // ── Kuudra: its own ScaledFormulaCost, the formula key is never added on top ──

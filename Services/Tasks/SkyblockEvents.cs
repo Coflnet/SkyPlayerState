@@ -22,6 +22,19 @@ public record TaskAvailability(bool Available, string Note = null, DateTime? Nex
 /// </summary>
 public record MayorSnapshot(string Name, IReadOnlyList<MayorPerk> Perks = null, MinisterSnapshot Minister = null)
 {
+    /// <summary>
+    /// When <see cref="CurrentMayorService"/> loaded it, null when unknown (tests, hand built snapshots). The service refreshes
+    /// hourly, so a snapshot loaded before a term change still names the old mayor for a while (see
+    /// <see cref="SkyblockEventClock.ForTermAt"/>).
+    /// </summary>
+    public DateTime? LoadedAt { get; init; }
+
+    /// <summary>
+    /// True when the load that produced it named a different mayor than the one before: a mayor that differs from the previous
+    /// term's is the new term's, however soon after the term change it was loaded.
+    /// </summary>
+    public bool ChangedFromPrevious { get; init; }
+
     /// <summary>Null when the mayor is unknown, perks unknown for a known name.</summary>
     public static MayorSnapshot FromName(string name) => name == null ? null : new MayorSnapshot(name);
 
@@ -67,6 +80,12 @@ public abstract class SkyblockEvent
 
     /// <summary>Availability at <paramref name="utcNow"/>; <paramref name="mayor"/> is null when the mayor is unknown.</summary>
     public abstract TaskAvailability Check(DateTime utcNow, MayorSnapshot mayor);
+
+    /// <summary>
+    /// When the run going on at <paramref name="utcNow"/> ends, assuming <see cref="Check"/> says it runs; null when that is
+    /// not known.
+    /// </summary>
+    public virtual DateTime? RunEndsAt(DateTime utcNow, MayorSnapshot mayor) => null;
 }
 
 /// <summary>The SkyBlock events tasks declare as <see cref="MethodTask.RequiredEvent"/>.</summary>
@@ -133,6 +152,7 @@ public static class SkyblockCalendar
 
     // zero based month indices, Early Spring is 0
     public const int Months = 12;
+    public const int LateSpring = 2;
     public const int Autumn = 7;
     public const int LateAutumn = 8;
     public const int LateWinter = 11;
@@ -146,6 +166,22 @@ public static class SkyblockCalendar
         var days = (long)Math.Floor((utc - Epoch) / DayLength);
         return (int)(((days % DaysPerYear) + DaysPerYear) % DaysPerYear);
     }
+
+    /// <summary>
+    /// The day a new mayor takes office, Late Spring 27 (the term anchor of <see cref="Services.DerpyCalendar"/> is this day of
+    /// year 1). Mayor and minister perks end with the term.
+    /// </summary>
+    public static readonly int MayorTermStartDay = Day(LateSpring, 27);
+
+    /// <summary>When the mayor term running at <paramref name="utc"/> ends (the next term starts).</summary>
+    public static DateTime MayorTermEnd(DateTime utc)
+    {
+        var next = NextStartOf(MayorTermStartDay, utc);
+        return next > utc ? next : next + YearLength;
+    }
+
+    /// <summary>Number of the mayor term running at <paramref name="utc"/>, increasing by one per term.</summary>
+    public static long MayorTermOf(DateTime utc) => (long)Math.Floor((utc - Epoch - DayLength * MayorTermStartDay) / YearLength);
 
     /// <summary>The next real time at or after <paramref name="utc"/> on which day <paramref name="dayOfYear"/> starts.</summary>
     public static DateTime NextStartOf(int dayOfYear, DateTime utc)
@@ -179,12 +215,22 @@ public class CalendarEvent : SkyblockEvent
     public override string Name { get; }
 
     /// <summary>True while the event runs (ignores extra events a mayor perk schedules).</summary>
-    public bool IsRunningAt(DateTime utc)
+    public bool IsRunningAt(DateTime utc) => realMonthOpen == utc.Month || IsCalendarDay(utc);
+
+    private bool IsCalendarDay(DateTime utc)
     {
-        if (realMonthOpen == utc.Month)
-            return true;
         var day = SkyblockCalendar.DayOfYear(utc);
         return day >= firstDay && day <= lastDay;
+    }
+
+    /// <summary>The start of the day after the last calendar day, or the end of the real month it is open for.</summary>
+    public override DateTime? RunEndsAt(DateTime utcNow, MayorSnapshot mayor)
+    {
+        if (IsCalendarDay(utcNow))
+            return SkyblockCalendar.NextStartOf((lastDay + 1) % SkyblockCalendar.DaysPerYear, utcNow);
+        if (realMonthOpen == utcNow.Month)
+            return new DateTime(utcNow.Year, utcNow.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1);
+        return null;
     }
 
     public override TaskAvailability Check(DateTime utcNow, MayorSnapshot mayor)
@@ -275,6 +321,17 @@ public class FishingFestivalEvent : SkyblockEvent
 
     public static bool IsFestivalDay(DateTime utc) => SkyblockCalendar.DayOfYear(utc) % SkyblockCalendar.DaysPerMonth < FestivalDays;
 
+    /// <summary>The end of the festival days, or of the mayor term granting the perk when that comes first.</summary>
+    public override DateTime? RunEndsAt(DateTime utcNow, MayorSnapshot mayor)
+    {
+        if (!IsFestivalDay(utcNow))
+            return null;
+        var monthStart = SkyblockCalendar.DayOfYear(utcNow) / SkyblockCalendar.DaysPerMonth * SkyblockCalendar.DaysPerMonth;
+        var festivalEnd = SkyblockCalendar.NextStartOf(monthStart + FestivalDays, utcNow);
+        var termEnd = SkyblockCalendar.MayorTermEnd(utcNow);
+        return festivalEnd < termEnd ? festivalEnd : termEnd;
+    }
+
     private static bool FoxyMaySchedule(MayorSnapshot mayor) => mayor.MayScheduleExtraEvent(PerkName);
 
     private static DateTime NextMonthStart(DateTime utc)
@@ -303,4 +360,7 @@ public class MiningFiestaEvent : SkyblockEvent
                 $"Only possible during {Window}. Foxy's Extra Event perk schedules an extra Mining Fiesta this year, check the in-game calendar.");
         return new TaskAvailability(false, $"Only possible during {Window}.");
     }
+
+    /// <summary>A Fiesta lasts the term of the mayor or minister granting it.</summary>
+    public override DateTime? RunEndsAt(DateTime utcNow, MayorSnapshot mayor) => SkyblockCalendar.MayorTermEnd(utcNow);
 }

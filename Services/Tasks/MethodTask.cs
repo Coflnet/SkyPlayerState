@@ -796,7 +796,7 @@ public abstract class MethodTask : ProfitTask
         TaskResult result;
         if (matchedPeriods.Count > 0)
             result = await ComputeFromPlayerData(parameters, matchedPeriods);
-        else if (serverEstimate != null && serverEstimate.CoinsPerHour > 0 && serverEstimate.Source != "formula")
+        else if (serverEstimate != null && (serverEstimate.CoinsPerHour > 0 || serverEstimate.Lines?.Any(l => l.ExplainsLoss) == true) && serverEstimate.Source != "formula")
             result = await ComputeFromServerEstimate(parameters, serverEstimate);
         else if (parameters.GlobalAverageDrops != null
                  && (parameters.GlobalAverageDrops.TryGetValue(MethodName, out var avgDrops)
@@ -892,8 +892,19 @@ public abstract class MethodTask : ProfitTask
             matched.AddRange(parameters.LocationProfit.Values.SelectMany(v => v)
                 .Where(p => IsAttributedLateReward(p) && known.Add(p)));
         }
-        return matched;
+        return OwnParts(matched, parameters);
     }
+
+    /// <summary>
+    /// The periods one flushed, classified period folds as, each with its own DetectedTask: the period itself by default.
+    /// A task whose periods belong to several tasks at once splits them here (a Critter Safari loot share run is split by
+    /// the biome each shard comes from, see <see cref="CritterSafariLootShare"/>); <see cref="OwnParts"/> must agree, so
+    /// the personal view counts the same part. <paramref name="unitValue"/> values an item, for the parts' value shares.
+    /// </summary>
+    internal virtual IReadOnlyList<Period> FoldParts(Period period, Func<string, double> unitValue) => [period];
+
+    /// <summary>The part of each matched period this task's personal view counts, see <see cref="FoldParts"/>: all of it by default.</summary>
+    protected virtual List<Period> OwnParts(List<Period> matched, TaskParams parameters) => matched;
 
     protected Task<TaskResult> ComputeFromPlayerData(TaskParams parameters, List<Period> periods)
     {
@@ -1194,9 +1205,16 @@ public abstract class MethodTask : ProfitTask
             PriceEach = first.PriceEach,
             ContributionPerHour = entries.Sum(d => d.ContributionPerHour),
             Kind = entries.Count == 1 ? first.Kind : null,
-            Label = entries.Count == 1 && first.Kind == TaskDropRate.RareKind ? TaskDropRate.RareLabel : null
+            Label = entries.Count == 1 ? KindLabel(first.Kind) : null
         };
     }
+
+    private static string KindLabel(string kind) => kind switch
+    {
+        TaskDropRate.RareKind => TaskDropRate.RareLabel,
+        TaskDropRate.EventKind => TaskDropRate.EventLabel,
+        _ => null
+    };
 
     /// <summary>
     /// The estimate's published cost rows (negative rate) as display costs (positive rate, negative contribution like
@@ -1251,6 +1269,8 @@ public abstract class MethodTask : ProfitTask
                 $"{McColorCodes.YELLOW}{c.Name} {McColorCodes.GRAY}x{c.RatePerHour:F1}/h = {McColorCodes.RED}{fmt.FormatPrice((long)c.ContributionPerHour)}"))}\n"
             : "";
 
+        var lines = estimate.Lines?.Count > 0 ? estimate.Lines
+            : LinesOf(estimate, parameters.Mayor ?? MayorSnapshot.FromName(parameters.CurrentMayor));
         var serverResult = new TaskResult
         {
             ProfitPerHour = (int)netCoinsPerHour,
@@ -1259,6 +1279,9 @@ public abstract class MethodTask : ProfitTask
                 + (estimate.PersonalTrackedMinutes > 0 ? $"Your tracked time: {fmt.FormatTime(TimeSpan.FromMinutes(estimate.PersonalTrackedMinutes))}\n" : "")
                 + (estimate.Contributors > 0 ? $"{McColorCodes.DARK_GRAY}{estimate.Contributors} players contributed data\n" : "")
                 + costNote
+                + EventNotes(estimate)
+                + LineNotes(lines)
+                + (estimate.MarketNote != null ? $"{McColorCodes.GRAY}{estimate.MarketNote}\n" : "")
                 + (estimate.TraceId != null ? $"{McColorCodes.DARK_GRAY}ref {estimate.TraceId}" : ""),
             Name = MethodName,
             OnClick = WarpCommand,
@@ -1275,6 +1298,9 @@ public abstract class MethodTask : ProfitTask
                 TrackedHours = estimate.CommunityTrackedHours,
                 TopPlayersCoinsPerHour = estimate.TopPlayersCoinsPerHour,
                 TopPlayersSampleSize = estimate.TopPlayersSampleSize,
+                EventBonuses = estimate.EventBonuses ?? [],
+                EventBonusPerHour = estimate.EventBonuses?.Count > 0 ? estimate.EventBonusCoinsPerHour : null,
+                Lines = lines,
                 Category = Category,
                 Type = TaskType
             }
@@ -1283,6 +1309,24 @@ public abstract class MethodTask : ProfitTask
         PopulateGuidanceFields(serverResult.Breakdown);
         return Task.FromResult(serverResult);
     }
+
+    /// <summary>One details line per event bonus of the estimate (see <see cref="TaskEstimate.EventBonuses"/>), empty without any.</summary>
+    private static string EventNotes(TaskEstimate estimate)
+        => string.Concat((estimate.EventBonuses ?? []).Select(b => $"{McColorCodes.GOLD}{b.Note}\n"));
+
+    /// <summary>
+    /// Extra breakdown lines of this task (pest loot, keys, per fight loss, ...) from its published estimate; null entries are
+    /// skipped. Informative only, they never change the rate. None by default.
+    /// </summary>
+    protected virtual IEnumerable<TaskBreakdownLine> BreakdownLinesFor(TaskEstimate estimate, MayorSnapshot mayor) => [];
+
+    /// <summary>The non null <see cref="BreakdownLinesFor"/> of <paramref name="estimate"/> (used by the estimator and for hand built estimates).</summary>
+    internal List<TaskBreakdownLine> LinesOf(TaskEstimate estimate, MayorSnapshot mayor)
+        => BreakdownLinesFor(estimate, mayor).Where(l => l != null).ToList();
+
+    /// <summary>One details line per <see cref="TaskBreakdownLine"/>.</summary>
+    private static string LineNotes(IEnumerable<TaskBreakdownLine> lines)
+        => string.Concat(lines.Select(l => $"{McColorCodes.GOLD}{l.Note}\n"));
 
     /// <summary>
     /// This task's <see cref="FormulaCosts"/> scaled to <paramref name="itemRatesPerHour"/> - the

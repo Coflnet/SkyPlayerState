@@ -153,13 +153,17 @@ public class RecommendationEngine
     {
         if (!ctx.IsComplete)
             return Evaluate(ctx, CancellationToken.None).WaitAsync(ct);
-        // a profile switch is a new plan: the old one's tasks, values and investments belong to the other profile
-        var fingerprint = $"{ctx.ProfileId:N};{ctx.Preferences.Fingerprint()}";
+        // a profile switch is a new plan: the old one's tasks, values and investments belong to the other profile; an event
+        // starting or ending too: the task values include the bonuses of the events running now
+        var fingerprint = PlanFingerprint(ctx);
         var entry = cache.AddOrUpdate(ctx.PlayerName, _ => NewEntry(ctx, fingerprint, null),
             (_, old) => IsUsable(old, fingerprint) ? old : NewEntry(ctx, fingerprint, old));
         SweepIfLarge();
         return entry.Build.Value.WaitAsync(ct);
     }
+
+    internal static string PlanFingerprint(RecommendationContext ctx)
+        => $"{ctx.ProfileId:N};{ctx.Preferences.Fingerprint()};{ctx.EventFingerprint}";
 
     /// <summary>The cached plan if one finished and has not expired; never builds.</summary>
     public RecommendationPlan CachedPlan(string playerName)
@@ -176,11 +180,15 @@ public class RecommendationEngine
     /// </summary>
     public RecommendationPlan LatestPlan(string playerName, TimeSpan maxAge) => Latest(playerName, maxAge)?.Plan;
 
-    /// <summary><see cref="LatestPlan(string, TimeSpan)"/>, only when it was built for the profile <paramref name="ctx"/> is on.</summary>
+    /// <summary>
+    /// <see cref="LatestPlan(string, TimeSpan)"/>, only when it was built for the profile <paramref name="ctx"/> is on and
+    /// while the same events ran: its task values include their bonuses, so a plan from before an event ended must not lend
+    /// its values or active task.
+    /// </summary>
     public RecommendationPlan LatestPlan(RecommendationContext ctx, TimeSpan maxAge)
     {
         var latest = Latest(ctx.PlayerName, maxAge);
-        return latest?.ProfileId == ctx.ProfileId ? latest.Plan : null;
+        return latest?.ProfileId == ctx.ProfileId && latest.EventFingerprint == ctx.EventFingerprint ? latest.Plan : null;
     }
 
     private FinishedPlan Latest(string playerName, TimeSpan maxAge)
@@ -402,7 +410,7 @@ public class RecommendationEngine
         try
         {
             var plan = await Evaluate(ctx, CancellationToken.None);
-            entry.Completed = new FinishedPlan(plan, time.GetUtcNow().UtcDateTime, ctx.ProfileId);
+            entry.Completed = new FinishedPlan(plan, time.GetUtcNow().UtcDateTime, ctx.ProfileId, ctx.EventFingerprint);
             return plan;
         }
         catch (Exception e)
@@ -430,7 +438,7 @@ public class RecommendationEngine
                 cache.TryRemove(key, out _);
     }
 
-    private sealed record FinishedPlan(RecommendationPlan Plan, DateTime CompletedAt, Guid ProfileId);
+    private sealed record FinishedPlan(RecommendationPlan Plan, DateTime CompletedAt, Guid ProfileId, string EventFingerprint);
 
     private sealed class CacheEntry(string fingerprint, CacheEntry replaced)
     {

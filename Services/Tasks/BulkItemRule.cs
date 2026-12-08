@@ -17,7 +17,7 @@ public record BulkItemRule(IReadOnlyDictionary<string, int> MinCountsPerHour, IR
     /// <summary>Shorter periods are rated as if they lasted this long, so one minute of activity is not extrapolated to a whole hour.</summary>
     public const double MinRatedMinutes = 10;
 
-    public bool IsBulk(Dictionary<string, int> items, double minutes)
+    public virtual bool IsBulk(Dictionary<string, int> items, double minutes)
     {
         if (items == null || (Unless != null && items.Any(kv => kv.Value > 0 && Unless.Contains(kv.Key))))
             return false;

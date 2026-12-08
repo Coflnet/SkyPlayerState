@@ -80,6 +80,12 @@ public class BucketAggregate
     /// costs and promoted undeclared coins (see <see cref="PlayerTotals"/>).
     /// </summary>
     public Dictionary<string, double> PlayerCoins = new();
+    /// <summary>
+    /// The event pools per event key (<see cref="EventLootSet.Key"/>): drops of events the task does not own and the seconds
+    /// folded while they ran, kept out of the rate above (see <see cref="EventOnlyLoot"/>, <see cref="EventBonuses"/>). Rows
+    /// written before the pools existed add none.
+    /// </summary>
+    public Dictionary<string, EventAggregate> Events = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Distinct players that contributed data to this task+bucket.</summary>
     public int ContributorCount => Contributors.Count;
@@ -191,6 +197,9 @@ public class TaskAggregateService
         public readonly HashSet<string> RarePlayers = new();
         public readonly Dictionary<string, double> PlayerSeconds = new();
         public readonly Dictionary<string, double> PlayerCoins = new();
+        /// <summary>see <see cref="EventPool"/></summary>
+        public readonly Dictionary<string, double> EventPlayerSeconds = new();
+        public readonly Dictionary<string, double> EventItemCounts = new();
         public readonly List<string> TraceIds = new();
         public readonly object gate = new();
     }
@@ -284,6 +293,20 @@ public class TaskAggregateService
             UndeclaredPool.Add(delta.UndeclaredPlayerCoins, undeclaredItemCoins, playerUuid);
     }
 
+    /// <summary>
+    /// Adds a folded period's event shares (see <see cref="EventCapture"/>) times the ramp <paramref name="weight"/> to the
+    /// event pools of the task and bucket. Called with the same weight as the period's <see cref="AddContribution"/>.
+    /// </summary>
+    public void AddEventContribution(string task, byte bucket, string playerUuid, IReadOnlyCollection<EventShare> shares,
+        double weight)
+    {
+        if (task == null || shares == null || shares.Count == 0 || weight <= 0)
+            return;
+        var delta = pending.GetOrAdd((task, bucket, null), _ => new PendingDelta());
+        lock (delta.gate)
+            EventPool.Add(delta.EventPlayerSeconds, delta.EventItemCounts, playerUuid, shares, weight);
+    }
+
     /// <summary>Adds per item fold values to the delta, or marks its reference unknown when there are none. Under its gate.</summary>
     private static void AddRefValues(PendingDelta delta, Dictionary<string, double> weightedItemRefValues)
     {
@@ -352,7 +375,7 @@ public class TaskAggregateService
                     r.DayBucket == dayBucket && r.TaskName == key.task && r.Bucket == bucketInt && r.InstanceId == rowInstance)
                     .ExecuteAsync()).FirstOrDefault();
                 MergeIntoRow(row, existing, RowItemLimit, TrimRules.For(registry?.GetByName(key.task) as MethodTask));
-                await table!.Insert(row).SetTTL(TTL_SECONDS).ExecuteAsync();
+                await InsertCommand(table!, row).ExecuteAsync();
             }
             catch (Exception e)
             {
@@ -360,6 +383,10 @@ public class TaskAggregateService
             }
         }
     }
+
+    /// <summary>The write of one day row, with the row TTL.</summary>
+    internal static CqlCommand InsertCommand(Table<TaskBucketAggregateRow> table, TaskBucketAggregateRow row)
+        => table.Insert(row).SetTTL(TTL_SECONDS);
 
     /// <summary>Items kept per day row besides the costs, bounds the row size.</summary>
     internal const int RowItemLimit = 20;
@@ -389,6 +416,8 @@ public class TaskAggregateService
                 UndeclaredPlayerCoins = new Dictionary<string, double>(delta.UndeclaredPlayerCoins),
                 PlayerSeconds = new Dictionary<string, double>(delta.PlayerSeconds),
                 PlayerCoins = new Dictionary<string, double>(delta.PlayerCoins),
+                EventPlayerSeconds = new Dictionary<string, double>(delta.EventPlayerSeconds),
+                EventItemCounts = new Dictionary<string, double>(delta.EventItemCounts),
                 LastFoldTraceIds = delta.TraceIds.ToList()
             };
         }
@@ -450,6 +479,8 @@ public class TaskAggregateService
         UndeclaredPool.AddExisting(row, existing);
         row.PlayerSeconds = PlayerTotals.Sum(row.PlayerSeconds, existing.PlayerSeconds);
         row.PlayerCoins = PlayerTotals.Sum(row.PlayerCoins, existing.PlayerCoins);
+        row.EventPlayerSeconds = PlayerTotals.Sum(row.EventPlayerSeconds, existing.EventPlayerSeconds);
+        row.EventItemCounts = PlayerTotals.Sum(row.EventItemCounts, existing.EventItemCounts);
     }
 
     /// <summary>
@@ -682,6 +713,7 @@ public class TaskAggregateService
         UndeclaredPool.AddRow(agg, row, weight);
         PlayerTotals.AddInto(agg.PlayerSeconds, row.PlayerSeconds, weight);
         PlayerTotals.AddInto(agg.PlayerCoins, row.PlayerCoins, weight);
+        EventPool.AddRow(agg, row, weight);
     }
 
     /// <summary>
@@ -811,8 +843,8 @@ public class TaskAggregateService
     }
 
     /// <summary>
-    /// Mapping of the day rows. The per player maps are frozen: every flush rewrites them whole, and a frozen map is one
-    /// cell instead of a collection tombstone plus one cell per player in the day partition.
+    /// Mapping of the day rows. The per player maps and the event pools are frozen: every flush rewrites them whole, and a
+    /// frozen map is one cell instead of a collection tombstone plus one cell per player in the day partition.
     /// </summary>
     internal static MappingConfiguration BucketMapping() => new MappingConfiguration().Define(BucketMap());
 
@@ -825,7 +857,9 @@ public class TaskAggregateService
             .ClusteringKey(r => r.Bucket)
             .ClusteringKey(r => r.InstanceId)
             .Column(r => r.PlayerSeconds, c => c.AsFrozen())
-            .Column(r => r.PlayerCoins, c => c.AsFrozen());
+            .Column(r => r.PlayerCoins, c => c.AsFrozen())
+            .Column(r => r.EventPlayerSeconds, c => c.AsFrozen())
+            .Column(r => r.EventItemCounts, c => c.AsFrozen());
 
     /// <summary>CQL type of the frozen per player maps (see <see cref="BucketMapping"/>).</summary>
     internal const string FrozenPlayerMapType = "frozen<map<text, double>>";
@@ -843,6 +877,8 @@ public class TaskAggregateService
         await AddColumnIfMissing("task_bucket_aggregates", "undeclaredtrimmedcoins", "double");
         await AddColumnIfMissing("task_bucket_aggregates", "playerseconds", FrozenPlayerMapType);
         await AddColumnIfMissing("task_bucket_aggregates", "playercoins", FrozenPlayerMapType);
+        await AddColumnIfMissing("task_bucket_aggregates", "eventplayerseconds", FrozenPlayerMapType);
+        await AddColumnIfMissing("task_bucket_aggregates", "eventitemcounts", FrozenPlayerMapType);
 
         var playerMapping = new MappingConfiguration().Define(new Map<TaskPlayerStatRow>()
             .TableName("task_player_stats")
@@ -924,6 +960,13 @@ public class TaskBucketAggregateRow
     public Dictionary<string, double> PlayerSeconds { get; set; } = new();
     /// <summary>fold time coin value per player uuid (see <see cref="PlayerTotals"/>); null on rows written before it existed</summary>
     public Dictionary<string, double> PlayerCoins { get; set; } = new();
+    /// <summary>
+    /// weighted seconds folded while an event ran, per "eventKey|player" (see <see cref="EventPool"/>); null on rows written
+    /// before it existed
+    /// </summary>
+    public Dictionary<string, double> EventPlayerSeconds { get; set; } = new();
+    /// <summary>weighted counts of event drops kept out of the rate, per "eventKey|TAG"; null on rows written before it existed</summary>
+    public Dictionary<string, double> EventItemCounts { get; set; } = new();
     public List<string> LastFoldTraceIds { get; set; } = new();
 }
 

@@ -75,6 +75,9 @@ internal static class TaskCatalog
         typeof(GauntletOfContagionTask),    // ordinary Mycelium X recipe, not a Forge craft
         typeof(PolarvoidBookTask),          // Rift recipe, not a Forge craft
         typeof(ShimmeringLightSlippersTask), // ordinary Mycelium IX recipe, not a Forge craft
+
+        // ── Unregistered 2026-12-08 (user decision): a loot share run is no task of its own. ──
+        typeof(CritterSafariPartyTask),     // its shards are split by biome among the Critter Safari biome tasks (CritterSafariLootShare)
     ];
 
     internal static ClassNameDictonary<ProfitTask> Create()
@@ -238,7 +241,7 @@ internal static class TaskCatalog
         tasks.Add<HideonsunHuntingTask>();
         tasks.Add<TorrhusCanyonHuntingTask>();
         tasks.Add<CritterSafariTask>();
-        tasks.Add<CritterSafariPartyTask>();
+        // Critter Safari Party (Loot Share) unregistered 2026-12-08: loot share runs are split by biome (see IntentionallyUnregistered)
         // per-shard and per-method hunts split out of broader tasks (HuntingGapTasks.cs)
         tasks.Add<CritterSafariHauntedTask>();
         tasks.Add<CritterSafariForestTask>();

@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using Period = Coflnet.Sky.PlayerState.Services.TrackedProfitService.Period;
 
 namespace Coflnet.Sky.PlayerState.Tasks;
 
@@ -191,6 +193,10 @@ public class LotumHuntingTask : CritterHuntingTask
 
 // ── Critter Safari biomes ──
 
+/// <summary>
+/// Unregistered 2026-12-08 (see <see cref="TaskCatalog.IntentionallyUnregistered"/>): a loot share run is no task of its own,
+/// its shards are split by biome among the <see cref="CritterSafariBiomeTask"/>s (<see cref="CritterSafariLootShare"/>).
+/// </summary>
 public class CritterSafariPartyTask : MethodTask
 {
     // Keep the historical task name/key; the chat marker proves a shared catch, not party membership.
@@ -211,17 +217,145 @@ public class CritterSafariPartyTask : MethodTask
 }
 
 /// <summary>
+/// The critters of each Critter Safari biome, keyed by the biome's task. Wiki Critter_Safari (checked 2026-12-08): 10 Haunted
+/// and 9 in each other biome, no critter lives in two biomes, so a shard's biome is deterministic. Tags from
+/// Coflnet.Sky.Core.Constants.ShardNames (each name maps to its upper-cased tag, "Mantis Shrimp" to MANTIS_SHRIMP).
+/// </summary>
+internal static class CritterSafariBiomes
+{
+    public const string Haunted = "Critter Safari: Haunted";
+    public const string Forest = "Critter Safari: Forest";
+    public const string Cavern = "Critter Safari: Cavern";
+    public const string Icy = "Critter Safari: Icy";
+
+    public static readonly IReadOnlyDictionary<string, HashSet<string>> ShardsByTask = new Dictionary<string, HashSet<string>>
+    {
+        [Haunted] =
+        [
+            "SHARD_HIDEONWALL", "SHARD_DOOMSPIRAL", "SHARD_GAZER", "SHARD_GIMMIEGOLD", "SHARD_HIDEYHO",
+            "SHARD_DUPLICO", "SHARD_LITTERBUG", "SHARD_BLOODBAT", "SHARD_AREITA", "SHARD_SOLSNATCHER"
+        ],
+        [Forest] =
+        [
+            "SHARD_HIDEONFLOOR", "SHARD_FLUFFLING", "SHARD_MACAW", "SHARD_PARAKEET", "SHARD_BLUEBIRD",
+            "SHARD_TREEFROG", "SHARD_WOODCHUCKER", "SHARD_FOXTROT", "SHARD_HONEYBUG"
+        ],
+        [Cavern] =
+        [
+            "SHARD_SNOOZLE", "SHARD_CHUCKWALLA", "SHARD_GEMZIE", "SHARD_SCRAPPY", "SHARD_ROCKMITE",
+            "SHARD_FLITTER", "SHARD_DRIFTLING", "SHARD_SHYWORM", "SHARD_CAVERNFISH"
+        ],
+        [Icy] =
+        [
+            "SHARD_WUMPA", "SHARD_MANTIS_SHRIMP", "SHARD_BILLYGOAT", "SHARD_TROODON", "SHARD_NOZZLENOSE",
+            "SHARD_POLARIS", "SHARD_STRONGARM", "SHARD_SHUDDERSQUID", "SHARD_TEPID"
+        ]
+    };
+
+    /// <summary>The biome task whose critter drops <paramref name="tag"/>, null for any other item.</summary>
+    public static string TaskOf(string tag)
+        => ShardsByTask.FirstOrDefault(biome => biome.Value.Contains(tag)).Key;
+}
+
+/// <summary>
+/// User decision 2026-12-08: "in a loot share party all biomes are covered just by different people, technically the loot
+/// share should be attributed to the biome the shard is from (which is deterministic) and split across the biome tasks the
+/// party is then the sum of all of them and there is no separate critter safari task". Every catch in the Safari gives every
+/// player in it the shard (wiki Critter_Safari), so a run with the loot share marker (<see cref="PseudoItems.SAFARI_LOOT_SHARE"/>,
+/// booked per shared shard) is split into one part per biome whose shards it holds: each part keeps that biome's shards and
+/// the run's full time, as a party member covering that biome would have spent it. A biome task's rate is then the rate of
+/// one biome, and a party's total is the sum of the biome rates. Everything that is no biome shard (floor drops, Safari
+/// Essence, the marker, costs) stays with the run's classified biome. The parts' coin values add up to the run's (realized
+/// value, zone value); their time does not, it is the run's time once per biome.
+/// <para>
+/// A run without the marker (solo, or recorded before the marker existed) is not split: it can not be told apart from a
+/// player walking between biomes, and a time split would drop parts under the fold's two minute minimum.
+/// </para>
+/// </summary>
+internal static class CritterSafariLootShare
+{
+    public static bool IsLootShare(Period period) => period.ItemsCollected?.GetValueOrDefault(PseudoItems.SAFARI_LOOT_SHARE) > 0;
+
+    /// <summary>The parts of a loot share run with the shards of two or more biomes, else just <paramref name="period"/>.</summary>
+    public static IReadOnlyList<Period> Parts(Period period, Func<string, double> unitValue)
+    {
+        if (!IsLootShare(period))
+            return [period];
+        var biomes = BiomesOf(period.ItemsCollected);
+        if (biomes.Count < 2)
+            return [period];
+        var home = HomeBiome(period.DetectedTask, biomes, period.ItemsCollected, unitValue);
+        var totalValue = PositiveValue(period.ItemsCollected, unitValue);
+        return biomes.Select(biome => Part(period, biome, biome == home, totalValue, unitValue))
+            .ToList();
+    }
+
+    /// <summary>A loot share run holding shards of a biome: the biome tasks count it, not the location-only fallback.</summary>
+    public static bool BelongsToBiomes(Period period) => IsLootShare(period) && BiomesOf(period.ItemsCollected).Count > 0;
+
+    /// <summary>
+    /// A loot share session whose leading biome changes is still one run: every biome is covered by a party member, the
+    /// split happens when it is folded. Flushing on the change would chop the run into pieces with partial time.
+    /// </summary>
+    public static bool IsSameRun(string sessionTask, string newTask, IReadOnlyDictionary<string, int> items)
+        => items.GetValueOrDefault(PseudoItems.SAFARI_LOOT_SHARE) > 0
+            && CritterSafariBiomes.ShardsByTask.ContainsKey(sessionTask ?? "")
+            && CritterSafariBiomes.ShardsByTask.ContainsKey(newTask ?? "");
+
+    /// <summary>The part of <paramref name="period"/> that <paramref name="biomeTask"/> counts (the whole period when it is not split).</summary>
+    public static Period PartFor(Period period, string biomeTask, Func<string, double> unitValue)
+        => Parts(period, unitValue).FirstOrDefault(part => part.DetectedTask == biomeTask) ?? period;
+
+    private static List<string> BiomesOf(Dictionary<string, int> items)
+        => items.Where(item => item.Value > 0).Select(item => CritterSafariBiomes.TaskOf(item.Key))
+            .Where(biome => biome != null).Distinct().OrderBy(biome => biome, StringComparer.Ordinal).ToList();
+
+    /// <summary>The biome that keeps the run's other items: the classified one, else the one with the most valuable shards.</summary>
+    private static string HomeBiome(string detectedTask, List<string> biomes, Dictionary<string, int> items, Func<string, double> unitValue)
+        => biomes.Contains(detectedTask)
+            ? detectedTask
+            : biomes.OrderByDescending(biome => PositiveValue(ItemsOf(items, biome, false), unitValue)).First();
+
+    private static Dictionary<string, int> ItemsOf(Dictionary<string, int> items, string biome, bool withOtherItems)
+        => items.Where(item => CritterSafariBiomes.TaskOf(item.Key) is { } owner ? owner == biome : withOtherItems)
+            .ToDictionary(item => item.Key, item => item.Value);
+
+    private static double PositiveValue(Dictionary<string, int> items, Func<string, double> unitValue)
+        => items.Where(item => item.Value > 0).Sum(item => item.Value * unitValue(item.Key));
+
+    private static Period Part(Period period, string biome, bool isHome, double totalValue, Func<string, double> unitValue)
+    {
+        var items = ItemsOf(period.ItemsCollected, biome, isHome);
+        // a run of unpriced shards: its value stays whole with the home biome instead of vanishing
+        var share = totalValue > 0 ? PositiveValue(items, unitValue) / totalValue : isHome ? 1 : 0;
+        return new Period
+        {
+            PlayerUuid = period.PlayerUuid, Server = period.Server, Location = period.Location,
+            StartTime = period.StartTime, EndTime = period.EndTime,
+            Profit = (long)Math.Round(period.Profit * share),
+            ItemsCollected = items, DetectedTask = biome,
+            ZoneSeconds = period.ZoneSeconds == null ? null : new(period.ZoneSeconds),
+            ZoneValue = period.ZoneValue?.ToDictionary(zone => zone.Key, zone => zone.Value * share),
+            Gear = period.Gear, GearChanged = period.GearChanged,
+            StatSums = period.StatSums, StatSamples = period.StatSamples, LastStatSampleAt = period.LastStatSampleAt
+        };
+    }
+}
+
+/// <summary>
 /// One biome of the Critter Safari. The scoreboard only reports "Critter Safari", so the biome is told apart by the
 /// shards that were caught (the biomes have disjoint critter lists, wiki Critter_Safari); the biome with the most
 /// valuable matched shards wins. A run is bounded by capsules, not time, so there is no hourly formula. Not a
 /// <see cref="BaseHuntingTask"/>: the weapon ladder is meaningless here, capsules do the catching.
+/// A loot share run is split among the biome tasks by the biome of each shard (<see cref="CritterSafariLootShare"/>), each
+/// with the run's full time, so "time" here is time spent covering one biome.
 /// </summary>
 public abstract class CritterSafariBiomeTask : MethodTask
 {
     protected override string Category => "Hunting";
     protected override string ActionUnit => "catches";
     protected override HashSet<string> Locations => ["Critter Safari"];
-    protected override Dictionary<string, HashSet<string>> ZoneExcludedItems => new() { ["Critter Safari"] = [PseudoItems.SAFARI_LOOT_SHARE] };
+    protected override HashSet<string> DetectionItems => CritterSafariBiomes.ShardsByTask[MethodName];
     // a dedicated minigame instance: even a single shard is unambiguous
     protected override int MinLocationOnlyItems => 1;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Critter_Safari";
@@ -230,53 +364,46 @@ public abstract class CritterSafariBiomeTask : MethodTask
         "Talk to the Safari Manager in Torrhus Canyon to enter, then walk to the biome.",
         "Throw Critter Capsules at the most valuable critters: commons are always caught, uncommons 75%, rares 50%, epics 25% and legendaries 5% of the time, and the 20th throw at a legendary is guaranteed.",
         "Pick up floor drops (marked by string) for Safari Essence, Hunting XP, shards or quest items.",
-        "Sell the shards on the bazaar; every critter anyone catches also gives you its shard.");
+        "Sell the shards on the bazaar; every critter anyone catches also gives you its shard.",
+        "In a loot share party each member covers a biome: every shard counts for the biome it comes from, so the party earns the sum of the biome rates.");
+
+    internal override IReadOnlyList<Period> FoldParts(Period period, Func<string, double> unitValue)
+        => CritterSafariLootShare.Parts(period, unitValue);
+
+    protected override List<Period> OwnParts(List<Period> matched, TaskParams parameters)
+    {
+        if (!matched.Any(CritterSafariLootShare.IsLootShare))
+            return matched;
+        var prices = parameters.GetPrices();
+        double UnitValue(string tag) => CoinValueRegistry.NonMarketValueOrNull(tag) ?? prices.GetValueOrDefault(tag);
+        return matched.Select(period => CritterSafariLootShare.PartFor(period, MethodName, UnitValue)).ToList();
+    }
 }
 
 public class CritterSafariHauntedTask : CritterSafariBiomeTask
 {
-    protected override string MethodName => "Critter Safari: Haunted";
-    protected override HashSet<string> DetectionItems =>
-    [
-        "SHARD_HIDEONWALL", "SHARD_DOOMSPIRAL", "SHARD_GAZER", "SHARD_GIMMIEGOLD", "SHARD_HIDEYHO",
-        "SHARD_DUPLICO", "SHARD_LITTERBUG", "SHARD_BLOODBAT", "SHARD_AREITA", "SHARD_SOLSNATCHER"
-    ];
+    protected override string MethodName => CritterSafariBiomes.Haunted;
     public override string Description =>
         "Use your Critter Capsules in the Haunted biome of the Critter Safari, a haunted mansion with a small cave where the Doomspiral spawns. Hideonwall and Doomspiral are its most valuable critters; the Hideyho is found by playing hide and seek. You need Hunting 15 and a Safari Ticket from Miria's contests.";
 }
 
 public class CritterSafariForestTask : CritterSafariBiomeTask
 {
-    protected override string MethodName => "Critter Safari: Forest";
-    protected override HashSet<string> DetectionItems =>
-    [
-        "SHARD_HIDEONFLOOR", "SHARD_FLUFFLING", "SHARD_MACAW", "SHARD_PARAKEET", "SHARD_BLUEBIRD",
-        "SHARD_TREEFROG", "SHARD_WOODCHUCKER", "SHARD_FOXTROT", "SHARD_HONEYBUG"
-    ];
+    protected override string MethodName => CritterSafariBiomes.Forest;
     public override string Description =>
         "Use your Critter Capsules in the Forest biome of the Critter Safari, a network of trees with a small cave below. Hideonfloor and Fluffling are its most valuable critters, and the Birdfeeder summons a Bluebird, Parakeet or Macaw if you bring it food from floor drops. You need Hunting 15 and a Safari Ticket.";
 }
 
 public class CritterSafariCavernTask : CritterSafariBiomeTask
 {
-    protected override string MethodName => "Critter Safari: Cavern";
-    protected override HashSet<string> DetectionItems =>
-    [
-        "SHARD_SNOOZLE", "SHARD_CHUCKWALLA", "SHARD_GEMZIE", "SHARD_SCRAPPY", "SHARD_ROCKMITE",
-        "SHARD_FLITTER", "SHARD_DRIFTLING", "SHARD_SHYWORM", "SHARD_CAVERNFISH"
-    ];
+    protected override string MethodName => CritterSafariBiomes.Cavern;
     public override string Description =>
         "Use your Critter Capsules in the Cavern biome of the Critter Safari, a mine with raw gold veins and ore carts. Snoozle, Chuckwalla and Gemzie are its most valuable critters. You need Hunting 15 and a Safari Ticket.";
 }
 
 public class CritterSafariIcyTask : CritterSafariBiomeTask
 {
-    protected override string MethodName => "Critter Safari: Icy";
-    protected override HashSet<string> DetectionItems =>
-    [
-        "SHARD_WUMPA", "SHARD_MANTIS_SHRIMP", "SHARD_BILLYGOAT", "SHARD_TROODON", "SHARD_NOZZLENOSE",
-        "SHARD_POLARIS", "SHARD_STRONGARM", "SHARD_SHUDDERSQUID", "SHARD_TEPID"
-    ];
+    protected override string MethodName => CritterSafariBiomes.Icy;
     public override string Description =>
         "Use your Critter Capsules in the Icy biome of the Critter Safari. Wumpa is its most valuable critter. The biome has the Glacite Tunnels cold meter, so stay near campfires and out of the water. You need Hunting 15 and a Safari Ticket.";
 }

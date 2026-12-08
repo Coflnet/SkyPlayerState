@@ -47,4 +47,26 @@ public class SourceRestrictedLootTests
         TaskEstimator.RateFromAggregate(Task("Fig Foraging"), agg, prices).Should().BeApproximately(100_000, 1e-6);
         TaskEstimator.BuildRareDrops(Task("Fig Foraging"), agg, prices).Select(d => d.ItemTag).Should().NotContain("FLEXBONE");
     }
+
+    // ── Crystal Fragment: Zealots, End Stone Protector, dragon crystals (wiki) - not Obsidian Defenders, Seers, Bruisers ──
+
+    [TestCase("Obsidian Defender (Hunting)")]
+    [TestCase("Seer")]
+    [TestCase("Bruiser (Hunting)")]
+    public void CrystalFragment_IsDroppedFromOtherEndMobs(string taskName)
+    {
+        var items = new Dictionary<string, int> { ["SHARD_OBSIDIAN_DEFENDER"] = 10, ["CRYSTAL_FRAGMENT"] = 1 };
+
+        TaskPeriodFolder.FilterOwnedItems(items, Task(taskName)).Keys.Should().NotContain("CRYSTAL_FRAGMENT");
+    }
+
+    [TestCase("Zealot (Hunting)")]
+    [TestCase("Zealots (FD)")]
+    [TestCase("Ender Dragon")]
+    public void CrystalFragment_IsKeptWhereItDrops(string taskName)
+    {
+        var items = new Dictionary<string, int> { ["SHARD_ZEALOT"] = 10, ["CRYSTAL_FRAGMENT"] = 1 };
+
+        TaskPeriodFolder.FilterOwnedItems(items, Task(taskName)).Keys.Should().Contain("CRYSTAL_FRAGMENT");
+    }
 }

@@ -35,6 +35,8 @@ public class EnderDragonTask : MethodTask
 {
     private static readonly string[] DragonTypes = ["OLD", "UNSTABLE", "YOUNG", "WISE", "STRONG", "PROTECTOR", "SUPERIOR", "HOLY"];
     protected override string MethodName => "Ender Dragon";
+    protected override IEnumerable<TaskBreakdownLine> BreakdownLinesFor(TaskEstimate estimate, MayorSnapshot mayor)
+        => [BreakdownLines.DragonFight(estimate)];
     protected override HashSet<string> Locations => ["Dragon's Nest", "The End"];
     /// <summary>What only a dragon fight drops (fragments, dragon parts, armor); the other End tasks use it as a fight marker.</summary>
     internal static readonly string[] DragonLoot = [

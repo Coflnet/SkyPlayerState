@@ -112,6 +112,8 @@ public class PestTask : MethodTask
 public abstract class BaseGardenCropTask : MethodTask
 {
     protected override string MethodName => $"{CropName} Farming";
+    protected override IEnumerable<TaskBreakdownLine> BreakdownLinesFor(TaskEstimate estimate, MayorSnapshot mayor)
+        => [BreakdownLines.Pests(estimate, mayor)];
     protected override string Category => "Farming";
     protected override string ActionUnit => "crops";
     // Island key - real Garden zones are "The Garden" (with a per-visit pest count suffix) and

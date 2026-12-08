@@ -11,7 +11,7 @@ public static class ScheduledChanges
 {
     /// <summary>
     /// Switches MethodTask's formula cost top-up (observed spend only replaces its own part of the formula cost instead of
-    /// the whole estimate, the withheld reference value follows it) and the Lunar Moth bait rate and cost bound. Waits for
+    /// the whole estimate, the withheld reference value follows it) and the Lunar Moth bait rate and per moth cost. Waits for
     /// a week of cost data observed under the new AFK rule, which the new top-up should be judged against.
     /// </summary>
     public static readonly DateTime FormulaCostTopUpFrom = new(2026, 12, 5, 0, 0, 0, DateTimeKind.Utc);

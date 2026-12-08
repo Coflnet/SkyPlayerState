@@ -19,7 +19,7 @@ public class SackLedgerTests
         return state;
     }
 
-    private static bool Apply(StateObject state, string text, DateTime at, params (string, long)[] entries)
+    private static SackLedger.ApplyResult Apply(StateObject state, string text, DateTime at, params (string, long)[] entries)
         => SackLedger.Apply(state, text, at, entries);
 
     [Test]
@@ -46,8 +46,8 @@ public class SackLedgerTests
     public void SameMessageTwiceInTheWindowIsAppliedOnce()
     {
         var state = Player();
-        Apply(state, "same", At, ("MOONDEW", 5)).Should().BeTrue();
-        Apply(state, "same", At.AddSeconds(2), ("MOONDEW", 5)).Should().BeFalse();
+        Apply(state, "same", At, ("MOONDEW", 5)).Should().Be(SackLedger.ApplyResult.Applied);
+        Apply(state, "same", At.AddSeconds(2), ("MOONDEW", 5)).Should().Be(SackLedger.ApplyResult.Redelivery);
 
         state.ExtractedInfo.SackCounts["MOONDEW"].Should().Be(5);
     }
@@ -60,8 +60,8 @@ public class SackLedgerTests
         Apply(state, "Added items: Moondew x5", At, ("MOONDEW", 5));
         Apply(state, "Removed items: Moondew x2", At.AddMilliseconds(5), ("MOONDEW", -2));
 
-        Apply(state, "Added items: Moondew x5", At.AddSeconds(1), ("MOONDEW", 5)).Should().BeFalse();
-        Apply(state, "Removed items: Moondew x2", At.AddSeconds(1), ("MOONDEW", -2)).Should().BeFalse();
+        Apply(state, "Added items: Moondew x5", At.AddSeconds(1), ("MOONDEW", 5)).Should().Be(SackLedger.ApplyResult.Redelivery);
+        Apply(state, "Removed items: Moondew x2", At.AddSeconds(1), ("MOONDEW", -2)).Should().Be(SackLedger.ApplyResult.Redelivery);
 
         state.ExtractedInfo.SackCounts["MOONDEW"].Should().Be(3);
         state.ExtractedInfo.RecentSackMessages.Should().HaveCount(2, "hashes are kept, not the texts");
@@ -91,7 +91,7 @@ public class SackLedgerTests
     public void AnonymousStateIsNeverWritten()
     {
         var state = new StateObject();
-        Apply(state, "a", At, ("MOONDEW", 5)).Should().BeFalse();
+        Apply(state, "a", At, ("MOONDEW", 5)).Should().Be(SackLedger.ApplyResult.Anonymous);
 
         state.ExtractedInfo.SackCounts.Should().BeEmpty();
     }

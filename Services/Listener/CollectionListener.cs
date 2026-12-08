@@ -399,7 +399,12 @@ public class CollectionListener : UpdateListener
     {
         await EnsureNameLookup(args);
         // the ledger counts every real sack change, also the ones a transfer view explains
-        SackLedger.Apply(args.currentState, uploadedLine, args.msg.ReceivedAt, ParseSackLedgerEntries(uploadedLine));
+        var entries = ParseSackLedgerEntries(uploadedLine);
+        if (SackLedger.Apply(args.currentState, uploadedLine, args.msg.ReceivedAt, entries) == SackLedger.ApplyResult.Redelivery)
+        {
+            Logger.LogInformation("Ignored redelivered sack notification for {playerId}: {count} items", args.currentState.PlayerId, entries.Count);
+            return;
+        }
         var lastTransferViewAt = args.currentState.ExtractedInfo.LastTransferViewAt;
         // default(DateTime) means no transfer view was ever seen - never "recent"
         if (lastTransferViewAt != default && args.msg.ReceivedAt - lastTransferViewAt <= SackNotificationTransferWindow)
@@ -833,6 +838,11 @@ public class CollectionListener : UpdateListener
             }
             if (previousIsRecipe && diff < 0 && craftIngredients.Contains(tag))
                 continue;
+            // a withdrawn Sleeping Eye reverts to a Summoning Eye: a conversion, not an eye gain (Zealots (FD) claimed it)
+            if (tag == SummoningEyeTag && diff > 0)
+                diff -= Math.Min(diff, SleepingEyesLeft(mapOfItems, currentInventory));
+            if (tag == SleepingEyeTag && diff < 0)
+                continue;
             if (diff == 0)
                 continue;
             // placed eyes are booked by BookPlacedSummoningEyes, only in the Dragon's Nest; anywhere else the
@@ -873,6 +883,15 @@ public class CollectionListener : UpdateListener
     { "RETIA_BASICA", "RETIA_FORTA", "RETIA_MELIORA", "RETIA_ROBUSTA", "RETIA_SUPREMA" };
 
     internal const string SummoningEyeTag = "SUMMONING_EYE";
+    internal const string SleepingEyeTag = "SLEEPING_EYE";
+
+    /// <summary>Sleeping Eyes that left the inventory between two views (withdrawn from the altar, they revert to Summoning Eyes).</summary>
+    private static long SleepingEyesLeft(Dictionary<string, List<Models.Item>> previousItems, Dictionary<string, List<Models.Item>> currentItems)
+    {
+        long Count(Dictionary<string, List<Models.Item>> items) =>
+            items.TryGetValue(SleepingEyeTag, out var list) ? list.Sum(i => (long)(i.Count ?? 0)) : 0;
+        return Math.Max(0, Count(previousItems) - Count(currentItems));
+    }
     private const string DragonZone = "Dragon's Nest";
 
     /// <summary>

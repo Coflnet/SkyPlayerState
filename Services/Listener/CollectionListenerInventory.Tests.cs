@@ -1083,6 +1083,41 @@ public class CollectionListenerInventoryTests
         state.ExtractedInfo.SackCounts["ENCHANTED_WHEAT"].Should().Be(70_000);
     }
 
+    [Test]
+    public async Task RedeliveredSackNotificationIsBookedAsLootOnce_AndLogged()
+    {
+        var state = new StateObject { PlayerId = "abc" };
+
+        await SackNotification(state, Now);
+        var (_, logger) = await SackNotification(state, Now.AddSeconds(9));
+
+        state.ItemsCollectedRecently.Should().BeEquivalentTo(new Dictionary<string, int> { ["ENCHANTED_WHEAT"] = 70_000 });
+        logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Information
+            && e.Message == "Ignored redelivered sack notification for abc: 1 items");
+    }
+
+    [Test]
+    public async Task SameSackNotificationAfterTheWindowIsBookedAgain()
+    {
+        var state = new StateObject { PlayerId = "abc" };
+
+        await SackNotification(state, Now);
+        await SackNotification(state, Now.AddSeconds(11));
+
+        state.ItemsCollectedRecently.Should().BeEquivalentTo(new Dictionary<string, int> { ["ENCHANTED_WHEAT"] = 140_000 });
+    }
+
+    [Test]
+    public async Task AnonymousSackNotificationsAreStillBooked()
+    {
+        var state = new StateObject();
+
+        await SackNotification(state, Now);
+        await SackNotification(state, Now.AddSeconds(1));
+
+        state.ItemsCollectedRecently.Should().BeEquivalentTo(new Dictionary<string, int> { ["ENCHANTED_WHEAT"] = 140_000 });
+    }
+
     /// <summary>A supercraft of Fine gems takes the Flawed ones from the sack: still a conversion once the gem is found.</summary>
     [Test]
     public async Task SackGemstoneRemovalForASupercraftIsNotBooked()
@@ -2012,6 +2047,24 @@ public class CollectionListenerInventoryTests
         await ProcessView(state, View("", new(), StackableItem("ENDER_PEARL", 16), StackableItem("SUMMONING_EYE", 3)));
 
         state.ItemsCollectedRecently.Should().BeEquivalentTo(new Dictionary<string, int> { { "SUMMONING_EYE", 2 } });
+    }
+
+    /// <summary>
+    /// A withdrawn Sleeping Eye reverts to a Summoning Eye (wiki Sleeping Eye): the inventory diff is -1 SLEEPING_EYE and
+    /// +1 SUMMONING_EYE, which booked a positive eye that Zealots (FD) claimed. Nets to zero eyes now.
+    /// </summary>
+    [Test]
+    public async Task WithdrawnSleepingEye_NetsToZeroEyesAndIsNoZealotPeriod()
+    {
+        var state = StateAt("Dragon's Nest");
+        await ProcessView(state, View("", new(), StackableItem("ENDER_PEARL", 16), StackableItem("SLEEPING_EYE", 1)));
+        await ProcessView(state, View("", new(), StackableItem("ENDER_PEARL", 16), StackableItem("SUMMONING_EYE", 1)));
+
+        state.ItemsCollectedRecently.Should().NotContainKey("SUMMONING_EYE");
+        state.ItemsCollectedRecently.GetValueOrDefault("SLEEPING_EYE").Should().Be(0);
+        new Tasks.TaskClassifier(new Tasks.TaskRegistry())
+            .Classify("Dragon's Nest", state.ItemsCollectedRecently.Count == 0 ? new() { ["ENDER_PEARL"] = 0 } : state.ItemsCollectedRecently, 5)
+            ?.TaskName.Should().NotBe("Zealots (FD)");
     }
 
     // ── Critter Safari: the game swaps the inventory, the real one returns on exit ──

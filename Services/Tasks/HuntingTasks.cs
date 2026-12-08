@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Period = Coflnet.Sky.PlayerState.Services.TrackedProfitService.Period;
 
 namespace Coflnet.Sky.PlayerState.Tasks;
 
@@ -220,7 +221,8 @@ public class ObsidianDefenderHuntingTask : BaseHuntingTask
     // Obsidian Defenders spawn in Dragon's Nest (The End).
     protected override HashSet<string> Locations => ["Dragon's Nest", "The End"];
     protected override HashSet<string> DetectionItems => ["SHARD_OBSIDIAN_DEFENDER"];
-    protected override List<MethodDrop> FormulaDrops => [new("SHARD_OBSIDIAN_DEFENDER", 180)];
+    // Reseeded 2026-12-08 from 180: live median 35.5 shards/h.
+    protected override List<MethodDrop> FormulaDrops => [new("SHARD_OBSIDIAN_DEFENDER", 36)];
     protected override string HowTo => HuntingText.Steps(
         "Go to the Dragon's Nest in The End.",
         "Bring an Obsidian Defender to low health.",
@@ -309,6 +311,15 @@ public class PestHuntingTask : CritterHuntingTask
 /// <summary>
 /// Lunar Moths spawn only in Pest/Mouse/Vermin Traps baited with Moondew. Production 2026-10-11: 85 Sunset books in 18
 /// periods were unclassified and the spent Moondew sat in crop and pest tasks.
+/// <para>
+/// Passive and rated per moth (user decision 2026-12-08). Wiki Lunar_Moth (checked 2026-12-08): Lunar Moths "can only spawn
+/// in Pest Traps, Mouse Traps, or Vermin Traps with Moondew used as bait"; wiki Pest_Trap: "Every Pest that spawns in a trap
+/// consumes one Pest Bait" and "Moondew guarantees catching Lunar Moths". So every moth used up exactly one Moondew, and
+/// the traps fill while the player is away: collecting them takes seconds (12 Sunset I in 6 s), so the seconds of play say
+/// nothing about the rate. Each moth (<see cref="LunarMothCount"/>) is charged one Moondew on top of the Moondew seen
+/// spent, and counts for <see cref="TimePerMoth"/>, the time three baited traps take for it. The published coins/hour is
+/// the net of <see cref="BaitsPerHour"/> moths: an hour of three baited traps, not of play.
+/// </para>
 /// </summary>
 public class LunarMothTrappingTask : BaseHuntingTask
 {
@@ -318,30 +329,72 @@ public class LunarMothTrappingTask : BaseHuntingTask
     protected override HashSet<string> DetectionItems => ["ENCHANTMENT_ULTIMATE_SUNSET_1", "SHARD_LUNAR_MOTH"];
     // Spent bait is a negative count: it classifies a period whose loot was booked elsewhere. Crafted Moondew alone is not loot.
     protected override HashSet<string> EvidenceItems => ["MOONDEW"];
+    // Passive from the scheduled start on (see the class comment); before it the task keeps its old active rating.
+    protected override TaskType TaskType => PerMoth ? TaskType.Passive : base.TaskType;
     /// <summary>
     /// Baits per hour. Wiki (hypixelskyblock.minecraft.wiki, Pests/Pest Trap/Lunar Moth, checked 2026-11-28): up to 3 traps,
     /// "about 1 Pest per 15 Minutes" whether online or offline, every pest in a trap consumes one bait and Moondew
-    /// guarantees a Lunar Moth - so at most 3 x 4 = 12 moths and Moondew an hour. The old seed of 60 was 5x that ceiling.
+    /// guarantees a Lunar Moth - so 3 x 4 = 12 moths and Moondew an hour. The old seed of 60 was 5x that.
     /// </summary>
     internal const double BaitsPerHour = 12;
+    /// <summary>The time one moth stands for: three traps catching one pest per 15 minutes each.</summary>
+    internal static readonly TimeSpan TimePerMoth = TimeSpan.FromHours(1 / BaitsPerHour);
     /// <summary>The seed before <see cref="ScheduledChanges.FormulaCostTopUpFrom"/>.</summary>
     internal const double LegacyBaitsPerHour = 60;
-    private static double Baits => ScheduledChanges.IsOn(ScheduledChanges.FormulaCostTopUpFrom) ? BaitsPerHour : LegacyBaitsPerHour;
+    private static bool PerMoth => ScheduledChanges.IsOn(ScheduledChanges.FormulaCostTopUpFrom);
+    private static double Baits => PerMoth ? BaitsPerHour : LegacyBaitsPerHour;
     protected override List<MethodDrop> FormulaCosts => [new("MOONDEW", Baits)];
     // Sunset I is 35% of the baits (wiki); one shard per moth is a rough seed (Hunting Fortune adds more).
     protected override List<MethodDrop> FormulaDrops =>
         [new("ENCHANTMENT_ULTIMATE_SUNSET_1", Baits * 0.35), new("SHARD_LUNAR_MOTH", Baits)];
-    // The traps cap the moths an hour, so Sunset I books above that (bought books booked here, a backlog of moths) do not
-    // charge more bait than the traps can burn, and their value above the cap is withheld like Fossil Excavation's essence,
-    // unless observed Moondew bought them (75 books an hour need about 214 Moondew).
-    protected override double MaxCostScale => ScheduledChanges.IsOn(ScheduledChanges.FormulaCostTopUpFrom) ? 1 : double.PositiveInfinity;
+    protected override double ActionsPerHour => PerMoth ? BaitsPerHour : base.ActionsPerHour;
+    // One Moondew per moth, whatever the time: the cost is no longer scaled by the hours (or capped per hour). Before the
+    // scheduled start the old per-hour scaling applies.
+    protected override bool ScaleCostsByOutput => !PerMoth;
+
+    /// <summary>The moths of <paramref name="counts"/> not paid for by the Moondew seen spent (<see cref="LunarMothCount"/>).</summary>
+    protected override double UnobservedCount(MethodDrop cost, Dictionary<string, double> counts, double scaledHours)
+    {
+        if (!PerMoth)
+            return base.UnobservedCount(cost, counts, scaledHours);
+        return Math.Max(0, LunarMothCount.Of(counts) - ObservedSpend(cost, counts));
+    }
+
+    /// <summary>A period counts for the trap time of its moths, however fast they were collected.</summary>
+    protected override TimeSpan MinimumPeriodDurationFor(Period period)
+        => PerMoth ? TimePerMoth * LunarMothCount.Of(period.ItemsCollected) : TimeSpan.Zero;
+
+    /// <summary>Every period counts for its own moths: back to back collections are not clipped against each other (like the Rift batches).</summary>
+    internal override double WorkHours(IEnumerable<Period> periods)
+        => PerMoth ? periods.Sum(period => EffectiveDuration(period).TotalHours) : base.WorkHours(periods);
     // Trapping happens next to farming, and a period of 6,000+/h of one enchanted crop (production: ~13k enchanted crops/h) or 30,000+/h
     // of a raw one is a farming period that merely holds a stray moth drop or the spent bait; a baiting period holds far fewer.
     internal static readonly BulkItemRule CropBulk =
-        new(PestEvidence.Crops.ToDictionary(crop => crop, crop => IsCompactedCrop(crop) ? 6000 : 30000));
+        new MothAwareCropBulk(PestEvidence.Crops.ToDictionary(crop => crop, crop => IsCompactedCrop(crop) ? 6000 : 30000));
     private static bool IsCompactedCrop(string crop) =>
         crop.StartsWith("ENCHANTED_") || crop.StartsWith("COMPACTED_") || crop.StartsWith("POLISHED_")
         || crop.StartsWith("MUTANT_") || crop.StartsWith("TIGHTLY_");
+    /// <summary>
+    /// A moth drops about 77 of each of the three enchanted flowers (wiki), so equal counts of all three are moth loot, not
+    /// farming: real farming yields one flower per plot. The triplet is left out of the crop count before the volume test.
+    /// </summary>
+    private sealed record MothAwareCropBulk(IReadOnlyDictionary<string, int> Thresholds) : BulkItemRule(Thresholds)
+    {
+        private static readonly string[] FlowerTriplet = ["ENCHANTED_SUNFLOWER", "ENCHANTED_MOONFLOWER", "ENCHANTED_WILD_ROSE"];
+        private const double TripletTolerance = 0.1;
+
+        public override bool IsBulk(Dictionary<string, int> items, double minutes)
+            => base.IsBulk(items != null && IsFlowerTriplet(items) ? WithoutTriplet(items) : items, minutes);
+
+        private static bool IsFlowerTriplet(Dictionary<string, int> items)
+        {
+            var counts = FlowerTriplet.Select(flower => items.GetValueOrDefault(flower)).ToList();
+            return counts.Min() > 0 && counts.Max() - counts.Min() <= counts.Max() * TripletTolerance;
+        }
+
+        private static Dictionary<string, int> WithoutTriplet(Dictionary<string, int> items)
+            => items.Where(kv => !FlowerTriplet.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+    }
     protected override BulkItemRule BulkYield => CropBulk;
     protected override int Priority => 1;
     protected override string Category => "Garden";
@@ -375,7 +428,7 @@ public class LunarMothTrappingTask : BaseHuntingTask
         new() { Number = 1, Text = "Place the trap on a Garden plot (up to 3)." },
         new() { Number = 2, Text = "Open the trap and put Moondew in its bait slot." },
         new() { Number = 3, Text = "About every 15 minutes a Lunar Moth spawns in the trap: lasso it for the shard (vacuuming gives no shard). It drops Sunset I 35% of the time.", OnClick = WikiUrl },
-        new() { Number = 4, Text = "You're doing it right when you collect: Sunset I books, Lunar Moth shards. That's what we track for your coins/hour." },
+        new() { Number = 4, Text = "You're doing it right when you collect: Sunset I books, Lunar Moth shards. That's what we track for your coins/hour: the traps fill while you are away, so each moth counts as 5 minutes of three baited traps and costs one Moondew." },
         new() { Number = 5, Text = "Check /cofl task again to see your real coins/hour." },
     ];
 }
@@ -395,6 +448,7 @@ public class TikiHuntingTask : BaseHuntingTask
     // Island key - Tiki mobs are reported around Torrhus Heights specifically, but the shard tags
     // are the real evidence so the island key is safe against false positives elsewhere on Torrhus.
     protected override HashSet<string> Locations => ["Torrhus"];
+    protected override HashSet<string> ExcludedZones => TorrhusLandZones.SafariZones;
     protected override string Where => "Torrhus Heights";
     protected override HashSet<string> DetectionItems => ["SHARD_SHRIEKY_TIKI", "SHARD_SNEAKY_TIKI", "SHARD_CHEEKY_TIKI"];
     protected override List<MethodDrop> FormulaDrops => [new("SHARD_SHRIEKY_TIKI", 18), new("SHARD_SNEAKY_TIKI", 18), new("SHARD_CHEEKY_TIKI", 18)];
@@ -525,12 +579,15 @@ public class CritterSafariTask : MethodTask
     protected override string Category => "Hunting";
     protected override string ActionUnit => "runs";
     protected override HashSet<string> Locations => ["Critter Safari"];
-    protected override Dictionary<string, HashSet<string>> ZoneExcludedItems => new() { ["Critter Safari"] = [PseudoItems.SAFARI_LOOT_SHARE] };
-    // The four biome tasks (CritterSafariBiomeTask) own every period holding one of their shards; what is left (floor
-    // drops, shards of no listed critter) stays here. Location-only on purpose: the zone is a dedicated minigame
-    // instance, so even a single item is unambiguous and nothing else claims it.
+    // The four biome tasks (CritterSafariBiomeTask) own every period holding one of their shards, loot share runs included
+    // (split by biome, see CritterSafariLootShare); what is left (floor drops, shards of no listed critter) stays here.
+    // Location-only on purpose: the zone is a dedicated minigame instance, so even a single item is unambiguous and nothing
+    // else claims it.
     protected override bool Fallback => true;
     protected override int MinLocationOnlyItems => 1;
+    // the personal view matches by location only: a loot share run's shards are the biome tasks' (each with the run's time)
+    protected override List<Period> OwnParts(List<Period> matched, TaskParams parameters)
+        => matched.Where(period => !CritterSafariLootShare.BelongsToBiomes(period)).ToList();
     protected override List<MethodDrop> FormulaDrops =>
     [
         new("SHARD_FOXTROT", 3), new("SHARD_BLUEBIRD", 3), new("SHARD_WOODCHUCKER", 2),

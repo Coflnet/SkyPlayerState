@@ -129,4 +129,42 @@ public class GatheringTaskAuditTests
     [TestCase("Trials of Fire")]
     public void ParkIslandTracker_CoversAllParkActivities(string zone)
         => new TheParkTask().CoversLocation(zone).Should().BeTrue();
+
+    // ── audit 2026-12-08 batch 2 ──
+
+    private static string NameAt(string zone, Dictionary<string, int> items)
+        => new TaskClassifier(Registry).Classify(zone, items, 10)?.TaskName;
+
+    [Test]
+    public void CritterSafariRun_WithHoneycomb_IsNotHoneycombGathering()
+    {
+        var name = NameAt("Critter Safari", new() { ["HONEYCOMB"] = 2, ["SHARD_HIDEONWALL"] = 6 });
+
+        name.Should().StartWith("Critter Safari").And.NotBe("Honeycomb Gathering");
+        new HoneycombGatheringTask().GetDetectionSignature().MatchesZone("Critter Safari").Should().BeFalse();
+        new HoneycombGatheringTask().GetDetectionSignature().MatchesZone("Critter Safari Entrance").Should().BeFalse();
+        new TikiHuntingTask().GetDetectionSignature().MatchesZone("Critter Safari").Should().BeFalse();
+        new HoneycombGatheringTask().GetDetectionSignature().MatchesZone("Torrhus Canyon").Should().BeTrue();
+        NameAt("Torrhus Canyon", new() { ["HONEYCOMB"] = 40 }).Should().Be("Honeycomb Gathering");
+    }
+
+    [Test]
+    public void LapisQuarry_WithLapisZombieLoot_IsLapisZombieHunting_PlainMiningStaysLapisMining()
+    {
+        NameAt("Lapis Quarry", new() { ["LAPIS_ARMOR_HELMET"] = 2, ["SHARD_LAPIS_ZOMBIE"] = 40, ["INK_SACK:4"] = 300 })
+            .Should().Be("Lapis Zombie (Hunting)");
+        NameAt("Lapis Quarry", new() { ["INK_SACK:4"] = 300 }).Should().Be("Lapis Mining");
+    }
+
+    [Test]
+    public void GardenPeriod_OfMothFlowerTriplet_IsLunarMoth_ButOneFlowerBulkIsFarming()
+    {
+        NameAt("The Garden", new()
+        {
+            // 20 moths: 77 of each flower per moth; 1,540 in the 10 minutes a short period is rated as are 9,240 an hour, over the 6,000 bulk line
+            ["ENCHANTED_SUNFLOWER"] = 1540, ["ENCHANTED_MOONFLOWER"] = 1540, ["ENCHANTED_WILD_ROSE"] = 1540,
+            ["ENCHANTMENT_ULTIMATE_SUNSET_1"] = 8, ["SHARD_LUNAR_MOTH"] = 60
+        }).Should().Be("Lunar Moth Trapping");
+        NameAt("The Garden", new() { ["ENCHANTED_MOONFLOWER"] = 8000 }).Should().Be("Moonflower Farming");
+    }
 }

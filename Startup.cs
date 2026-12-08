@@ -183,6 +183,7 @@ public class Startup
         services.AddSingleton<Tasks.ForgeFlipService>();
         services.AddSingleton<Tasks.IForgeFlipService>(p => p.GetRequiredService<Tasks.ForgeFlipService>());
         services.AddSingleton<Tasks.CurrentMayorService>();
+        services.AddSingleton<Tasks.SkyblockEventClock>();
         services.AddSingleton<IDerpySchedule, DerpySchedule>();
         services.AddSingleton<Tasks.ComposterService>();
         services.AddSingleton<Tasks.CoinValueRegistry>();
@@ -195,6 +196,9 @@ public class Startup
         Tasks.TaskRateOptions.FullValueRates = Configuration.GetValue<bool>("TASKS:FULL_VALUE_RATES");
         services.AddSingleton<Tasks.TaskPeriodFolder>();
         services.AddSingleton<Tasks.TaskEstimator>();
+        // task prices: 7-day median sell offers (hourly) and the vanilla blacklist's NPC prices (6 hourly), refreshed in the background
+        services.AddSingleton<Tasks.BazaarWeeklyMedians>();
+        services.AddSingleton<Tasks.NpcSellPrices>();
         services.AddSingleton<Tasks.TaskPriceService>();
         services.AddSingleton<Tasks.TaskBackfillService>();
         services.AddSingleton<Tasks.TaskExecutionService>();

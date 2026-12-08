@@ -42,12 +42,11 @@ public class HuntingFishingAuditTests
     }
 
     [Test]
-    public void SafariSharedCatchDoesNotRequirePartyMembership()
+    public void SafariBiomeSteps_ExplainTheLootShareSplit()
     {
-        var task = new CritterSafariPartyTask();
-        task.GetDetectionSignature().MethodName.Should().Be("Critter Safari Party (Loot Share)");
-        task.Description.Should().Contain("same Safari instance");
-        string.Join(" ", task.StepsForTest.Select(step => step.Text)).Should().Contain("party membership is not required");
+        var steps = string.Join(" ", new CritterSafariForestTask().StepsForTest.Select(step => step.Text));
+        steps.Should().Contain("every critter anyone catches also gives you its shard")
+            .And.Contain("every shard counts for the biome it comes from");
     }
 
     [TestCase(typeof(RainSlimeHuntingTask), "Rain_Slime")]

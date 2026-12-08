@@ -103,7 +103,7 @@ public class EconomicTaskAuditTests
         [
             "Glacite Walker", "Chill (Hunting)",
             "Honeybuzz (Hunting)", "Spring Critters (Hunting)", "Howling Spirit (Hunting)", "Lapis Zombie (Hunting)", "Yog and Bal",
-            "Barn Animals", "Farm and Barn Crops", "Critter Safari Party (Loot Share)", "Critter Safari: Haunted",
+            "Barn Animals", "Farm and Barn Crops", "Critter Safari: Haunted",
             "Critter Safari: Forest", "Critter Safari: Cavern", "Critter Safari: Icy",
             "Tewtil (Hunting)", "Sepialot and Goldolot (Hunting)", "Ant (Hunting)",
             "Pest", "Red Sand Mining", "Sand Mining"

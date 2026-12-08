@@ -94,8 +94,9 @@ public class ShardCollectionTests
             ["SHARD_HIDEONFLOOR"] = 1, ["SHARD_SHYWORM"] = 1,
             [PseudoItems.SAFARI_LOOT_SHARE] = 3
         });
+        // no loot share task any more: the run goes to a biome task and the fold splits it by biome (CritterSafariLootShare)
         new TaskClassifier(new TaskRegistry()).Classify("Critter Safari", args.currentState.ItemsCollectedRecently, 10)
-            ?.TaskName.Should().Be("Critter Safari Party (Loot Share)");
+            ?.TaskName.Should().StartWith("Critter Safari: ");
     }
 
     [TestCase("CAPTURE! You caught a Shyworm and gained a Shyworm Shard!", "Critter Safari")]

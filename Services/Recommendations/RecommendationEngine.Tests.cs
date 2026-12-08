@@ -398,6 +398,37 @@ public class RecommendationEngineTests
         act.Should().Throw<ArgumentException>();
     }
 
+    /// <summary>Task values include the bonuses of the events running now: a plan from before an event ended must not be reused.</summary>
+    [Test]
+    public async Task PlanCache_IsNotReused_OnceTheRunningEventsChange()
+    {
+        var provider = new StubProvider(Kind("forge")).Returning(Item("forge", "fill"));
+        var (engine, contexts, _, _) = Engine(provider);
+        contexts.EventFingerprint = "active:spooky_festival;unknown:";
+
+        await engine.GetPlan(Player, default);
+        contexts.EventFingerprint = "active:;unknown:";
+        await engine.GetPlan(Player, default);
+
+        provider.Runs.Should().Be(2);
+    }
+
+    /// <summary>The stale-while-revalidate fallback lends task values: not those of a plan made while another event ran.</summary>
+    [Test]
+    public async Task LatestPlan_IsNotBorrowed_ByAContextOfOtherRunningEvents()
+    {
+        var provider = new StubProvider(Kind("forge")).Returning(Item("forge", "fill"));
+        var (engine, contexts, _, _) = Engine(provider);
+        contexts.EventFingerprint = "active:spooky_festival;unknown:";
+        await engine.GetPlan(Player, default);
+        var sameEvents = await contexts.Create(Player, null, default);
+        contexts.EventFingerprint = "active:;unknown:";
+        var eventEnded = await contexts.Create(Player, null, default);
+
+        engine.LatestPlan(sameEvents, TimeSpan.FromMinutes(10)).Should().NotBeNull();
+        engine.LatestPlan(eventEnded, TimeSpan.FromMinutes(10)).Should().BeNull();
+    }
+
     [Test]
     public async Task PlanCache_ReusesThePlan_AndAPreferenceWriteInvalidatesIt()
     {

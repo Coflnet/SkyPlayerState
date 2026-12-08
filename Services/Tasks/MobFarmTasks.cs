@@ -88,7 +88,8 @@ public class MatchoTask : BaseGalateaMobTask
     // not the bug it would be for a slayer - this drop really is island-wide by game design.
     protected override HashSet<string> Locations => ["Crimson Isle", "Blazing Volcano"];
     protected override HashSet<string> DetectionItems => ["SHARD_MATCHO"];
-    protected override List<MethodDrop> FormulaDrops => [new("SHARD_MATCHO", 260)];
+    // Reseeded 2026-12-08 from 260: live median 16.6 shards/h (Matchos exist only after an eruption, every 120-150 minutes).
+    protected override List<MethodDrop> FormulaDrops => [new("SHARD_MATCHO", 17)];
     protected override string HowTo => "Wait for the Blazing Volcano on the Crimson Isle to erupt (every 120-150 minutes), then look for Matchos anywhere a coal block landed and charm them or capture them with a Black Hole to obtain shards.";
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Matcho";
     protected override List<TaskStep> Steps =>

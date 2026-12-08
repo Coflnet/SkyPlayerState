@@ -19,20 +19,31 @@ public static class SackLedger
     /// <summary>How many applied notifications are remembered; one chat batch holds at most a few of them.</summary>
     internal const int RememberedMessages = 8;
 
-    /// <summary>Applies one notification; returns false when it was skipped (anonymous state or redelivery).</summary>
-    public static bool Apply(StateObject state, string messageText, DateTime receivedAt, IReadOnlyList<(string Tag, long Count)> entries)
+    /// <summary>What <see cref="Apply"/> did with a notification.</summary>
+    public enum ApplyResult
+    {
+        /// <summary>Added to the ledger.</summary>
+        Applied,
+        /// <summary>The same text arrived within <see cref="RedeliveryWindow"/>: not a second change.</summary>
+        Redelivery,
+        /// <summary>The state has no player, the ledger is not kept.</summary>
+        Anonymous
+    }
+
+    /// <summary>Applies one notification and tells whether it was applied, a redelivery or for an anonymous state.</summary>
+    public static ApplyResult Apply(StateObject state, string messageText, DateTime receivedAt, IReadOnlyList<(string Tag, long Count)> entries)
     {
         if (StateObject.IsAnonymous(state.PlayerId))
-            return false;
+            return ApplyResult.Anonymous;
         var info = state.ExtractedInfo;
         var hash = Hash(messageText);
         if (IsRedelivery(info, hash, receivedAt))
-            return false;
+            return ApplyResult.Redelivery;
         Remember(info, hash, receivedAt);
         StartNewLedgerOnProfileChange(info);
         foreach (var (tag, count) in entries)
             info.SackCounts[tag] = Math.Max(0, info.SackCounts.GetValueOrDefault(tag) + count);
-        return true;
+        return ApplyResult.Applied;
     }
 
     /// <summary>A stable hash of the text (the state keeps hashes, not the texts); string.GetHashCode differs per process.</summary>

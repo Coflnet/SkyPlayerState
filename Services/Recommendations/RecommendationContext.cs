@@ -69,6 +69,11 @@ public sealed class RecommendationContext
     public bool HasTasks => memo.Source != null;
     /// <summary>The preferences could not be read; <see cref="Preferences"/> is a last-known copy or empty.</summary>
     public bool PreferencesDegraded { get; init; }
+    /// <summary>
+    /// <see cref="EventStates.Fingerprint"/> when the context was built: the task values include the bonuses of the events
+    /// running now, so a cached plan is only reused while they still run. Empty when unknown.
+    /// </summary>
+    public string EventFingerprint { get; init; } = "";
 
     /// <summary>
     /// State, uuid and preferences were all read. A plan built from anything less must not be cached: it would
@@ -99,14 +104,22 @@ public sealed class RecommendationContext
 
     /// <summary>The same context with <see cref="AllTasks"/> allowed or not; the memo is shared.</summary>
     internal RecommendationContext WithTaskList(bool allowed)
-        => new(PlayerName, State, Now, Preferences, Prices, memo, allowed, BuyPrices) { PreferencesDegraded = PreferencesDegraded };
+        => new(PlayerName, State, Now, Preferences, Prices, memo, allowed, BuyPrices)
+        {
+            PreferencesDegraded = PreferencesDegraded,
+            EventFingerprint = EventFingerprint
+        };
 
     /// <summary>
     /// The focus scope of this context: same state, preferences and prices, but no task source, so nothing can
     /// build <see cref="TaskParams"/>.
     /// </summary>
     public RecommendationContext WithoutTasks()
-        => new(PlayerName, State, Now, Preferences, Prices, new TaskMemo(null), true, BuyPrices) { PreferencesDegraded = PreferencesDegraded };
+        => new(PlayerName, State, Now, Preferences, Prices, new TaskMemo(null), true, BuyPrices)
+        {
+            PreferencesDegraded = PreferencesDegraded,
+            EventFingerprint = EventFingerprint
+        };
 
     /// <summary>Shares task results between all providers of one evaluation.</summary>
     private sealed class TaskMemo(IRecommendationTaskSource source)
