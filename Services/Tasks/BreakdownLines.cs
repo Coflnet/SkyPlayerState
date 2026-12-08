@@ -55,7 +55,7 @@ public static class BreakdownLines
         if (perHour <= 0)
             return null;
         bool? active = mayor == null ? null : mayor.HasPerk(PestMayorPerk);
-        var share = estimate.CoinsPerHour > 0 ? $", {perHour / estimate.CoinsPerHour:P0} of the rate" : "";
+        var share = estimate.CoinsPerHour > 0 ? $", {Math.Round(perHour / estimate.CoinsPerHour * 100):0}% of the rate" : "";
         var mayorNote = active switch
         {
             true => $"mayor dependent: {PestMayorPerk} is active now",
