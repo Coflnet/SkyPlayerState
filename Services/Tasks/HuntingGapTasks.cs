@@ -417,9 +417,18 @@ public class DiveGhastHuntingTask : CritterHuntingTask
 {
     protected override string MethodName => "Dive Ghast (Hunting)";
     protected override List<RequiredItem> CatchGear => HuntingGear.LassoOnly();
-    protected override HashSet<string> Locations => ["The Wasteland", "Forgotten Skull"];
+    // The ghasts fly over the Wasteland, where the scoreboard often shows the bare zone "Crimson Isle" (6 of 11 shard
+    // periods 2026-11-30..12-07 were booked there and went to Crimson Isle Mobs or no task). Listing that zone means the
+    // island key, so every other named zone is excluded: there a shard is a Hunting Box withdrawal, a trade or a missed
+    // purchase, and its 141k value would take a lava fishing or mob period away from its task.
+    protected override HashSet<string> Locations => ["Crimson Isle"];
+    protected override HashSet<string> ExcludedZones =>
+        [.. SkyblockZones.ZonesOf("Crimson Isle").Where(zone => zone is not ("Crimson Isle" or "The Wasteland" or "Forgotten Skull"))];
     protected override string Where => "The Wasteland";
     protected override HashSet<string> DetectionItems => ["SHARD_DIVE_GHAST"];
+    // Production 2026-11-30..12-07: 8 players caught 26 shards in about 31 minutes of hunting (~50/h, night only; the
+    // daytime wait is idle and not tracked). Seeded a bit lower, the community rate replaces it once 3 players are tracked.
+    protected override List<MethodDrop> FormulaDrops => [new("SHARD_DIVE_GHAST", 40)];
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Dive_Ghast";
     protected override string HowTo => HuntingText.Steps(
         "Go to the Wasteland near the Forgotten Skull at night. Use /warp skull if you have unlocked that travel scroll.",
