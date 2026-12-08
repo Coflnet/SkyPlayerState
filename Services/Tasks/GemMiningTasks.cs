@@ -92,6 +92,8 @@ internal static class PowderMiningEvidence
 public class ThystMiningTask : BaseMiningTask
 {
     protected override string MethodName => "Thyst Mining";
+    /// <summary>Lasso sessions in the Jungle (many Thyst shards per hour) belong to Thyst (Hunting), not to mining.</summary>
+    protected override BulkItemRule BulkYield => ThystHuntingTask.ShardBulk;
     protected override HashSet<string> Locations => ["Crystal Hollows", "Mithril Deposits", "Precursor Remnants", "Magma Fields", "Goblin Holdout"];
     protected override HashSet<string> DetectionItems => ["FINE_AMETHYST_GEM", "FLAWED_AMETHYST_GEM", "ROUGH_AMETHYST_GEM"];
     protected override List<MethodDrop> FormulaDrops => [new("FINE_AMETHYST_GEM", 200), new("FLAWED_AMETHYST_GEM", 400)];
@@ -116,7 +118,8 @@ public class JadeMiningTask : BaseMiningTask
     protected override string MethodName => "Jade Mining";
     protected override HashSet<string> Locations => ["Crystal Hollows", "Mithril Deposits", "Goblin Holdout"];
     protected override HashSet<string> DetectionItems => ["FINE_JADE_GEM", "FLAWED_JADE_GEM", "ROUGH_JADE_GEM"];
-    protected override List<MethodDrop> FormulaDrops => [new("FINE_JADE_GEM", 170), new("FLAWED_JADE_GEM", 340)];
+    // reseeded 2026-12-08 from the live community medians (63 h, 71 contributors), per quality as the items are booked
+    protected override List<MethodDrop> FormulaDrops => [new("FINE_JADE_GEM", 490), new("FLAWED_JADE_GEM", 5_500)];
     protected override string HowTo => "Use a mining tool with sufficient Breaking Power to mine Jade gemstone veins in the Crystal Hollows.";
     protected override double ActionsPerHour => 2900;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Gemstone";
@@ -127,7 +130,8 @@ public class AmberMiningTask : BaseMiningTask
     protected override string MethodName => "Amber Mining";
     protected override HashSet<string> Locations => ["Crystal Hollows", "Goblin Holdout"];
     protected override HashSet<string> DetectionItems => ["FINE_AMBER_GEM", "FLAWED_AMBER_GEM", "ROUGH_AMBER_GEM"];
-    protected override List<MethodDrop> FormulaDrops => [new("FINE_AMBER_GEM", 170), new("FLAWED_AMBER_GEM", 340)];
+    // reseeded 2026-12-08 from the live community medians (52 h, 69 contributors), per quality as the items are booked
+    protected override List<MethodDrop> FormulaDrops => [new("FINE_AMBER_GEM", 560), new("FLAWED_AMBER_GEM", 6_000)];
     protected override string HowTo => "Use a mining tool with sufficient Breaking Power to mine Amber gemstone veins in the Crystal Hollows.";
     protected override double ActionsPerHour => 2900;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Gemstone";
@@ -138,7 +142,8 @@ public class SapphireMiningTask : BaseMiningTask
     protected override string MethodName => "Sapphire Mining";
     protected override HashSet<string> Locations => ["Crystal Hollows", "Precursor Remnants"];
     protected override HashSet<string> DetectionItems => ["FINE_SAPPHIRE_GEM", "FLAWED_SAPPHIRE_GEM", "ROUGH_SAPPHIRE_GEM"];
-    protected override List<MethodDrop> FormulaDrops => [new("FINE_SAPPHIRE_GEM", 160), new("FLAWED_SAPPHIRE_GEM", 320)];
+    // reseeded 2026-12-08 from the live community medians (30 h, 62 contributors), per quality as the items are booked
+    protected override List<MethodDrop> FormulaDrops => [new("FINE_SAPPHIRE_GEM", 900), new("FLAWED_SAPPHIRE_GEM", 11_000)];
     protected override string HowTo => "Use a mining tool with sufficient Breaking Power to mine Sapphire gemstone veins in the Crystal Hollows.";
     protected override double ActionsPerHour => 2800;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Gemstone";
@@ -149,7 +154,8 @@ public class PeridotMiningTask : BaseGlaciteMiningTask
     protected override string MethodName => "Peridot Mining";
     protected override HashSet<string> Locations => ["Glacite Tunnels", "Great Glacite Lake"];
     protected override HashSet<string> DetectionItems => ["FINE_PERIDOT_GEM", "FLAWED_PERIDOT_GEM", "ROUGH_PERIDOT_GEM"];
-    protected override List<MethodDrop> FormulaDrops => [new("FINE_PERIDOT_GEM", 160), new("FLAWED_PERIDOT_GEM", 320)];
+    // reseeded 2026-12-08 from the live community medians (91 h, 223 contributors), per quality as the items are booked
+    protected override List<MethodDrop> FormulaDrops => [new("FINE_PERIDOT_GEM", 260), new("FLAWED_PERIDOT_GEM", 11_000)];
     protected override string HowTo => "Use a mining tool with sufficient Breaking Power to mine Peridot gemstone veins in the Glacite Tunnels.";
     protected override double ActionsPerHour => 2800;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Gemstone";
@@ -275,8 +281,9 @@ public class EndStoneMiningTask : BaseMiningTask
     protected override Dictionary<string, HashSet<string>> ZoneExcludedItems => new() { ["The End"] = [.. ObsidianMiningTask.EndEnemyDrops] };
     // raw end stone has no bazaar buy orders (sell price 0), so a period of only raw blocks needs the volume to be seen
     protected override BulkItemRule BulkClaim => ObsidianMiningTask.EndStoneBulk;
-    // median ~2,270 Enchanted End Stone per period through a personal compactor
-    protected override List<MethodDrop> FormulaDrops => [new("ENCHANTED_ENDSTONE", 9000)];
+    // median ~2,270 Enchanted End Stone per period through a personal compactor; reseeded 2026-12-08 from the live community
+    // median (3,667/h over 41 contributors, the seed was 9,000)
+    protected override List<MethodDrop> FormulaDrops => [new("ENCHANTED_ENDSTONE", 3_700)];
     // end stone breaks instantly with any decent pickaxe, no gauntlet involved
     protected override List<RequiredItem> RequiredItems => [];
     protected override string HowTo => "Mine End Stone around the Dragon's Nest in The End; a personal compactor turns it into Enchanted End Stone.";
@@ -753,7 +760,7 @@ public class GlaciteMineshaftTask : BaseGlaciteMiningTask
     [
         new("UMBER", 12200), new("TUNGSTEN", 11200), new("HARD_STONE", 54700), new("TITANIUM_ORE", 1050),
         new("ENCHANTED_UMBER", 280), new("ENCHANTED_GLACITE", 254), new("ENCHANTED_TUNGSTEN", 160),
-        new("SUSPICIOUS_SCRAP", 25), new("GLACITE_JEWEL", 16), new("GOBLIN_EGG_YELLOW", 8.3), new("REFINED_MINERAL", 1.7),
+        new("SUSPICIOUS_SCRAP", 25), new("GLACITE_JEWEL", 16), new("GOBLIN_EGG_YELLOW", 8.3),
         new("GLACITE_AMALGAMATION", 1.06), new("BEJEWELED_HANDLE", 1.04), new("REFINED_UMBER", 0.73), new("REFINED_TUNGSTEN", 0.62),
         new("FLAWLESS_AQUAMARINE_GEM", 0.6), new("FLAWLESS_ONYX_GEM", 0.6), new("FLAWLESS_CITRINE_GEM", 0.58),
         new("FLAWLESS_PERIDOT_GEM", 0.55), new("ENCHANTMENT_ICE_COLD_1", 0.49)
@@ -828,7 +835,9 @@ public class RubyMiningTask : BaseMiningTask
     protected override string MethodName => "Ruby Mining";
     protected override HashSet<string> Locations => ["Crystal Hollows", "Jungle", "Mithril Deposits", "Precursor Remnants", "Magma Fields", "Goblin Holdout", "Mines of Divan", "Crystal Nucleus"];
     protected override HashSet<string> DetectionItems => ["FINE_RUBY_GEM", "FLAWED_RUBY_GEM", "ROUGH_RUBY_GEM"];
-    protected override List<MethodDrop> FormulaDrops => [new("ROUGH_RUBY_GEM", 600), new("FLAWED_RUBY_GEM", 70)];
+    // reseeded 2026-12-08 from the live community medians (35 h, 60 contributors), per quality as the items are booked; Rough
+    // Ruby (375k/h) is left out, it is nearly worthless and above the plausible drop rate cap
+    protected override List<MethodDrop> FormulaDrops => [new("FLAWED_RUBY_GEM", 80_000), new("FINE_RUBY_GEM", 220)];
     protected override string HowTo => "Use a mining tool with sufficient Breaking Power to mine Ruby gemstone veins in the Crystal Hollows.";
     protected override double ActionsPerHour => 3000;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Gemstone";
@@ -839,7 +848,9 @@ public class TopazMiningTask : BaseMiningTask
     protected override string MethodName => "Topaz Mining";
     protected override HashSet<string> Locations => ["Crystal Hollows", "Magma Fields", "Khazad-dûm"];
     protected override HashSet<string> DetectionItems => ["FINE_TOPAZ_GEM", "FLAWED_TOPAZ_GEM", "ROUGH_TOPAZ_GEM"];
-    protected override List<MethodDrop> FormulaDrops => [new("ROUGH_TOPAZ_GEM", 390), new("FLAWED_TOPAZ_GEM", 130), new("FINE_TOPAZ_GEM", 13)];
+    // reseeded 2026-12-08 from the live community medians (75 h, 88 contributors), per quality as the items are booked; Rough
+    // Topaz (317k/h) is left out, it is nearly worthless and above the plausible drop rate cap
+    protected override List<MethodDrop> FormulaDrops => [new("FLAWED_TOPAZ_GEM", 29_000), new("FINE_TOPAZ_GEM", 600)];
     protected override string HowTo => "Use a mining tool with sufficient Breaking Power to mine Topaz gemstone veins in the Crystal Hollows.";
     protected override double ActionsPerHour => 3000;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Gemstone";
@@ -850,7 +861,8 @@ public class AquamarineMiningTask : BaseGlaciteMiningTask
     protected override string MethodName => "Aquamarine Mining";
     protected override HashSet<string> Locations => ["Glacite Tunnels", "Great Glacite Lake", "Dwarven Base Camp"];
     protected override HashSet<string> DetectionItems => ["FINE_AQUAMARINE_GEM", "FLAWED_AQUAMARINE_GEM", "ROUGH_AQUAMARINE_GEM"];
-    protected override List<MethodDrop> FormulaDrops => [new("FLAWED_AQUAMARINE_GEM", 500), new("FINE_AQUAMARINE_GEM", 160)];
+    // reseeded 2026-12-08 from the live community medians (51 h, 207 contributors), per quality as the items are booked
+    protected override List<MethodDrop> FormulaDrops => [new("FLAWED_AQUAMARINE_GEM", 5_600), new("FINE_AQUAMARINE_GEM", 180)];
     protected override string HowTo => "Use a mining tool with sufficient Breaking Power to mine Aquamarine gemstone veins in the Glacite Tunnels.";
     protected override double ActionsPerHour => 3000;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Gemstone";
@@ -861,7 +873,8 @@ public class CitrineMiningTask : BaseGlaciteMiningTask
     protected override string MethodName => "Citrine Mining";
     protected override HashSet<string> Locations => ["Glacite Tunnels", "Great Glacite Lake", "Dwarven Base Camp"];
     protected override HashSet<string> DetectionItems => ["FINE_CITRINE_GEM", "FLAWED_CITRINE_GEM", "ROUGH_CITRINE_GEM"];
-    protected override List<MethodDrop> FormulaDrops => [new("FLAWED_CITRINE_GEM", 320), new("FINE_CITRINE_GEM", 76)];
+    // reseeded 2026-12-08 from the live community medians (55 h, 189 contributors), per quality as the items are booked
+    protected override List<MethodDrop> FormulaDrops => [new("FLAWED_CITRINE_GEM", 6_200), new("FINE_CITRINE_GEM", 175)];
     protected override string HowTo => "Use a mining tool with sufficient Breaking Power to mine Citrine gemstone veins in the Glacite Tunnels.";
     protected override double ActionsPerHour => 3000;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Gemstone";
@@ -872,7 +885,8 @@ public class OnyxMiningTask : BaseGlaciteMiningTask
     protected override string MethodName => "Onyx Mining";
     protected override HashSet<string> Locations => ["Glacite Tunnels", "Great Glacite Lake", "Dwarven Base Camp"];
     protected override HashSet<string> DetectionItems => ["FINE_ONYX_GEM", "FLAWED_ONYX_GEM", "ROUGH_ONYX_GEM"];
-    protected override List<MethodDrop> FormulaDrops => [new("FINE_ONYX_GEM", 180)];
+    // reseeded 2026-12-08 from the live community medians (61 h, 198 contributors), per quality as the items are booked
+    protected override List<MethodDrop> FormulaDrops => [new("FLAWED_ONYX_GEM", 11_000), new("FINE_ONYX_GEM", 130)];
     protected override string HowTo => "Use a mining tool with sufficient Breaking Power to mine Onyx gemstone veins in the Glacite Tunnels.";
     protected override double ActionsPerHour => 3000;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Gemstone";

@@ -378,8 +378,13 @@ public class ThystHuntingTask : CritterHuntingTask
     protected override HashSet<string> Locations => ["Crystal Hollows"];
     protected override string Where => "Jungle";
     protected override HashSet<string> DetectionItems => ["SHARD_THYST"];
-    // site default: 36 Thysts per 5 minutes
-    protected override List<MethodDrop> FormulaDrops => [new("SHARD_THYST", 432)];
+    // live 2026-12-08: 38.6 Thyst shards/h (the 36 per 5 minutes site default, 432/h, was far above what players get)
+    protected override List<MethodDrop> FormulaDrops => [new("SHARD_THYST", 39)];
+    /// <summary>
+    /// Shards per hour from which a period is this task and no longer Thyst Mining (live: 38.6/h here against 1.6/h among
+    /// the miners, so 12/h splits the two). Thyst Mining must use it as its BulkYield.
+    /// </summary>
+    internal static readonly BulkItemRule ShardBulk = new(new Dictionary<string, int> { ["SHARD_THYST"] = 12 });
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Thyst";
     protected override string HowTo => HuntingText.Steps(
         "Go to the Jungle in the Crystal Hollows and mine Amethyst.",

@@ -617,7 +617,7 @@ public class TaskEstimator
         // drift compares all stored counts with their fold time reference, which holds the foreign loot too
         var driftScale = DriftScale(MarketValue(agg.ItemCounts, prices), agg.RefItemValue, agg.ItemRefValue, agg.LegacyRefValue);
         var residual = agg.ResidualCoins * driftScale;
-        var rare = RarePoolCoins(agg, prices, driftScale);
+        var rare = RarePoolCoins(agg, prices, driftScale, task);
         var evidence = RareEvidenceScale(agg.EffectiveRareContributors().Count);
         var rate = (liveItemValue - cost + residual + rare * evidence) / hours;
         return new AggregateRateParts(rate, liveItemValue, cost, driftScale, residual, rare, evidence);
@@ -630,21 +630,40 @@ public class TaskEstimator
     /// (<see cref="RareRepricing"/>) and the rest (untraced legacy coins, promoted undeclared tags) at face value, never
     /// scaled by the price drift of the common items: one wrong common price on one pod scaled the whole pool.
     /// </summary>
-    internal static double RarePoolCoins(BucketAggregate agg, Dictionary<string, double> prices, double driftScale)
+    internal static double RarePoolCoins(BucketAggregate agg, Dictionary<string, double> prices, double driftScale,
+        MethodTask task = null)
     {
+        var tags = OwnedRareTags(task, RareTags.Of(agg));
+        var foreignFace = ForeignCoins(task, agg.RareItemCoins) + ForeignCoins(task, agg.PromotedUndeclaredItemCoins);
         if (!TaskRateOptions.FullValueRates)
-            return agg.EffectiveRareCoins * driftScale;
-        return agg.EffectiveRareCoins + RareRepricing.LiveAdjustment(RareTags.Of(agg), tag => UnitValue(tag, prices));
+            return (agg.EffectiveRareCoins - foreignFace) * driftScale;
+        return agg.EffectiveRareCoins - foreignFace + RareRepricing.LiveAdjustment(tags, tag => UnitValue(tag, prices));
     }
+
+    /// <summary>The rare tags without loot claimed elsewhere, like <see cref="OwnedCounts"/> for the common counts.</summary>
+    private static RareTags OwnedRareTags(MethodTask task, RareTags tags)
+    {
+        if (task == null)
+            return tags;
+        return new RareTags(OwnedTags(task, tags.Coins), OwnedTags(task, tags.Counts), OwnedTags(task, tags.CountedCoins));
+    }
+
+    private static Dictionary<string, double> OwnedTags(MethodTask task, Dictionary<string, double> byTag)
+        => byTag == null || task == null ? byTag
+            : new Dictionary<string, double>(byTag.Where(e => !TaskPeriodFolder.IsForeignClaimLoot(e.Key, task)), byTag.Comparer);
+
+    private static double ForeignCoins(MethodTask task, Dictionary<string, double> byTag)
+        => task == null || byTag == null ? 0
+            : byTag.Where(e => TaskPeriodFolder.IsForeignClaimLoot(e.Key, task)).Sum(e => e.Value);
 
     /// <summary><see cref="RarePoolCoins"/> per tag, the promoted undeclared tags (coins only) at face value.</summary>
     internal static Dictionary<string, double> RarePoolItemCoins(BucketAggregate agg, Dictionary<string, double> prices,
-        double driftScale)
+        double driftScale, MethodTask task = null)
     {
         if (!TaskRateOptions.FullValueRates)
-            return agg.EffectiveRareItemCoins().ToDictionary(e => e.Key, e => e.Value * driftScale);
-        var result = RareRepricing.LiveItemCoins(RareTags.Of(agg), tag => UnitValue(tag, prices));
-        AddInto(result, agg.PromotedUndeclaredItemCoins);
+            return OwnedTags(task, agg.EffectiveRareItemCoins()).ToDictionary(e => e.Key, e => e.Value * driftScale);
+        var result = RareRepricing.LiveItemCoins(OwnedRareTags(task, RareTags.Of(agg)), tag => UnitValue(tag, prices));
+        AddInto(result, OwnedTags(task, agg.PromotedUndeclaredItemCoins));
         return result;
     }
 
@@ -795,7 +814,7 @@ public class TaskEstimator
             return [];
         var parts = RateParts(task, agg, prices);
         var perHour = parts.RareEvidenceScale / (agg.WSeconds / 3600.0);
-        return RarePoolItemCoins(agg, prices, parts.DriftScale).Where(e => e.Value > 0)
+        return RarePoolItemCoins(agg, prices, parts.DriftScale, task).Where(e => e.Value > 0)
             .OrderByDescending(e => e.Value)
             .Take(PublishedRareDropLimit)
             .Select(e => RareDrop(e.Key, e.Value * perHour, prices))

@@ -216,10 +216,9 @@ public class SpookyFishingTask : BaseFishingTask
     protected override string MethodName => "Spooky Fishing";
     protected override HashSet<string> RareDrops => DeclaredLoot.SpookySeaCreatures;
     // Spooky sea creatures spawn wherever water fishing works (Spooky Festival is not a zone).
-    // Backwater Bayou is included: most festival fishers fish there. Plain Bayou fishing keeps Bayou Fishing because
-    // the exclusive drops are mandatory, and Bayou Hotspot Fishing still wins hotspot periods without them.
-    protected override HashSet<string> Locations => ["Hub", "Village", "Forest", "Birch Park", "The Park", "Spider's Den", "Crystal Hollows", "Backwater Bayou"];
-    protected override string HowTo => "While the Fear Mongerer is in the Hub, fish in water (for example in Backwater Bayou) and kill the spooky sea creatures that replace part of your catches. They drop Werewolf Skin, Soul Fragments, Deep Sea Orbs and Phantom Fisher / Nightmare items, plus candy and pumpkins. Spooky Bait is used up while fishing.";
+    // Backwater Bayou has its own task (SpookyBayouFishingTask): 62.8M/h at its hotspots vs 28.5M here.
+    protected override HashSet<string> Locations => ["Hub", "Village", "Forest", "Birch Park", "The Park", "Spider's Den", "Crystal Hollows"];
+    protected override string HowTo => "While the Fear Mongerer is in the Hub, fish in any Hub pond, The Park, the Spider's Den or the Crystal Hollows water and kill the spooky sea creatures that replace part of your catches (Backwater Bayou has its own task, Spooky Fishing (Backwater Bayou)). They drop Werewolf Skin, Soul Fragments, Deep Sea Orbs and Phantom Fisher / Nightmare items, plus candy and pumpkins. Spooky Bait is used up while fishing.";
     // Spooky-sea-creature exclusive drops are mandatory; the normal fish evidence and festival
     // items only add matched value so a spooky period outranks plain Water Fishing.
     protected override HashSet<string> DetectionItems => SpookyFishingEvidence.Exclusive;
@@ -227,6 +226,25 @@ public class SpookyFishingTask : BaseFishingTask
     // Shards may be in the period: Water Fishing (Hunting) vetoes the exclusive drops, so a festival period with shards
     // and a spooky drop has to land here (the exclusive drops are mandatory, plain shard fishing never reaches this task)
     // default priority: the mandatory exclusive drops already make this strictly more specific than Water Fishing
+    protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200), new("PUMPKIN", 50)];
+}
+/// <summary>
+/// Spooky Festival fishing at Backwater Bayou. Creators make 62.8M/h at the Bayou hotspots, the Spooky Fishing average is
+/// 28.5M/h and the Bayou zone alone 34.7M/h, so the swamp is its own method. The spooky exclusive drops stay mandatory
+/// and keep vetoing Bayou Hotspot Fishing (<see cref="BayouHotspotFishingTask.HasHotspotCatch"/>), so a hotspot period with
+/// spooky drops is measured here, in the Bayou-only rate, instead of being mixed into the Hub ponds of Spooky Fishing.
+/// Hotspot drops are deliberately no evidence item: spent Spooky Bait next to hotspot loot must keep going to the hotspot task.
+/// </summary>
+public class SpookyBayouFishingTask : BaseFishingTask
+{
+    public override SkyblockEvent RequiredEvent => SkyblockEvents.SpookyFestival;
+    protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Spooky_Festival";
+    protected override string MethodName => "Spooky Fishing (Backwater Bayou)";
+    protected override HashSet<string> RareDrops => DeclaredLoot.SpookySeaCreatures;
+    protected override HashSet<string> Locations => ["Backwater Bayou"];
+    protected override HashSet<string> DetectionItems => SpookyFishingEvidence.Exclusive;
+    protected override HashSet<string> EvidenceItems => SpookyFishingEvidence.Evidence;
+    protected override string HowTo => "While the Fear Mongerer is in the Hub, use /warp bayou and fish at the Backwater Bayou hotspots (ring of particles on the water). Spooky sea creatures replace part of your catches: kill them for Werewolf Skin, Soul Fragments, Deep Sea Orbs and Phantom Fisher / Nightmare items, plus candy and pumpkins. Spooky Bait is used up while fishing.";
     protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200), new("PUMPKIN", 50)];
 }
 public class WinterFishingTask : BaseFishingTask
@@ -438,11 +456,76 @@ public class CrimsonHotspotFishingTask : BaseFishingTask
 public class FestivalFishingTask : BaseFishingTask
 {
     public override SkyblockEvent RequiredEvent => SkyblockEvents.FishingFestival;
+    protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Fishing_Festival";
     protected override string MethodName => "Festival Fishing";
-    protected override HashSet<string> Locations => ["Festival Plaza", "Jerry's Workshop"];
+    // The festival has no zone of its own: sharks spawn in the water the normal fishing methods use
+    protected override HashSet<string> Locations => ["Hub", "The Park", "Spider's Den", "Backwater Bayou", "Moonglade", "Jerry's Workshop", "Crystal Hollows"];
+    // The Hub holds the shop streets (purchased shark parts are no catch) and the Crystal Hollows ponds besides the
+    // Jungle: the Goblin Holdout pond and Magma Fields (lava) are not shark water
+    protected override HashSet<string> ExcludedZones => ["Bazaar Alley", "Auction House", "Goblin Holdout", "Magma Fields"];
+    // Only a shark drop proves the festival (the other catches are ordinary water fishing); the shark loot is event-only
+    // (EventOnlyLoot), so no other fishing task keeps it. The default priority is enough: the teeth outvalue the water fish.
+    protected override HashSet<string> DetectionItems => EventOnlyLoot.FishingFestival;
+    protected override HashSet<string> EvidenceItems => FishingEvidence.Water;
+    protected override HashSet<string> RareDrops => [.. DeclaredLoot.SeaCreatures, .. EventOnlyLoot.FishingFestival];
+    protected override string HowTo =>
+        "During the Fishing Festival (Marina's perk, the first three days of a SkyBlock month) sharks bite in every water pond. "
+        + "Fish in the Hub, The Park, the Spider's Den, Backwater Bayou or the Galatea water and kill the sharks for Shark Fins and Shark Teeth. Sell them on the Bazaar.";
+    // Seed from the wiki (https://hypixelskyblock.minecraft.wiki/w/Fishing_Festival, /w/Shark_Fin, /w/Great_White_Shark_Tooth).
+    // Assumed: 200 catches/h, 90% sea creature chance and a 50% shark share (base 15% plus Shark Bait, Shark Scale armor, the
+    // Megalodon pet and Doug's perk, up to 80%) = 90 sharks/h, spread evenly over the four species (22.5/h each).
+    // Fins per shark: Nurse 2-4, Blue 4-8, Tiger 8-16, Great White 16-32 (means 3/6/12/24). Nurse/Blue/Tiger teeth "0-1": 50%.
+    // Great White tooth 7.5% since 0.27.3 (Nov 17 2026, was 10%). The formula fades once real data exists.
+    private const double SharksPerSpecies = 22.5;
+    protected override List<MethodDrop> FormulaDrops =>
+    [
+        new("SHARK_FIN", SharksPerSpecies * (3 + 6 + 12 + 24)),
+        new("NURSE_SHARK_TOOTH", SharksPerSpecies * 0.5), new("BLUE_SHARK_TOOTH", SharksPerSpecies * 0.5),
+        new("TIGER_SHARK_TOOTH", SharksPerSpecies * 0.5), new("GREAT_WHITE_SHARK_TOOTH", SharksPerSpecies * 0.075),
+        new("RAW_FISH", 100)
+    ];
+}
+/// <summary>
+/// Squid fishing in The Park: Ink Sacs dominate the catch. Without its own task these periods hid inside Water Fishing,
+/// which mixes them with the raw fish of the Hub ponds. Ties Water Fishing on the detection items and wins on priority,
+/// but only for periods that are mostly ink.
+/// </summary>
+public class ParkSquidFishingTask : BaseFishingTask
+{
+    protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Squid";
+    protected override string MethodName => "Park Squid Fishing";
+    protected override HashSet<string> Locations => ["The Park"];
+    protected override string Where => "Birch Park";
+    protected override int Priority => 1;
     protected override HashSet<string> DetectionItems => FishingEvidence.Water;
     protected override bool ExcludeShardItems => true;
-    protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200)];
+    protected override string HowTo =>
+        "Use /warp park and fish in the water of The Park (Birch Park, Spruce Woods, Dark Thicket, Savanna Woodland). "
+        + "Squid there drop Ink Sacs; compact them into Enchanted Ink Sacs and sell them on the Bazaar.";
+    // formula estimate until community data replaces it (Squid wiki: 1 to 3 Ink Sacs per squid)
+    protected override List<MethodDrop> FormulaDrops => [new("INK_SACK", 300), new("ENCHANTED_INK_SACK", 10)];
+    protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items) => !IsMostlyInk(items);
+
+    /// <summary>Raw items one compacted catch stands for (NEU recipes: 5 x 16 Ink Sacs, 5 x 32 raw fish).</summary>
+    private static readonly Dictionary<string, int> CompactedWeight = new()
+    {
+        ["ENCHANTED_INK_SACK"] = 80, ["ENCHANTED_RAW_FISH"] = 160, ["ENCHANTED_RAW_SALMON"] = 160,
+        ["ENCHANTED_CLOWNFISH"] = 160, ["ENCHANTED_PUFFERFISH"] = 160
+    };
+
+    private static long RawWeight(string tag, int count) => count * (long)CompactedWeight.GetValueOrDefault(tag, 1);
+
+    /// <summary>
+    /// At least half of the water catch is Ink Sacs (a Hub raw fish period with a few sacks is Water Fishing). Compacted
+    /// items count as the raw items they were crafted from, one Enchanted Ink Sac must not weigh like one raw fish.
+    /// </summary>
+    internal static bool IsMostlyInk(IReadOnlyDictionary<string, int> items)
+    {
+        var ink = RawWeight("INK_SACK", items.GetValueOrDefault("INK_SACK"))
+            + RawWeight("ENCHANTED_INK_SACK", items.GetValueOrDefault("ENCHANTED_INK_SACK"));
+        var water = items.Where(kv => kv.Value > 0 && FishingEvidence.Water.Contains(kv.Key)).Sum(kv => RawWeight(kv.Key, kv.Value));
+        return ink > 0 && ink * 2 >= water;
+    }
 }
 public class SquidFishingTask : BaseFishingTask
 {
@@ -572,7 +655,7 @@ public class WaterFishingTask : BaseFishingTask
 {
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Fishing";
     protected override string MethodName => "Water Fishing";
-    protected override HashSet<string> Locations => ["Hub", "Village", "Forest", "Birch Park", "The Park", "Spider's Den", "Crystal Hollows"];
+    protected override HashSet<string> Locations => ["Hub", "Village", "Forest", "Birch Park", "The Park", "Spider's Den"];
     // Water evidence (2026-09 finding: 288 periods matched here, only ~10 with any fish - it was
     // swallowing Hub Auction House/Bazaar Alley purchases, zombie slayer at Crypts/Graveyard, and
     // farming at Farm).
@@ -828,16 +911,42 @@ public class OasisFishingHuntingTask : BaseFishingTask
         + "Use a Salt from the Bazaar before you kill a sea creature: your Charm Chance decides whether you get its shard. Sell the shards on the Bazaar.";
     protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200)];
 }
+/// <summary>
+/// Shard fishing in the Crystal Hollows (Jungle and the other water pockets). It used to hide inside Water Fishing
+/// (Hunting) next to the Hub ponds: that task ran 8.9M/h overall while its Crystal Hollows Jungle zone alone made 17.3M/h
+/// and a creator reports 56.8M/h with Wooden Bait. The Goblin Holdout pond belongs to Water Worm Fishing, Magma Fields
+/// is lava fishing.
+/// </summary>
+public class CrystalHollowsFishingHuntingTask : BaseFishingTask
+{
+    protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Crystal_Hollows";
+    protected override string MethodName => "Crystal Hollows Fishing (Hunting)";
+    protected override HashSet<string> Locations => ["Crystal Hollows"];
+    protected override HashSet<string> ExcludedZones => ["Goblin Holdout", "Magma Fields"];
+    protected override bool DeclaresDropFamily(string tag) => tag.StartsWith("SHARD_", StringComparison.Ordinal);
+    protected override string Where => "Jungle";
+    // Shards are not required: both Water Fishing tasks dropped the Crystal Hollows, so shard-less water periods there
+    // (rare, the shards are the income) must not end up without a task.
+    protected override HashSet<string> DetectionItems => FishingEvidence.Water;
+    // Spooky Festival fishing yields shards too: its exclusive drops send the period to Spooky Fishing
+    protected override Dictionary<string, HashSet<string>> ZoneExcludedItems =>
+        Locations.ToDictionary(zone => zone, _ => SpookyFishingEvidence.HuntingVeto.Union(EventOnlyLoot.FishingFestival).ToHashSet());
+    protected override string HowTo =>
+        "Use /warp crystals and fish in the water of the Jungle (the Crystal Hollows need Mining 12 and Heart of the Mountain 4). "
+        + "Bait that targets sea creatures, like Wooden Bait, raises the shard rate. Kill the sea creatures you hook and use a Salt for their shards. Sell the shards on the Bazaar.";
+    // Live 2026-12: Abyssal Miner shard ~29/h (shards only appear in this water), plus the ordinary water catches.
+    protected override List<MethodDrop> FormulaDrops => [new("SHARD_ABYSSAL_MINER", 29), new("RAW_FISH", 200)];
+}
 public class WaterFishingHuntingTask : BaseFishingTask
 {
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Fishing";
     protected override string MethodName => "Water Fishing (Hunting)";
-    protected override HashSet<string> Locations => ["Hub", "Village", "Forest", "Birch Park", "The Park", "Spider's Den", "Crystal Hollows"];
-    // Water evidence (2026-09 finding: this task absorbed Bazaar Alley shard purchases).
+    protected override HashSet<string> Locations => ["Hub", "Village", "Forest", "Birch Park", "The Park", "Spider's Den"];
+    // Crystal Hollows has its own task (CrystalHollowsFishingHuntingTask). Water evidence (2026-09 finding: this task absorbed Bazaar Alley shard purchases).
     protected override HashSet<string> DetectionItems => FishingEvidence.Water;
     // Spooky Festival fishing runs in the same zones and also yields shards: its drops send the period to Spooky Fishing
     protected override Dictionary<string, HashSet<string>> ZoneExcludedItems =>
-        Locations.ToDictionary(zone => zone, _ => SpookyFishingEvidence.HuntingVeto);
+        Locations.ToDictionary(zone => zone, _ => SpookyFishingEvidence.HuntingVeto.Union(EventOnlyLoot.FishingFestival).ToHashSet());
     protected override bool RequireShardItems => true;
     protected override string HowTo =>
         "Use /warp hub and fish in any pond of the Hub, most often at the Village, or in the Spider's Den. "

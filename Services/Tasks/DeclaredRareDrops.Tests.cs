@@ -61,7 +61,7 @@ public class DeclaredRareDropsTests
     [TestCase("Blaze Slayer", "ENCHANTMENT_SMOLDERING_6")]
     [TestCase("Crimson Fishing", "RADIOACTIVE_VIAL")]
     [TestCase("Crimson Fishing", "MAGMA_LORD_FRAGMENT")]
-    [TestCase("Water Fishing", "GREAT_WHITE_SHARK_TOOTH")]
+    [TestCase("Festival Fishing", "GREAT_WHITE_SHARK_TOOTH")]
     [TestCase("Winter Fishing", "PET_BABY_YETI")]
     [TestCase("Spooky Fishing", "DEEP_SEA_ORB")]
     [TestCase("Ender Dragon", "PET_ENDER_DRAGON")]
@@ -127,6 +127,7 @@ public class DeclaredRareDropsTests
     [TestCase("Crystal Hollows Powder Mining", "JADERALD")]
     [TestCase("Precursor City Powder Mining", "JADERALD")]
     [TestCase("Topaz Mining", "PRECIOUS_PEARL")]
+    [TestCase("Glacite Mineshafts", "GLOSSY_GEMSTONE")]
     [TestCase("Ender Dragon", "SUMMONING_EYE")]
     [TestCase("Water Fishing", "SHARD_THUNDER")]
     public void ForeignExpensiveItem_NeverReachesTheRarePool(string task, string tag)
@@ -144,6 +145,7 @@ public class DeclaredRareDropsTests
             .SelectMany(task => task.DeclaredDrops()
                 .Where(tag => !task.IsSupplyTag(tag, task.KeepableCostTags()))
                 .Where(tag => !TaskPeriodFolder.IsForeignForgeOutput(tag, task))
+                .Where(tag => !EventOnlyLoot.IsForeign(tag, task)) // an event drop is deliberately no loot of a task outside its event
                 .Where(tag => !ReachesRarePool(task, tag))
                 .Select(tag => $"{task.GetDetectionSignature().MethodName}: {tag}"))
             .ToList();

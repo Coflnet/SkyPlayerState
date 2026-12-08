@@ -172,6 +172,7 @@ public class CoralotTask : BaseGalateaMobTask
     // Island/WikiUrl/Warp still resolve (same fix as HelixForagingTask/FigForagingTask).
     protected override string Where => "Murkwater Loch";
     protected override HashSet<string> DetectionItems => ["SHARD_CORALOT"];
+    protected override BulkItemRule BulkYield => MoongladeWoodcutting.Rule;
     protected override List<MethodDrop> FormulaDrops => [new("SHARD_CORALOT", 260)];
     protected override string HowTo => "Go to Murkwater Loch or the Wetlands on Galatea. Approach a Coralot and stand still until its warning sign disappears, then capture it with a Fishing Net or Lasso.";
 }
@@ -220,12 +221,7 @@ public class DreadwingTask : BaseGalateaMobTask
     // The 0.27.3 phantom loot includes Fig Logs, so small stacks can be part of a hunt.
     // https://hypixel.net/threads/hypixel-skyblock-0-27-3-magic-find-rework-accessory-bag-revamp-and-more.6169127/
     // Production 2026-11-27–29: Dreadwing also claimed periods with 1700+ raw logs or 10+ enchanted logs.
-    protected override BulkItemRule BulkYield => Woodcutting;
-    private static readonly BulkItemRule Woodcutting = new(new Dictionary<string, int>
-    {
-        ["FIG_LOG"] = 9600, ["ENCHANTED_FIG_LOG"] = 60,
-        ["MANGROVE_LOG"] = 9600, ["ENCHANTED_MANGROVE_LOG"] = 60
-    });
+    protected override BulkItemRule BulkYield => MoongladeWoodcutting.Rule;
     // Dreadwing 3, Phanflare 7 and Phanpyre 6 per 5 minutes (shard calculator); Phanflare/Phanpyre also come from Fig and
     // Mangrove tree gifts, so they are only rates here and no detection items.
     protected override List<MethodDrop> FormulaDrops => [new("SHARD_DREADWING", 36), new("SHARD_PHANFLARE", 84), new("SHARD_PHANPYRE", 72)];
@@ -459,9 +455,8 @@ public class GhostMistTask : MethodTask
 // Renamed from BlazeFarmingTask 2026-09 ("Blaze Farming (Smoldering Tomb)" -> "Blaze Slayer",
 // Category "Mob Farming" -> "Slayer"): Derelict Ashe is only dropped by the Inferno Demonlord
 // (Blaze Slayer boss), never by regular Blazes, so periods collecting DERELICT_ASHE are Blaze
-// Slayer sessions, not passive mob farming - production data (2026-09 median 4 Derelict Ashe + 25
-// Blaze Rods per period) shows this spread over Smoldering Tomb, The Wasteland, Stronghold, Magma
-// Chamber and Mystic Marsh, not just the Tomb.
+// Slayer sessions, not passive mob farming - production data (2026-09) shows this spread over Smoldering
+// Tomb, The Wasteland, Stronghold, Magma Chamber and Mystic Marsh, not just the Tomb.
 public class BlazeSlayerTask : MethodTask
 {
     // the boss's RNG meter drops
@@ -491,8 +486,12 @@ public class BlazeSlayerTask : MethodTask
         "ENCHANTMENT_ULTIMATE_REITERATE_1", "CRUDE_GABAGOOL_DISTILLATE", "POTION_wisp_ice"
     ];
     protected override HashSet<string> EvidenceItems => ["ENCHANTMENT_SMOLDERING_1"];
-    // Production medians (2026-09): 4 Derelict Ashe + 25 Blaze Rods per period, per hour below.
-    protected override List<MethodDrop> FormulaDrops => [new("DERELICT_ASHE", 60), new("BLAZE_ROD", 400), new("BLAZE_ASHES", 20)];
+    // Per player medians of production (2026-12-06..08, 28 players with 30+ minutes in the Crimson Isle zones). The boss
+    // drops 64-96 Derelict Ashe at Tier IV (wiki), and since 0.27.3 (2026-11-17) every point of Magic Find adds a 1% chance
+    // of another full set to a 100% drop, so with a few hundred Magic Find a kill gives several hundred. The 2026-09 seed
+    // (60 Ashe/h) was ~100x below that: a fresh aggregate was shrunk toward it, and drops without data showed it.
+    protected override List<MethodDrop> FormulaDrops =>
+        [new("DERELICT_ASHE", 6_300), new("BLAZE_ROD", 3_300), new("BLAZE_ASHES", 36)];
     protected override double ActionsPerHour => 4; // bosses, not regular kills
     public override List<StatFactor> StatFactors => [new("skill:Combat", 1.0, 60)];
     // No RequiredItems - the weapon choice is covered in the Steps below instead.

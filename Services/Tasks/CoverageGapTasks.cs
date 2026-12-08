@@ -218,6 +218,8 @@ public class BarnAnimalsTask : MethodTask
     protected override HashSet<string> DetectionItems =>
         ["LEATHER", "RAW_BEEF", "RAW_CHICKEN", "FEATHER", "EGG", "PORK"];
     protected override bool Fallback => true;
+    // the Spooky Festival candy hunt runs in the Barn too (Spooky Festival Candy Farming): a period with event drops is not barn farming
+    protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items) => EventOnlyLoot.HasAny(items, EventOnlyLoot.SpookyFestival);
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/The_Barn";
     protected override string HowTo =>
         "Go to The Barn and kill the cows, pigs and chickens there for leather, meat, feathers and eggs.";

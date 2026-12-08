@@ -46,7 +46,6 @@ internal static class TaskCatalog
         typeof(PiscaryFishingHuntingTask),  // same fabricated "Piscary" location
         typeof(QuarryFishingTask),          // "Abandoned Quarry" bestiary grind, not an efficient coin/h method
         typeof(QuarryFishingHuntingTask),   // same
-        typeof(FestivalFishingTask),        // fabricated "Festival Plaza"; seasonal; shark drop tags unconfirmed
         typeof(FestivalFishingHuntingTask), // conflates the Fishing Festival with Tomb Floodway shard fishing
         typeof(SpookyFishingHuntingTask),   // conflates Spooky Festival fishing with shard hunting (different systems)
         typeof(WinterFishingHuntingTask),   // fishing nets (shard hunting) do not work at Jerry's Workshop
@@ -106,13 +105,15 @@ internal static class TaskCatalog
         tasks.Add<BayouFishingTask>();
         tasks.Add<BayouHotspotFishingTask>();
         tasks.Add<SpookyFishingTask>();
+        tasks.Add<SpookyBayouFishingTask>();
         tasks.Add<WinterFishingTask>();
         tasks.Add<DefendJerrysWorkshopTask>();
         tasks.Add<WaterWormFishingTask>();
         // tasks.Add<QuarryFishingTask>();      // deactivated: bestiary grind, not an efficient money method
         tasks.Add<CrimsonFishingTask>();
         tasks.Add<CrimsonHotspotFishingTask>();
-        // tasks.Add<FestivalFishingTask>();    // deactivated: fabricated location, seasonal, unconfirmed shark tags
+        tasks.Add<FestivalFishingTask>();
+        tasks.Add<ParkSquidFishingTask>();
         tasks.Add<GalateaFishingMethodTask>();
         tasks.Add<LotusAtollTask>();
         tasks.Add<OasisFishingTask>();
@@ -134,6 +135,7 @@ internal static class TaskCatalog
         tasks.Add<TorrhusFishingTask>();
         // tasks.Add<OasisFishingHuntingTask>();    // deactivated: real spot is Tomb Floodway, mislabeled as Oasis
         tasks.Add<WaterFishingHuntingTask>();
+        tasks.Add<CrystalHollowsFishingHuntingTask>();
 
         // Kuudra tasks
         tasks.Add<KuudraT1Task>();

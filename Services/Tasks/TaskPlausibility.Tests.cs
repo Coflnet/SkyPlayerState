@@ -57,7 +57,7 @@ public class TaskPlausibilityTests
                 { "SHARD_WITHER_SPECTER", 1800 }, { "SHARD_ZEALOT", 1000 },
                 { "SHARD_BRUISER", 900 }, { "SHARD_KADA_KNIGHT", 1600 },
                 { "SHARD_INVISIBUG", 1300 },
-                { "SUMMONING_EYE", 800_000 }, { "NULL_SPHERE", 100_000 },
+                { "SUMMONING_EYE", 800_000 }, { "NULL_SPHERE", 3_000 } /* ~2.5k since 0.27.3 (Magic Find on 100% drops) floods it: live T4 Voidglooms 7.1M/h at 2,549 per hour */,
                 { "ENDER_PEARL", 5 },
                 { "ESSENCE_WITHER", 20 }, { "ESSENCE_UNDEAD", 15 }, { "ESSENCE_CRIMSON", 25 }, { "NECRON_HANDLE", 300_000_000 },
                 { "KISMET_FEATHER", 100_000 },

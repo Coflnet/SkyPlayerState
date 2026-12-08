@@ -46,6 +46,15 @@ public class EnderNodesTask : BaseMiningTask
     private static readonly string[] NodeOnlyLoot =
         ["ENDER_GAUNTLET", "ENDSTONE_GEODE", "END_STONE_SHULKER", "RUNE_MAGIC", "SHRIMP_THE_FISH", "TITANIC_EXP_BOTTLE"];
     private const int PearlsPerEnchantedPearl = 20;
+
+    /// <summary>
+    /// Node drops (see <see cref="NodeDrops"/>) below which a period without node-only loot is a few nodes broken on the
+    /// way, not node mining (production 2026-12-08: contributors grew from 21 to 135 and the displayed Mite Gel rate fell
+    /// to 131/h against ~480/h for dedicated miners). Absolute because the period length is not known to the rule; a
+    /// short Stonk period (3 bottles, 6 End Stone, 4 Obsidian = 8) stays above it, a dedicated miner is far above
+    /// (<see cref="NodeBulk"/> claims 200 Mite Gel/h regardless).
+    /// </summary>
+    internal const double MinNodeDrops = 6;
     /// <summary>
     /// Weight of an Enchanted End Stone or Obsidian as a node drop: nodes and their Nest Endermites give ~1.3 of them per node
     /// (wiki), a Zealot only through the 2% Ender Chest Zealots. Stonk miners have no Mite Gel, so their blocks carry the
@@ -67,7 +76,8 @@ public class EnderNodesTask : BaseMiningTask
     protected override BulkItemRule BulkClaim => NodeBulk;
     // one Mite Gel is worth ~560 pearls, so without this a zealot period with a gel or two outvalued its pearls
     protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items)
-        => !NodeOnlyLoot.Any(tag => Gained(items, tag) > 0) && RawPearls(items) > MaxPearlsPerNodeDrop * NodeDrops(items);
+        => !NodeOnlyLoot.Any(tag => Gained(items, tag) > 0)
+            && (RawPearls(items) > MaxPearlsPerNodeDrop * NodeDrops(items) || NodeDrops(items) < MinNodeDrops);
 
     private static int Gained(IReadOnlyDictionary<string, int> items, string tag)
         => Math.Max(0, items.GetValueOrDefault(tag));

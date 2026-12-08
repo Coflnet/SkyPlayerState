@@ -127,6 +127,7 @@ public class InvisibugHuntingTask : CritterHuntingTask
     // Island/WikiUrl/Warp still resolve (same fix as HelixForagingTask/FigForagingTask).
     protected override string Where => "Moonglade Marsh";
     protected override HashSet<string> DetectionItems => ["SHARD_INVISIBUG"];
+    protected override BulkItemRule BulkYield => MoongladeWoodcutting.Rule;
     protected override List<MethodDrop> FormulaDrops => [new("SHARD_INVISIBUG", 220)];
     protected override string HowTo => HuntingText.Steps(
         "Go to Moonglade and look for small groups of crit particles in the air.",
@@ -153,11 +154,13 @@ public class FlareHuntingTask : BaseHuntingTask
 {
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Flare";
     protected override string MethodName => "Flare (Hunting)";
-    protected override HashSet<string> Locations => ["Blazing Volcano", "Burning Desert", "Crimson Isle"];
-    // Flares only stand on the 12 stone pillars around the Magma Chamber platform
+    // Flares only stand on the 12 stone pillars around the Magma Chamber platform (creators catch them in the Magma Boss
+    // room), so only the Magma Chamber counts; the wider Crimson Isle zones pulled in unrelated periods with a stray shard.
+    protected override HashSet<string> Locations => ["Magma Chamber"];
     protected override string Where => "Magma Chamber";
     protected override HashSet<string> DetectionItems => ["SHARD_FLARE"];
-    protected override List<MethodDrop> FormulaDrops => [new("SHARD_FLARE", 200)];
+    // live 2026-12-08: 49 Flare shards/h (was a 200/h guess)
+    protected override List<MethodDrop> FormulaDrops => [new("SHARD_FLARE", 49)];
     protected override string HowTo => HuntingText.Steps(
         "Go to the Magma Chamber on the Crimson Isle.",
         "Flares stand on the 12 stone pillars around the platform and respawn about every 10 seconds.",
@@ -409,7 +412,10 @@ public class TreasureHoarderHuntingTask : BaseHuntingTask
 {
     protected override string MethodName => "Treasure Hoarder (Hunting)";
     protected override HashSet<string> Locations => ["Upper Mines", "Rampart's Quarry", "Dwarven Mines"];
-    protected override HashSet<string> DetectionItems => ["SHARD_TREASURE_HOARDER", "STARFALL"];
+    // The shard is required: Starfall also drops from the Star Sentry, mining near a Fallen Star (2%) and the Cult of the
+    // Fallen Star NPC (wiki Starfall), and as a detection item it pulled that mining into this task (live 2026-12-08:
+    // Starfall at 22x its formula, the shard at 3.3x). Starfall still counts as loot of a period that has the shard.
+    protected override HashSet<string> DetectionItems => ["SHARD_TREASURE_HOARDER"];
     protected override List<MethodDrop> FormulaDrops => [new("SHARD_TREASURE_HOARDER", 24), new("STARFALL", 18)];
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Treasure_Hoarder";
     protected override string HowTo => HuntingText.Steps(
@@ -469,6 +475,7 @@ public class MudwormHuntingTask : BaseHuntingTask
     protected override HashSet<string> Locations => ["Moonglade"];
     protected override string Where => "West Reaches";
     protected override HashSet<string> DetectionItems => ["SHARD_MUDWORM"];
+    protected override BulkItemRule BulkYield => MoongladeWoodcutting.Rule;
     protected override List<MethodDrop> FormulaDrops => [new("SHARD_MUDWORM", 18)];
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Moonglade_Marsh";
     protected override string HowTo => HuntingText.Steps(
@@ -494,6 +501,7 @@ public class BirriesHuntingTask : BaseHuntingTask
     // Birries spawn with a 10% chance when harvesting Lushlilac berry bushes, so Lushlilac itself is
     // also evidence of this activity, not just its own shard.
     protected override HashSet<string> DetectionItems => ["SHARD_BIRRIES", "LUSHLILAC"];
+    protected override BulkItemRule BulkYield => MoongladeWoodcutting.Rule;
     protected override List<MethodDrop> FormulaDrops => [new("LUSHLILAC", 120), new("SHARD_BIRRIES", 18)];
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Moonglade_Marsh";
     protected override string HowTo => HuntingText.Steps(

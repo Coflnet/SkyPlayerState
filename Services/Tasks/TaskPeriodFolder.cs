@@ -195,8 +195,10 @@ public class TaskPeriodFolder
                 gearObservations?.Record(new Services.Gear.GearFoldInput(period, task, bucket, seconds, weight,
                     commonValue * winsorScale, rareCoins + promotedCoins, itemValue + promotedCoins, state?.ExtractedInfo));
 
-            if (!lateReward)
-                AddZoneShares(task, period, weight, winsorScale);
+            if (lateReward)
+                AddLateRewardZoneShare(task, period, weight, itemValue + promotedCoins);
+            else
+                AddZoneShares(task, period, weight, winsorScale * (1 - NotOwnedShare(period, owned, prices)));
 
             FoldMetrics.Record(task, lateReward ? FoldMetrics.LateReward : FoldMetrics.Folded, seconds, itemValue + promotedCoins);
             await RecordRealized(period.PlayerUuid, task, itemValue + realizedExtra);
@@ -237,6 +239,25 @@ public class TaskPeriodFolder
     }
 
     /// <summary>
+    /// The share of the period's raw positive item value the fold did not keep as the task's own (event drops, claim
+    /// loot, purchases, supplies, unpromoted rare finds). The zone values were summed over the raw items when the
+    /// session was recorded, so they scale by what remains to agree with the task's rate.
+    /// </summary>
+    private double NotOwnedShare(Period period, Dictionary<string, int> owned, Dictionary<string, double> prices)
+    {
+        if (period.ItemsCollected == null)
+            return 0;
+        double total = 0, dropped = 0;
+        foreach (var (tag, count) in period.ItemsCollected.Where(e => e.Value > 0))
+        {
+            var unit = coinValues.Value(tag, prices);
+            total += unit * count;
+            dropped += unit * (count - Math.Min(count, owned.GetValueOrDefault(tag)));
+        }
+        return total > 0 ? Math.Clamp(dropped / total, 0, 1) : 0;
+    }
+
+    /// <summary>
     /// Adds the session's per zone time and coin value to the "best spot" aggregate. Only reached for a
     /// period the estimate itself folded (not too short, not AFK, not a late reward which has no time), with
     /// the same ramp weight and the winsor scale of the common pool, so the zone data stays consistent with it.
@@ -255,6 +276,25 @@ public class TaskPeriodFolder
                 (zoneValue > 0 ? zoneValue * winsorScale : zoneValue) * weight);
         }
     }
+
+    /// <summary>
+    /// Credits a late reward's value to the zone it is attributed to, without time and without counting the claimer as a
+    /// zone contributor. Only a chest claim re-attributed to a Catacombs floor or Kuudra tier zone
+    /// (<see cref="KuudraRewardAttribution.ResolveLocation"/>) qualifies: it carries most of the run's value (Kuudra T5
+    /// essence 76%) and its zone is the run's own. A reward-only hand-in (Galatea coupons) keeps the hand-in NPC's
+    /// location, which says nothing about where the work was done, so it adds no zone share. Same ramp weight as the
+    /// counts, no winsorizing (as for the counts).
+    /// </summary>
+    private void AddLateRewardZoneShare(string task, Period period, double weight, double itemValue)
+    {
+        if (weight <= 0 || itemValue <= 0 || !IsFloorOrTierZone(period.Location))
+            return;
+        var zone = TaskSessionService.ZoneKey(period.Location);
+        aggregates.AddZoneContribution(task, zone, null, 0, itemValue * weight);
+    }
+
+    private static bool IsFloorOrTierZone(string location)
+        => DungeonRewardAttribution.IsFloorZone(location) || KuudraRewardAttribution.IsTierZone(location);
 
     /// <summary>
     /// Folds a contribution for every task that declares <see cref="MethodTask.DerivedFrom"/> ==
@@ -635,11 +675,13 @@ public class TaskPeriodFolder
     /// <summary>
     /// Loot claimed somewhere else that a short claim fragment carried into the task's session: a Forge output
     /// (<see cref="IsForeignForgeOutput"/>), Crystal Nucleus loot (<see cref="IsForeignNucleusLoot"/>) or a farming contest
-    /// reward (<see cref="JacobsContestRewards.IsForeign"/>). The published drop list skips these too, so rows folded
+    /// reward (<see cref="JacobsContestRewards.IsForeign"/>) or an event-only drop outside the event's tasks
+    /// (<see cref="EventOnlyLoot.IsForeign"/>) or a source restricted item outside its source's tasks (<see cref="SourceRestrictedLoot.IsForeign"/>). The published drop list skips these too, so rows folded
     /// before a rule existed stop showing them.
     /// </summary>
     internal static bool IsForeignClaimLoot(string tag, MethodTask task)
-        => IsForeignForgeOutput(tag, task) || IsForeignNucleusLoot(tag, task) || JacobsContestRewards.IsForeign(tag, task);
+        => IsForeignForgeOutput(tag, task) || IsForeignNucleusLoot(tag, task) || JacobsContestRewards.IsForeign(tag, task)
+            || EventOnlyLoot.IsForeign(tag, task) || SourceRestrictedLoot.IsForeign(tag, task);
 
     /// <summary>
     /// A Forge-only output (<see cref="ForgeClaimsTask.Outputs"/>, e.g. a Mithril Plate or a Tungsten Key) in a task whose

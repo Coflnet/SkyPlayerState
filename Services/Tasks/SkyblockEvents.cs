@@ -111,6 +111,12 @@ public static class SkyblockEvents
     /// When the minister could not be loaded, only the calendar decides outside the mayor's perks.
     /// </summary>
     public static readonly SkyblockEvent FishingFestival = new FishingFestivalEvent();
+
+    /// <summary>
+    /// Cole's Mining Fiesta perk, granted by the mayor or the minister. Fiestas last Cole's whole term now (no calendar
+    /// window). No task requires it: it only marks the loot of <see cref="EventOnlyLoot"/> as event drops.
+    /// </summary>
+    public static readonly SkyblockEvent MiningFiesta = new MiningFiestaEvent();
 }
 
 /// <summary>
@@ -275,5 +281,26 @@ public class FishingFestivalEvent : SkyblockEvent
     {
         var month = SkyblockCalendar.DayOfYear(utc) / SkyblockCalendar.DaysPerMonth;
         return SkyblockCalendar.NextStartOf((month + 1) % SkyblockCalendar.Months * SkyblockCalendar.DaysPerMonth, utc);
+    }
+}
+
+/// <summary>Cole's Mining Fiesta perk, see <see cref="SkyblockEvents.MiningFiesta"/>.</summary>
+public class MiningFiestaEvent : SkyblockEvent
+{
+    public const string PerkName = "Mining Fiesta";
+    private const string Window = "the Mining Fiesta, while Cole's Mining Fiesta perk is active (as mayor or minister)";
+
+    public override string Name => PerkName;
+
+    public override TaskAvailability Check(DateTime utcNow, MayorSnapshot mayor)
+    {
+        if (mayor?.Name == null)
+            return new TaskAvailability(true, $"Only possible during {Window}. The current mayor could not be checked.");
+        if (mayor.HasPerk(PerkName) || mayor.Name == "cole" && mayor.Perks == null)
+            return TaskAvailability.Always;
+        if (mayor.MayScheduleExtraEvent(PerkName))
+            return new TaskAvailability(true,
+                $"Only possible during {Window}. Foxy's Extra Event perk schedules an extra Mining Fiesta this year, check the in-game calendar.");
+        return new TaskAvailability(false, $"Only possible during {Window}.");
     }
 }

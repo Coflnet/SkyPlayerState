@@ -71,7 +71,7 @@ public class TaskCatalogRegistrationTests
         "T4VoidgloomsTask", "TarantulaSlayerCrimsonIsleTask", "TheEndTask", "TheParkTask", "ThystMiningTask",
         "TikiHuntingTask", "TreasureHoarderHuntingTask",
         "TungstenMiningTask", "UmberMiningTask", "ViperShardNpcFlipTask", "VoraciousSpiderTask",
-        "WaterFishingHuntingTask", "WaterFishingTask", "WaterWormFishingTask",
+        "WaterFishingHuntingTask", "WaterFishingTask", "WaterWormFishingTask", "FestivalFishingTask", "ParkSquidFishingTask", "SpookyBayouFishingTask", "CrystalHollowsFishingHuntingTask",
         "WheatFarmingTask", "WildRoseFarmingTask",
         "WinterFishingTask", "WitherSpecterHuntingTask", "XyzHuntingTask", "YogHuntingTask", "ZealotHuntingTask",
         "ZealotsFdTask",

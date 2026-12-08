@@ -241,11 +241,11 @@ public static class DeclaredLoot
 
     /// <summary>
     /// Sea creature drops worth more than the rare threshold that every fishing method can catch (wiki: Lord Jawbus'
-    /// Radioactive Vial, the Fishing Festival shark's tooth, the Yeti's sword and pet, the Flying Fish and Megalodon pets).
+    /// Radioactive Vial, the Yeti's sword and pet, the Flying Fish and Megalodon pets).
     /// </summary>
     public static readonly HashSet<string> SeaCreatures =
     [
-        "RADIOACTIVE_VIAL", "GREAT_WHITE_SHARK_TOOTH", "YETI_SWORD", "PET_BABY_YETI", "PET_FLYING_FISH", "PET_MEGALODON",
+        "RADIOACTIVE_VIAL", "YETI_SWORD", "PET_BABY_YETI", "PET_FLYING_FISH", "PET_MEGALODON",
         // NEU: "Sources: Fishing (I)"
         "ENCHANTMENT_QUICK_BITE_1"
     ];

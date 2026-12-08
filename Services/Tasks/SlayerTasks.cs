@@ -331,7 +331,9 @@ public class T4VoidgloomsTask : MethodTask
         "JUDGEMENT_CORE", "NULL_ATOM", "TRANSMISSION_TUNER", "POCKET_ESPRESSO_MACHINE", "HANDY_BLOOD_CHALICE",
         "SINFUL_DICE", "EXCEEDINGLY_RARE_ENDER_ARTIFACT_UPGRADER", "ETHERWARP_MERGER"
     ];
-    protected override List<MethodDrop> FormulaDrops => [new("NULL_SPHERE", 15), new("SUMMONING_EYE", 2)];
+    // Reseeded 2026-12-08 from the live community median (2,549 Null Sphere/h over 169 h, the seed was 15): since 0.27.3
+    // (2026-11-17) Magic Find acts like Fortune on 100% drops, so a boss gives many Null Spheres.
+    protected override List<MethodDrop> FormulaDrops => [new("NULL_SPHERE", 2_500), new("SUMMONING_EYE", 2)];
     protected override string Category => "Slayer";
     protected override string HowTo => "Go to The End and spawn T4 Voidgloom Seraphs, most often in the Void Sepulture; the Zealot Bruiser Hideout and Dragon's Nest work too. Use Terminator or Juju bow for high DPS. Enderman Slayer 7 is recommended.";
     protected override List<RequiredItem> RequiredItems => [
@@ -394,8 +396,10 @@ public class SvenSlayerTask : MethodTask
     protected override string MethodName => "Sven Slayer";
     protected override HashSet<string> Locations => ["Howling Cave", "Soul Cave", "Spirit Cave", "Ruins"];
     protected override HashSet<string> DetectionItems => ["WOLF_TOOTH", "HAMSTER_WHEEL", "RED_CLAW_EGG", "FURBALL", "OVERFLUX_CAPACITOR"];
-    // Production medians (2026-09) per 10-min period * 6: WOLF_TOOTH 257, HAMSTER_WHEEL 12.
-    protected override List<MethodDrop> FormulaDrops => [new("WOLF_TOOTH", 1542), new("HAMSTER_WHEEL", 72)];
+    // Production medians (2026-09) per 10-min period * 6: HAMSTER_WHEEL 12. WOLF_TOOTH reseeded 2026-12-08 from the live
+    // community median (5,321/h over 79 h, the seed was 1,542): since 0.27.3 (2026-11-17) Magic Find acts like Fortune on
+    // 100% drops.
+    protected override List<MethodDrop> FormulaDrops => [new("WOLF_TOOTH", 5_300), new("HAMSTER_WHEEL", 72)];
     protected override string Category => "Slayer";
     protected override string HowTo =>
         "Talk to Maddox at the Hub Tavern (or use an unlocked Maddox Batphone), start a Wolf Slayer quest, then kill wolves at the Ruins in the Hub or in the Soul Cave, "
@@ -425,8 +429,10 @@ public class TarantulaSlayerCrimsonIsleTask : MethodTask
     protected override HashSet<string> Locations => ["Burning Desert", "Dragontail", "Crimson Isle"];
     protected override HashSet<string> DetectionItems => ["TARANTULA_WEB", "TOXIC_ARROW_POISON", "SPIDER_CATALYST", "SHARD_PRIMORDIAL"];
     protected override HashSet<string> EvidenceItems => ["BURNING_EYE", "TARANTULA_SILK"];
-    // Production medians (2026-09) per 10-min period * 6: TARANTULA_WEB 71, BURNING_EYE 4.
-    protected override List<MethodDrop> FormulaDrops => [new("TARANTULA_WEB", 426), new("BURNING_EYE", 24)];
+    // Production medians (2026-09) per 10-min period * 6: BURNING_EYE 4. TARANTULA_WEB reseeded 2026-12-08 from the live
+    // community median (6,446/h over 69 h, the seed was 426): since 0.27.3 (2026-11-17) Magic Find acts like Fortune on
+    // 100% drops.
+    protected override List<MethodDrop> FormulaDrops => [new("TARANTULA_WEB", 6_400), new("BURNING_EYE", 24)];
     protected override string Category => "Slayer";
     protected override string HowTo =>
         "Talk to Maddox at the Hub Tavern (or use an unlocked Maddox Batphone), start a Spider Slayer quest, then kill Flaming Spiders [Lv80] in the "
@@ -456,8 +462,10 @@ public class TarantulaSlayerTask : MethodTask
     protected override HashSet<string> Locations => ["Arachne's Burrow", "Arachne's Sanctuary", "Spider's Den", "Spider Mound"];
     protected override HashSet<string> DetectionItems => ["TARANTULA_WEB", "TOXIC_ARROW_POISON", "SPIDER_CATALYST", "SHARD_PRIMORDIAL"];
     protected override HashSet<string> EvidenceItems => ["TARANTULA_SILK"];
-    // Production medians (2026-10-02/03) per hour: TARANTULA_WEB 2700, TOXIC_ARROW_POISON 750, TARANTULA_SILK 12.
-    protected override List<MethodDrop> FormulaDrops => [new("TARANTULA_WEB", 2700), new("TOXIC_ARROW_POISON", 750), new("TARANTULA_SILK", 12)];
+    // Production medians (2026-10-02/03) per hour: TOXIC_ARROW_POISON 750, TARANTULA_SILK 12. TARANTULA_WEB reseeded
+    // 2026-12-08 from the live community median (6,626/h over 64 h, the seed was 2,700): since 0.27.3 (2026-11-17) Magic
+    // Find acts like Fortune on 100% drops.
+    protected override List<MethodDrop> FormulaDrops => [new("TARANTULA_WEB", 6_600), new("TOXIC_ARROW_POISON", 750), new("TARANTULA_SILK", 12)];
     protected override string Category => "Slayer";
     protected override string HowTo =>
         "Talk to Maddox at the Hub Tavern (or use an unlocked Maddox Batphone), start a Spider Slayer quest, then kill spiders in the Spider's Den "

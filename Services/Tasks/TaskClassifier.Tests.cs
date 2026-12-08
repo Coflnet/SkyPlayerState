@@ -79,7 +79,7 @@ public class TaskClassifierTests
         var items = new Dictionary<string, int> { { "SPOOKY_BAIT", -8 }, { "RAW_FISH", 100 } };
         var result = Classifier.Classify("Backwater Bayou", items, 15);
         result.Should().NotBeNull();
-        result.TaskName.Should().Be("Spooky Fishing");
+        result.TaskName.Should().Be("Spooky Fishing (Backwater Bayou)");
         result.ItemMatched.Should().BeTrue();
     }
 
@@ -1297,8 +1297,8 @@ public class TaskClassifierTests
         => NameAt("Spider's Den", new() { { "RAW_FISH", 310 }, { "WATER_LILY", 210 }, { "INK_SACK", 89 } }).Should().Be("Water Fishing");
 
     [Test]
-    public void JungleFishing_ClassifiesToWaterFishing()
-        => NameAt("Jungle", new() { { "RAW_FISH", 310 }, { "WATER_LILY", 210 }, { "INK_SACK", 89 } }).Should().Be("Water Fishing");
+    public void JungleFishing_ClassifiesToTheCrystalHollowsFishingTask()
+        => NameAt("Jungle", new() { { "RAW_FISH", 310 }, { "WATER_LILY", 210 }, { "INK_SACK", 89 } }).Should().Be("Crystal Hollows Fishing (Hunting)");
 
     [Test]
     public void GoblinHoldoutFishWithWormMembrane_StillWaterWormFishing()
@@ -1327,7 +1327,7 @@ public class TaskClassifierTests
 
     [Test]
     public void BayouFishWithWerewolfSkin_IsSpookyFishing()
-        => NameAt("Backwater Bayou", new() { { "RAW_FISH", 100 }, { "WEREWOLF_SKIN", 2 } }).Should().Be("Spooky Fishing");
+        => NameAt("Backwater Bayou", new() { { "RAW_FISH", 100 }, { "WEREWOLF_SKIN", 2 } }).Should().Be("Spooky Fishing (Backwater Bayou)");
 
     [Test]
     public void BellyOfTheBeastHeavyPearls_ClassifiesToHeavyPearls()
@@ -2261,7 +2261,7 @@ public class TaskClassifierTests
         {
             { "PURPLE_CANDY", 51 }, { "GREEN_CANDY", 395 }, { "WEREWOLF_SKIN", 3 }, { "PUMPKIN", 878 },
             { "ENCHANTED_PUMPKIN", 26 }, { "PRISMARINE_CRYSTALS", 63 }, { "SPOOKY_BAIT", -59 }
-        }).Should().Be("Spooky Fishing");
+        }).Should().Be("Spooky Fishing (Backwater Bayou)");
 
     [Test]
     public void PlainBayouPeriod_StaysBayouFishing()
@@ -2276,5 +2276,5 @@ public class TaskClassifierTests
     [TestCase("PHANTOM_ROD")]
     [TestCase("PET_ITEM_VAMPIRE_FANG")]
     public void NewSpookyExclusiveDrops_ClassifyToSpookyFishing(string drop)
-        => NameAt("Backwater Bayou", new() { { drop, 1 }, { "RAW_FISH", 100 } }).Should().Be("Spooky Fishing");
+        => NameAt("Backwater Bayou", new() { { drop, 1 }, { "RAW_FISH", 100 } }).Should().Be("Spooky Fishing (Backwater Bayou)");
 }

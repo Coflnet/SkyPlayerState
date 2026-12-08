@@ -258,7 +258,7 @@ public class FishingTasksTests
         items["SHARD_ALLIGATOR"] = 1;
         Classifier.Classify("Backwater Bayou", items, 10)?.TaskName.Should().Be("Bayou Hotspot Fishing");
         items["WEREWOLF_SKIN"] = 1;
-        Classifier.Classify("Backwater Bayou", items, 10)?.TaskName.Should().Be("Spooky Fishing");
+        Classifier.Classify("Backwater Bayou", items, 10)?.TaskName.Should().Be("Spooky Fishing (Backwater Bayou)");
     }
 
     /// <summary>
