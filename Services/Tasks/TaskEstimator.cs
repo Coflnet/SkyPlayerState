@@ -402,7 +402,7 @@ public class TaskEstimator
             EventBonuses = events.Bonuses,
             EventBonusCoinsPerHour = events.IncludedRate * saturation
         };
-        return WithSellAnalysis(estimateResult, saturation, prices);
+        return WithSellAnalysis(task.NormalizeEstimate(estimateResult), saturation, prices);
     }
 
     /// <summary>Adds the instant-sell rate and the sell time of the published drops (<see cref="TaskSellAnalysis"/>).</summary>

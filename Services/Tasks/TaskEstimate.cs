@@ -93,6 +93,29 @@ public class TaskEstimate
     /// (slowest: Magma Urchin, 2 days)". Null when <see cref="InstaSellCoinsPerHour"/> is.
     /// </summary>
     public string MarketNote { get; set; }
+
+    /// <summary>
+    /// Multiplies every per hour figure by <paramref name="factor"/> (the drop, cost, rare and event rows, the rates, the
+    /// top players, best zone and event bonus rates). Run before <see cref="TaskEstimator.WithSellAnalysis"/>, which derives
+    /// from them; <see cref="Lines"/> are built afterwards from the scaled estimate.
+    /// </summary>
+    internal void ScaleRates(double factor)
+    {
+        CoinsPerHour *= factor;
+        RawCoinsPerHour *= factor;
+        EventBonusCoinsPerHour *= factor;
+        TopPlayersCoinsPerHour *= factor;
+        BestZoneCoinsPerHour *= factor;
+        foreach (var drop in Drops ?? [])
+        {
+            drop.RatePerHour *= factor;
+            drop.ContributionPerHour *= factor;
+        }
+        foreach (var zone in BestZones ?? [])
+            zone.CoinsPerHour *= factor;
+        foreach (var bonus in EventBonuses ?? [])
+            bonus.CoinsPerHour *= factor;
+    }
 }
 
 /// <summary>

@@ -360,6 +360,36 @@ public class LunarMothTrappingTask : BaseHuntingTask
         return Math.Max(0, LunarMothCount.Of(counts) - ObservedSpend(cost, counts));
     }
 
+    /// <summary>
+    /// Community aggregates folded before the per moth rating (kept about 8 days) hold wall-clock hours: one tracked hour
+    /// of about 155 moths, which published -15M/h instead of the net of <see cref="BaitsPerHour"/> moths. The moths an hour
+    /// stands for are read back from the published item rates (<see cref="LunarMothCount"/>) and every rate is scaled to
+    /// <see cref="BaitsPerHour"/>. Data folded since already holds 12 moths an hour (factor about 1).
+    /// <para>
+    /// Only scaled down, never up: the count is a lower bound estimated from the loot, and fewer than 12 moths an hour can
+    /// only be sparse or odd data, which scaling up would turn into inflated rates (and a mis-detected moth count into a
+    /// large factor). Unknown count (no flowers, books or shards) leaves the estimate unchanged.
+    /// </para>
+    /// </summary>
+    internal override TaskEstimate NormalizeEstimate(TaskEstimate estimate)
+    {
+        if (!PerMoth || estimate == null)
+            return estimate;
+        var mothsPerHour = MothsPerHour(estimate);
+        if (mothsPerHour <= BaitsPerHour)
+            return estimate;
+        estimate.ScaleRates(BaitsPerHour / mothsPerHour);
+        return estimate;
+    }
+
+    private static double MothsPerHour(TaskEstimate estimate)
+    {
+        var rates = new Dictionary<string, double>();
+        foreach (var drop in (estimate.Drops ?? []).Where(d => d?.ItemTag != null && d.Kind == null && d.RatePerHour > 0))
+            rates[drop.ItemTag] = rates.GetValueOrDefault(drop.ItemTag) + drop.RatePerHour;
+        return LunarMothCount.Of(rates);
+    }
+
     /// <summary>A period counts for the trap time of its moths, however fast they were collected.</summary>
     protected override TimeSpan MinimumPeriodDurationFor(Period period)
         => PerMoth ? TimePerMoth * LunarMothCount.Of(period.ItemsCollected) : TimeSpan.Zero;

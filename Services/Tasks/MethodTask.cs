@@ -1320,6 +1320,12 @@ public abstract class MethodTask : ProfitTask
     /// </summary>
     protected virtual IEnumerable<TaskBreakdownLine> BreakdownLinesFor(TaskEstimate estimate, MayorSnapshot mayor) => [];
 
+    /// <summary>
+    /// Last per task adjustment of a published estimate, before the sell analysis is derived from it (so the instant-sell
+    /// rate and sell time follow). Used for community data whose per hour rates changed meaning. Identity by default.
+    /// </summary>
+    internal virtual TaskEstimate NormalizeEstimate(TaskEstimate estimate) => estimate;
+
     /// <summary>The non null <see cref="BreakdownLinesFor"/> of <paramref name="estimate"/> (used by the estimator and for hand built estimates).</summary>
     internal List<TaskBreakdownLine> LinesOf(TaskEstimate estimate, MayorSnapshot mayor)
         => BreakdownLinesFor(estimate, mayor).Where(l => l != null).ToList();
