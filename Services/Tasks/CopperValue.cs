@@ -21,7 +21,8 @@ public static class CopperValue
     public const int MinimumSamples = 3;
     /// <summary>Cheap items have absurd, illiquid ratios, only items costing at least this much copper count.</summary>
     public const int MinimumCopperCost = 100;
-    private const string CopperCostKey = "Copper";
+    /// <summary>Currency name in captured shop costs; 0.28 renamed Copper to Brass, older captures keep "Copper".</summary>
+    private static readonly string[] CopperCostKeys = ["Brass", "Copper"];
 
     private static CopperValueInfo current = new() { CoinsPerCopper = Fallback, IsFallback = true, DerivedAt = DateTime.MinValue };
 
@@ -36,6 +37,14 @@ public static class CopperValue
     /// <summary>Resets to the fallback (tests).</summary>
     internal static void Reset() => current = new() { CoinsPerCopper = Fallback, IsFallback = true, DerivedAt = DateTime.MinValue };
 
+    private static int? CopperCost(IReadOnlyDictionary<string, int> costs)
+    {
+        foreach (var key in CopperCostKeys)
+            if (costs.TryGetValue(key, out var amount))
+                return amount;
+        return null;
+    }
+
     /// <summary>
     /// Median of price * resultCount / copper over the qualifying shop rows: copper is the ONLY cost, copper cost
     /// at least <see cref="MinimumCopperCost"/>, not an ENCHANTED_BOOK (the tag does not say which enchant), market
@@ -48,7 +57,7 @@ public static class CopperValue
         {
             if (row?.ItemTag == null || row.ItemTag == "ENCHANTED_BOOK" || row.Costs == null)
                 continue;
-            if (row.Costs.Count != 1 || !row.Costs.TryGetValue(CopperCostKey, out var copper) || copper < MinimumCopperCost)
+            if (row.Costs.Count != 1 || CopperCost(row.Costs) is not { } copper || copper < MinimumCopperCost)
                 continue;
             if (prices == null || !prices.TryGetValue(row.ItemTag, out var price) || !(price > 0))
                 continue;

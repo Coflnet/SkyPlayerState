@@ -94,7 +94,7 @@ internal static class TaskCatalog
         tasks.Add<GalateaFishingTask>();
         tasks.Add<GalateaTask>();
         tasks.Add<JerryTask>();
-        tasks.Add<GoldMineTask>();
+        tasks.Add<GolemforgeTask>();
         tasks.Add<DeepCavernsTask>();
         tasks.Add<DwarvenMinesMiningTask>();
         tasks.Add<TheEndTask>();
@@ -298,6 +298,9 @@ internal static class TaskCatalog
         tasks.Add<IronMiningTask>();
         tasks.Add<LapisMiningTask>();
         tasks.Add<EmeraldMiningTask>();
+        // Golemforge (SkyBlock 0.28)
+        tasks.Add<CopperMiningTask>();
+        tasks.Add<GolemheartMiningTask>();
 
         // Mining tasks (special)
         tasks.Add<NucleusMiningTask>();

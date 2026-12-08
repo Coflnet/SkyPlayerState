@@ -350,7 +350,8 @@
     {
       "task": "Water Fishing",
       "modelOverrides": {
-        "bulkFrom": "catches"
+        "bulkFrom": "catches",
+        "fishingSpeedCap": 100
       }
     },
     {
@@ -413,7 +414,8 @@
     {
       "task": "Water Fishing (Hunting)",
       "modelOverrides": {
-        "bulkFrom": "creatures"
+        "bulkFrom": "creatures",
+        "fishingSpeedCap": 100
       }
     },
     {

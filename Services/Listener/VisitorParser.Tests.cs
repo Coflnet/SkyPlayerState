@@ -128,6 +128,15 @@ public class VisitorParserTests
     }
 
     [Test]
+    public void Offer_BrassReward_CountsAsCopper()
+    {
+        // 0.28 renamed the Garden currency to Brass; the visitor reward line follows the new name
+        var offer = MutatedOffer("+§c20 Copper", "+§c37 Brass");
+
+        offer.Copper.Should().Be(37);
+    }
+
+    [Test]
     public void Offer_RewardItems_AreCapped()
     {
         var many = string.Concat(Enumerable.Range(0, 30).Select(i => $" §aReward {i}\n"));

@@ -55,12 +55,40 @@ public static class PseudoItems
     /// can count the confirmed opens in either rate mode.
     /// </summary>
     public const string KUUDRA_PAID_CHEST = "KUUDRA_PAID_CHEST";
+    /// <summary>
+    /// EVIDENCE tag, -1 per Catacombs reward chest opened for coins (charged by DungeonRewardListener). Worth 0 coins.
+    /// Negative like <see cref="KUUDRA_PAID_CHEST"/>, so row trimming keeps it: the floors publish paid chests per run from it.
+    /// </summary>
+    public const string DUNGEON_PAID_CHEST = "DUNGEON_PAID_CHEST";
     public const string DUNGEON_CHEST_COST = "DUNGEON_CHEST_COST";
+    /// <summary>
+    /// COST tag, minus the coins a started slayer quest cost (tier price, halved by Aatrox's SLASHED Pricing), see
+    /// <see cref="Services.SlayerQuestListener"/>. Only slayer tasks keep it (<see cref="MethodTask.CarriesCost"/>): a quest
+    /// started at Maddox in the Hub Tavern must not charge whatever the Tavern period is classified as.
+    /// </summary>
+    public const string SLAYER_QUEST_COST = "SLAYER_QUEST_COST";
     /// <summary>
     /// Copper (Garden currency) earned, +N per scoreboard increase. NOT evidence/cost: it is a real currency valued in
     /// coins via <see cref="CopperValue"/> (derived from SkyMart prices). Prefixed so it can never clash with a real item tag.
     /// </summary>
     public const string COPPER = "SKYBLOCK_COPPER";
+    /// <summary>
+    /// EVIDENCE tag, +N coins per purse increase between two scoreboard readings in a mob grind zone (see
+    /// Services.KillCoinTracker). Worth 0 coins and no activity: only a mob grind task turns it into <see cref="KILL_COINS"/>
+    /// at fold time, and only in a period without <see cref="COIN_SOURCE"/> or purchase evidence (see <see cref="KillCoins"/>).
+    /// </summary>
+    public const string PURSE_GAIN = "PURSE_GAIN";
+    /// <summary>
+    /// EVIDENCE tag, +1 per sign of a coin source other than kills in a mob grind zone (a bazaar, auction, NPC shop, trade or
+    /// bank view, a coin chat line, an implausible purse jump). Worth 0 coins and no activity; it keeps the period's
+    /// <see cref="PURSE_GAIN"/> from counting.
+    /// </summary>
+    public const string COIN_SOURCE = "COIN_SOURCE";
+    /// <summary>
+    /// Coins mobs dropped (purse gains of a mob grind period, see <see cref="KillCoins"/>). Not a pseudo tag: a real gain worth
+    /// exactly 1 coin per unit (<see cref="CoinValueRegistry.TryGetNonMarketValue"/>), only ever created by the fold.
+    /// </summary>
+    public const string KILL_COINS = "KILL_COINS";
 
     private static readonly HashSet<string> EvidenceTags = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -69,18 +97,42 @@ public static class PseudoItems
         DUNGEON_RUN,
         SAFARI_LOOT_SHARE,
         NUCLEUS_RUN,
-        KUUDRA_PAID_CHEST
+        KUUDRA_PAID_CHEST,
+        DUNGEON_PAID_CHEST,
+        PURSE_GAIN,
+        COIN_SOURCE
     };
+
+    /// <summary>
+    /// Positive run counters a task publishes a per hour rate of. Worth 0 coins, so row trimming would rank them last and
+    /// drop them from busy rows; <see cref="TrimRules"/> keeps them.
+    /// </summary>
+    private static readonly HashSet<string> RunCounterTags = new(StringComparer.OrdinalIgnoreCase) { DUNGEON_RUN };
+
+    /// <summary>True for a run counter tag (<see cref="DUNGEON_RUN"/>) that aggregate rows must never trim.</summary>
+    public static bool IsRunCounter(string tag) => tag != null && RunCounterTags.Contains(tag);
 
     private static readonly HashSet<string> CostTags = new(StringComparer.OrdinalIgnoreCase)
     {
-        DUNGEON_CHEST_COST
+        DUNGEON_CHEST_COST,
+        SLAYER_QUEST_COST
     };
 
     /// <summary>True for the Bazaar/Auction purchase evidence tags (coins spent buying, not a drop and not activity).</summary>
     public static bool IsPurchase(string tag) =>
         string.Equals(tag, BAZAAR_PURCHASE, StringComparison.OrdinalIgnoreCase)
         || string.Equals(tag, AUCTION_PURCHASE, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// True for tags whose count is coins, not activity: purchases and the kill coin evidence. The classifier counts
+    /// none of them as collected items.
+    /// </summary>
+    public static bool IsNoActivity(string tag) => IsPurchase(tag) || IsKillCoinEvidence(tag);
+
+    /// <summary>True for <see cref="PURSE_GAIN"/> and <see cref="COIN_SOURCE"/>: coins seen in a mob grind zone, no item collected.</summary>
+    public static bool IsKillCoinEvidence(string tag) =>
+        string.Equals(tag, PURSE_GAIN, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(tag, COIN_SOURCE, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>True for any pseudo tag (evidence or cost), used to keep them out of user-facing drop breakdowns.</summary>
     public static bool IsPseudo(string tag) => IsEvidence(tag) || IsCost(tag);

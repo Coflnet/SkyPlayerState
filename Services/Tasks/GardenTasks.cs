@@ -53,6 +53,30 @@ internal static class PestEvidence
     ];
 
     /// <summary>
+    /// The crop forms pests drop (https://hypixelskyblock.minecraft.wiki/w/Pests): each pest drops the enchanted form of its
+    /// own crop and rarely the next tier (Fly wheat, Cricket carrot, Locust potato, Rat pumpkin, Mosquito sugar cane,
+    /// Earthworm melon, Mite cactus, Moth cocoa, Slug mushrooms, Beetle nether wart, Dragonfly sunflower, Firefly
+    /// moonflower, Praying Mantis wild rose). Never a raw crop.
+    /// </summary>
+    public static readonly HashSet<string> CropDrops =
+    [
+        "ENCHANTED_WHEAT", "ENCHANTED_HAY_BALE", "ENCHANTED_CARROT", "ENCHANTED_GOLDEN_CARROT",
+        "ENCHANTED_POTATO", "ENCHANTED_BAKED_POTATO", "ENCHANTED_PUMPKIN", "POLISHED_PUMPKIN",
+        "ENCHANTED_SUGAR", "ENCHANTED_SUGAR_CANE", "ENCHANTED_MELON", "ENCHANTED_MELON_BLOCK",
+        "ENCHANTED_CACTUS_GREEN", "ENCHANTED_CACTUS", "ENCHANTED_COCOA", "ENCHANTED_COOKIE",
+        "ENCHANTED_RED_MUSHROOM", "ENCHANTED_BROWN_MUSHROOM", "ENCHANTED_HUGE_MUSHROOM_1", "ENCHANTED_HUGE_MUSHROOM_2",
+        "ENCHANTED_NETHER_STALK", "MUTANT_NETHER_STALK", "ENCHANTED_SUNFLOWER", "COMPACTED_SUNFLOWER",
+        "ENCHANTED_MOONFLOWER", "COMPACTED_MOONFLOWER", "ENCHANTED_WILD_ROSE", "COMPACTED_WILD_ROSE"
+    ];
+
+    /// <summary>
+    /// A pest's crop drop on the crop task farming <paramref name="ownCropForms"/>: a crop form pests drop that is not one
+    /// of the task's own (those are indistinguishable from the farmed crop and stay in it).
+    /// </summary>
+    public static bool IsOtherCropDrop(string tag, IReadOnlySet<string> ownCropForms)
+        => CropDrops.Contains(tag) && !ownCropForms.Contains(tag);
+
+    /// <summary>
     /// Everything the garden crop tasks detect. Pests spawn while farming and a pest shard is worth
     /// more than a period's crops (Cricket ~43k vs 150 Enchanted Carrot ~70k for three shards), so a
     /// period with crops is farming, whatever the shards are worth - replay 2026-10-10: without this
@@ -113,7 +137,9 @@ public abstract class BaseGardenCropTask : MethodTask
 {
     protected override string MethodName => $"{CropName} Farming";
     protected override IEnumerable<TaskBreakdownLine> BreakdownLinesFor(TaskEstimate estimate, MayorSnapshot mayor)
-        => [BreakdownLines.Pests(estimate, mayor)];
+        => [BreakdownLines.Pests(estimate, mayor, OwnCropForms)];
+    /// <summary>Crop forms this task farms itself; other crop forms a pest drops count as pest loot (<see cref="BreakdownLines.Pests"/>).</summary>
+    protected virtual IReadOnlySet<string> OwnCropForms => DetectionItems;
     protected override string Category => "Farming";
     protected override string ActionUnit => "crops";
     // Island key - real Garden zones are "The Garden" (with a per-visit pest count suffix) and
@@ -279,6 +305,10 @@ public class SunflowerFarmingTask : BaseGardenCropTask
     protected override string ToolTag => null;
     protected override string ToolName => null;
     protected override HashSet<string> DetectionItems => ["DOUBLE_PLANT", "ENCHANTED_SUNFLOWER", "COMPACTED_SUNFLOWER"];
+    // the same plant drops Moonflower at night, so that is farmed here too, not pest loot
+    protected override IReadOnlySet<string> OwnCropForms => SunAndMoonflower;
+    internal static readonly HashSet<string> SunAndMoonflower =
+        ["DOUBLE_PLANT", "ENCHANTED_SUNFLOWER", "COMPACTED_SUNFLOWER", "MOONFLOWER", "ENCHANTED_MOONFLOWER", "COMPACTED_MOONFLOWER"];
     protected override List<MethodDrop> FormulaDrops => [new("ENCHANTED_SUNFLOWER", 1900)];
 }
 
@@ -291,6 +321,8 @@ public class MoonflowerFarmingTask : BaseGardenCropTask
     protected override string ToolTag => null;
     protected override string ToolName => null;
     protected override HashSet<string> DetectionItems => ["MOONFLOWER", "ENCHANTED_MOONFLOWER", "COMPACTED_MOONFLOWER"];
+    // the same plant drops Sunflower by day, so that is farmed here too, not pest loot
+    protected override IReadOnlySet<string> OwnCropForms => SunflowerFarmingTask.SunAndMoonflower;
     protected override List<MethodDrop> FormulaDrops => [new("ENCHANTED_MOONFLOWER", 3300)];
 }
 

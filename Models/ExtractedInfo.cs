@@ -347,6 +347,8 @@ public class ExtractedInfo
         Bank = extractedInfo.Bank == null ? new() : extractedInfo.Bank.ToDictionary(c => c.Key, c => new BankReading(c.Value));
         Visitors = extractedInfo.Visitors == null ? new() : extractedInfo.Visitors.ToDictionary(c => c.Key, c => new VisitorsReading(c.Value));
         Greenhouse = extractedInfo.Greenhouse == null ? new() : extractedInfo.Greenhouse.ToDictionary(c => c.Key, c => new GreenhouseReading(c.Value));
+        LastCoinSourceAt = extractedInfo.LastCoinSourceAt;
+        SlayerQuest = extractedInfo.SlayerQuest == null ? null : new SlayerQuestState(extractedInfo.SlayerQuest);
     }
 
     /// <summary>
@@ -590,6 +592,15 @@ public class ExtractedInfo
     /// </summary>
     [Key(109)]
     public Dictionary<Guid, GreenhouseReading> Greenhouse { get; set; } = new();
+    /// <summary>The slayer quest waiting to be charged (see <see cref="Services.SlayerQuestListener"/>), null before any quest line.</summary>
+    [Key(113)]
+    public SlayerQuestState? SlayerQuest { get; set; }
+    /// <summary>
+    /// When a coin source other than kills was last seen in a mob grind zone (see <see cref="Services.KillCoinTracker"/>); purse
+    /// gains shortly after it are no kill coins. Key 114: 110 is reserved, 111 to 113 may be taken by parallel batch 4 work.
+    /// </summary>
+    [Key(114)]
+    public DateTime LastCoinSourceAt { get; set; }
 }
 
 /// <summary>
@@ -1133,6 +1144,10 @@ public class VisitorsReading
         LogbookSeenAt = other.LogbookSeenAt;
         NextVisitorAt = other.NextVisitorAt;
         VisitorIntervalSeconds = other.VisitorIntervalSeconds;
+        HandInCredits = other.HandInCredits == null ? new() : new Dictionary<string, int>(other.HandInCredits);
+        HandInAt = other.HandInAt;
+        HandInViewPending = other.HandInViewPending;
+        HandInInventory = other.HandInInventory == null ? new() : new Dictionary<string, int>(other.HandInInventory);
     }
 
     /// <summary>One entry per visitor name, the latest view of its offer menu. Entries expire, see <see cref="Services.VisitorParser.OfferLifetime"/>.</summary>
@@ -1147,6 +1162,25 @@ public class VisitorsReading
     /// <summary>"New Visitors come every 8m 11s", in seconds; null when unknown.</summary>
     [Key(3)]
     public int? VisitorIntervalSeconds { get; set; }
+    /// <summary>
+    /// Item counts an accepted offer already charged that are expected to leave the sacks (see <see cref="Services.VisitorHandIn"/>):
+    /// the sack decrease of the same hand-in that arrives later takes these off instead of being booked a second time. Without
+    /// a menu view they also cover the inventory part.
+    /// </summary>
+    [Key(4)]
+    public Dictionary<string, int> HandInCredits { get; set; } = new();
+    /// <summary>When the last offer was accepted, for the sack line window of <see cref="HandInCredits"/>.</summary>
+    [Key(5)]
+    public DateTime HandInAt { get; set; }
+    /// <summary>True until the first inventory view after the acceptance was diffed: that diff is the hand-in from the inventory.</summary>
+    [Key(6)]
+    public bool HandInViewPending { get; set; }
+    /// <summary>
+    /// The inventory part of the pending hand-in per tag (what the visitor's menu view held, at most the requested count). It
+    /// was charged already, so the next view's diff adds it back (see <see cref="Services.VisitorHandIn.InventoryPart"/>).
+    /// </summary>
+    [Key(7)]
+    public Dictionary<string, int> HandInInventory { get; set; } = new();
 }
 
 /// <summary>One visitor's "Accept Offer" as its menu showed it.</summary>

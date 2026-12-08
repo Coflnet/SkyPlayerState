@@ -303,7 +303,10 @@ public static class SkyblockZones
             "Murkwater Depths", "Ancient Ruins", "Forest Temple", "Reefguard Pass", "Drowned Reliquary",
             "Squid Cave", "Dive-Ember Pass", "Stride-Ember Fissure", "Side-Ember Way", "Driptoad Pass",
             "Driptoad Delve", "Kelpwoven Tunnels", "Bubbleboost Column", "Wyrmgrove Tomb", "Tomb Floodway",
-            "Tranquil Pass", "Tranquility Sanctum");
+            "Tranquil Pass", "Tranquility Sanctum",
+            // SkyBlock 0.28 (2026-12-08): the Wolf Slayer V cave, "a sub-location of the Moonglade Marsh" (wiki
+            // Restless_Cave, Foraging 12 portal), live scoreboard zone with Fig/Mangrove logs and wolf teeth.
+            "Restless Cave");
             // "Dragon's Lair" also exists here but is shared with Crystal Hollows - see AmbiguousZones.
 
         Add("Torrhus", // the second Galatea island - tab Area line reports "Torrhus Canyon" (its entry zone)
@@ -349,9 +352,23 @@ public static class SkyblockZones
 
         Add("Deep Caverns",
             "Deep Caverns", "Diamond Reserve", "Emerald Reserve", "Gold Reserve", "Gunpowder Mines",
-            "Lapis Quarry", "Obsidian Sanctuary", "Pigmen's Den", "Redstone Quarry", "Slimehill");
+            "Lapis Quarry", "Obsidian Sanctuary", "Pigmen's Den", "Redstone Quarry", "Slimehill",
+            // SkyBlock 0.28 "Mining Remastered" (2026-12-08) rebuilt the caverns into the Lapis Quarry, Redstone Caverns
+            // (with the Piglin's Den), Slimehill and Diamond Reserve layers. "Redstone Caverns" is a live scoreboard zone;
+            // the others are the wiki's sublocations (hypixelskyblock.minecraft.wiki/w/Deep_Caverns, 2026-12-08). The old
+            // names above stay: "Pigmen's Den", "Gunpowder Mines" and "Obsidian Sanctuary" are still reported.
+            "Redstone Caverns", "Piglin's Den", "Piglin's Den Bank", "Hidden Caverns", "Enchanted Cultgrounds",
+            "Enchanting Shop", "Cult Library", "Cult Baths", "Slimehold");
 
-        Add("Gold Mine", "Gold Mine");
+        // SkyBlock 0.28 (2026-12-08) rebuilt the Gold Mine into the Golemforge archipelago (Mining I, /warp golem): the
+        // Golemforge town in the centre, the Copper Mine, Iron Mine (Chapter I) and Gold Mine (Chapter II) islands and the
+        // Golemheart Mine. Those five are live scoreboard zones; the town's other sublocations are from the wiki
+        // (hypixelskyblock.minecraft.wiki/w/Golemforge, 2026-12-08). "Rock Petting Zoo", "Blacksmith" and "Library" are
+        // left out: the Deep Caverns and the Hub use the same names. "Golemforge" is both the island key and a zone (like
+        // "Crystal Hollows"): no task lists it to mean only the town.
+        Add("Golemforge",
+            "Golemforge", "Copper Mine", "Iron Mine", "Gold Mine", "Golemheart Mine",
+            "Pickaxes 'N More", "Poppy Garden", "Rusty's Closet", "Golemforge Bank", "Cole's Home", "The Mint");
 
         Add("Backwater Bayou", "Backwater Bayou");
 
@@ -439,7 +456,9 @@ public static class SkyblockZones
             ["Garden"] = ("/warp garden", WikiPageUrl("The Garden")),
             ["Backwater Bayou"] = ("/warp bayou", WikiPageUrl("Backwater Bayou")),
             ["Deep Caverns"] = ("/warp deep", WikiPageUrl("Deep Caverns")),
-            ["Gold Mine"] = ("/warp gold", WikiPageUrl("Gold Mine")),
+            // SkyBlock 0.28: the Gold Mine became a zone of the Golemforge ("Portal to the Golemforge", items API); /warp gold
+            // is kept by the game as an alias, /warp golem is the island's own warp
+            ["Golemforge"] = ("/warp golem", WikiPageUrl("Golemforge")),
             ["Rift"] = ("/warp rift", WikiPageUrl("The Rift")),
             ["Dungeon Hub"] = ("/warp dungeon_hub", WikiPageUrl("Dungeon Hub")),
             ["Kuudra"] = ("/warp kuudra", WikiPageUrl("Kuudra's Hollow")),

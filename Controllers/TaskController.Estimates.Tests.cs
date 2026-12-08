@@ -14,7 +14,7 @@ namespace Coflnet.Sky.PlayerState.Controllers;
 
 public class TaskControllerEstimatesTests
 {
-    private static TaskEstimator MakeEstimator(TaskRegistry registry, TaskAggregateService aggregates = null)
+    internal static TaskEstimator MakeEstimator(TaskRegistry registry, TaskAggregateService aggregates = null)
     {
         var session = new Moq.Mock<global::Cassandra.ISession>().Object;
         return new TaskEstimator(registry,
@@ -64,7 +64,9 @@ public class TaskControllerEstimatesTests
 
         var names = estimates.Select(e => e.TaskName).ToList();
         names.Should().NotContain(["Bazaar Purchases", "Auction Purchases", "Minion Collection", "Crimson Isle Mobs"]);
-        names.Should().BeEquivalentTo(registry.PublicMethodTasks.Select(t => t.GetDetectionSignature().MethodName));
+        // without tracked hours every estimate is formula-only, which opted-out tasks do not publish
+        names.Should().BeEquivalentTo(registry.PublicMethodTasks.Where(t => t.PublishesFormulaOnly)
+            .Select(t => t.GetDetectionSignature().MethodName));
         estimates.Should().OnlyContain(e => !string.IsNullOrEmpty(e.Description));
         estimates.Single(e => e.TaskName == "Diana").Description.Should().Be(new DianaTask().Description);
         estimates.Select(e => e.Type).Distinct().Should().Contain(TaskType.Active);

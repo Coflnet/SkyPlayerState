@@ -35,8 +35,9 @@ public sealed class PriceSet
     internal TimeSpan CacheTtl { get; }
     public PriceFingerprint Fingerprint { get; }
 
-    /// <summary>True when something other than the copper pseudo price and the NPC-priced blacklist is known.</summary>
-    public bool HasMarketPrices => Prices.Keys.Any(k => k != PseudoItems.COPPER && !VanillaPriceOverrides.IsBlacklisted(k));
+    /// <summary>True when something other than the copper and kill coin pseudo prices and the NPC-priced blacklist is known.</summary>
+    public bool HasMarketPrices => Prices.Keys.Any(k => k != PseudoItems.COPPER && k != PseudoItems.KILL_COINS
+        && !VanillaPriceOverrides.IsBlacklisted(k));
 }
 
 /// <summary>Identifies a price list: pods with the same hash value items alike.</summary>

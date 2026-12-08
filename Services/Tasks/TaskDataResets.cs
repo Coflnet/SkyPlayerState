@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Coflnet.Sky.PlayerState.Tasks;
 
@@ -26,7 +27,33 @@ public static class TaskDataResets
     /// </summary>
     public static readonly DateTime YogAndBalCutoff = new(2026, 11, 11, 0, 0, 0, DateTimeKind.Utc);
 
-    private static readonly Dictionary<string, DateTime> Cutoffs = new(StringComparer.OrdinalIgnoreCase)
+    /// <summary>
+    /// SkyBlock 0.28 "Mining Remastered" went live on 2026-12-08 (deploy announced for 13:00 UTC, 15:00 UTC is the safe side):
+    /// it rebuilt the Gold Mine into the Golemforge and the Deep Caverns into new layers, cut pure ore yields (5 to 4 items,
+    /// redstone and lapis up), halved the Lapis Zombie spawns and gave the Hub sea creatures and a 20 Fishing Speed base rod.
+    /// Data from before it no longer describes <see cref="MiningRemasteredTasks"/>. Aggregate rows are per day, so the 12-08
+    /// row (which mixes both sides) is skipped too and the community rates restart with 12-09; personal stats restart at the
+    /// instant. Declared before <see cref="Cutoffs"/>: static fields initialize in text order.
+    /// </summary>
+    public static readonly DateTime MiningRemasteredCutoff = new(2026, 12, 8, 15, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>
+    /// The tasks <see cref="MiningRemasteredCutoff"/> resets. Not reset: Coal Mining (its rate is the Crystal Hollows
+    /// route), Obsidian Mining (The End), Miner Zombie (Hunting) (same mobs) and the Dwarven Mines and Crystal Hollows tasks.
+    /// </summary>
+    internal static readonly string[] MiningRemasteredTasks =
+    [
+        "Iron Mining", "Gold Mining", "Lapis Mining", "Emerald Mining", "Redstone Mining", "Diamond Mining", "Cobblestone Mining",
+        "Lapis Zombie (Hunting)", "Water Fishing", "Water Fishing (Hunting)"
+    ];
+
+    /// <summary>Shown in the details of a reset task while its rows from before the cutoff can still exist (row TTL).</summary>
+    private const string MiningRemasteredNote =
+        "Community data restarted with the SkyBlock 0.28 update (2026-12-08), which changed this activity; older data is not used.";
+
+    private static readonly TimeSpan RowTtl = TimeSpan.FromDays(14);
+
+    private static readonly Dictionary<string, DateTime> Cutoffs = WithMiningRemastered(new(StringComparer.OrdinalIgnoreCase)
     {
         { "Fossil Excavation", new DateTime(2026, 10, 26, 0, 0, 0, DateTimeKind.Utc) },
         // the old AFK check (rare pool in the bucket rate) dropped normal sessions and kept the lucky ones: 96% rare value
@@ -42,8 +69,26 @@ public static class TaskDataResets
         // stockpile moves credited as claims before KuudraRewardAttribution.HasClaimEvidence (2026-11-28): 2000 teeth and a
         // 382M untraced rare pool in 4.5 hours, mostly 5 players moving storage (77M/h shown); 11-29 for the deploy day
         { "Kuudra T5", new DateTime(2026, 11, 29, 0, 0, 0, DateTimeKind.Utc) }
-    };
+    });
+
+    private static Dictionary<string, DateTime> WithMiningRemastered(Dictionary<string, DateTime> cutoffs)
+    {
+        foreach (var task in MiningRemasteredTasks)
+            cutoffs[task] = MiningRemasteredCutoff;
+        return cutoffs;
+    }
 
     public static bool IsBeforeReset(string task, DateTime at)
         => task != null && Cutoffs.TryGetValue(task, out var cutoff) && at < cutoff;
+
+    /// <summary>
+    /// A details line telling the player why <paramref name="task"/>'s community data is young: only for a game update reset
+    /// (<see cref="MiningRemasteredTasks"/>) and only until its old rows expired. Null otherwise.
+    /// </summary>
+    public static string NoteFor(string task, DateTime now)
+    {
+        if (task == null || !MiningRemasteredTasks.Contains(task, StringComparer.OrdinalIgnoreCase))
+            return null;
+        return now < MiningRemasteredCutoff + RowTtl ? MiningRemasteredNote : null;
+    }
 }

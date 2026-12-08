@@ -86,6 +86,14 @@ public class TaskEstimate
     /// price (costs unchanged), see <see cref="TaskSellAnalysis"/>. Null when no published drop is a bazaar product.
     /// </summary>
     public double? InstaSellCoinsPerHour { get; set; }
+    /// <summary>
+    /// Completed runs per tracked hour measured from the task's run counter (the Catacombs floors: DUNGEON_RUN, one per
+    /// "The Catacombs - Floor X" chat header), in the same counts and hours as <see cref="Drops"/>. Null for a task
+    /// without a run counter or without enough runs counted.
+    /// </summary>
+    public double? RunsPerHour { get; set; }
+    /// <summary>Reward chests opened for coins per tracked hour (DUNGEON_PAID_CHEST), null when the task counts none.</summary>
+    public double? PaidChestsPerHour { get; set; }
     /// <summary>How long one hour's bazaar loot takes to sell through sell offers, null without demand data.</summary>
     public TaskSellTime SellTime { get; set; }
     /// <summary>
@@ -106,6 +114,8 @@ public class TaskEstimate
         EventBonusCoinsPerHour *= factor;
         TopPlayersCoinsPerHour *= factor;
         BestZoneCoinsPerHour *= factor;
+        RunsPerHour *= factor;
+        PaidChestsPerHour *= factor;
         foreach (var drop in Drops ?? [])
         {
             drop.RatePerHour *= factor;

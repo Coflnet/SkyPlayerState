@@ -63,13 +63,32 @@ internal static class FishingEvidence
         LavaBaseDrops.Concat(LavaSeaCreatureShards)
             .Concat(TrophyFishSpecies.SelectMany(species => Tiers.Select(tier => $"{species}_{tier}"))));
 
-    // Real baits spent in the fishing zones of the 2026-11-27..29 replay, and the interchangeable salts.
+    // Real baits spent in the fishing zones of the 2026-11-27..29 replay, and the interchangeable salts. SkyBlock 0.28
+    // (2026-12-08, items API) added the rarity baits COMMON_/UNCOMMON_/RARE_/MYTHIC_BAIT and renamed DARK_BAIT to Epic Bait,
+    // LIGHT_BAIT to Legendary Bait and MINNOW_BAIT to Basic Bait (tags unchanged).
     public static readonly HashSet<string> Baits =
     [
         "BLESSED_BAIT", "CARROT_BAIT", "CORRUPTED_BAIT", "DARK_BAIT", "FISH_BAIT", "FROZEN_BAIT", "GLOWY_CHUM_BAIT",
         "HOT_BAIT", "HOTSPOT_BAIT", "ICE_BAIT", "LIGHT_BAIT", "MINNOW_BAIT", "SHARK_BAIT", "SPIKED_BAIT",
-        "SPOOKY_BAIT", "TREASURE_BAIT", "WHALE_BAIT", "WOODEN_BAIT", "WORM_BAIT"
+        "SPOOKY_BAIT", "TREASURE_BAIT", "WHALE_BAIT", "WOODEN_BAIT", "WORM_BAIT",
+        "COMMON_BAIT", "UNCOMMON_BAIT", "RARE_BAIT", "MYTHIC_BAIT"
+        // Not the 0.28 bait boxes (BOX_OF_FISHING_BAIT_*, 160 baits each): the baits are booked as spent when used (a live
+        // Fishing Outpost period had -1 Box of Whale Bait next to -3 Whale Bait), so charging the opened box too would count
+        // the same baits twice.
     ];
+
+    /// <summary>
+    /// Drops of the Hub sea creatures added by SkyBlock 0.28 (Fishing I, Fishing Outpost): Sea Walker (Walker Scute), Sea
+    /// Archer (Soggy Skull), Sea Leech (Leech Sucker), Outpost Protector (Wilted Rose, still tagged ENDSTONE_ROSE), Hub Guardian
+    /// (Glistening Scale) and Water Hydra (Hydra Heart, Water Hydra Head). Tags from the items API; all of them were seen in live
+    /// Fishing Outpost periods on 2026-12-08. Raw Cod, Enchanted Raw Cod and Sponge are already <see cref="Water"/> evidence.
+    /// </summary>
+    public static readonly HashSet<string> HubSeaCreatures =
+        ["WALKER_SCUTE", "SOGGY_SKULL", "LEECH_SUCKER", "ENDSTONE_ROSE", "GLISTENING_SCALE", "HYDRA_HEART", "WATER_HYDRA_HEAD"];
+
+    /// <summary>Water evidence plus the Hub sea creature drops, for the tasks fishing the Hub.</summary>
+    public static readonly HashSet<string> HubWater = new(Water.Concat(HubSeaCreatures));
+
     // The consumed Lushlilac Bonbons. The raw Lushlilac flower is their crafting input (and Birries loot), not a salt.
     public static readonly HashSet<string> Salts =
         ["LUSHLILAC_BONBON", "PRIME_LUSHLILAC_BONBON", "EXALTED_LUSHLILAC_BONBON"];
@@ -99,9 +118,14 @@ internal static class SpookyFishingEvidence
     /// without any task.
     /// </summary>
     public static readonly HashSet<string> HuntingVeto = Exclusive;
-    /// <summary>Optional extras that raise the matched value over plain Water Fishing.</summary>
-    public static readonly HashSet<string> Evidence = new(FishingEvidence.Water)
+    /// <summary>
+    /// Optional extras that raise the matched value over plain Water Fishing. Must hold everything Water Fishing detects,
+    /// the Hub sea creature drops of SkyBlock 0.28 included, or a pricey Leech Sucker would hand a spooky period to it.
+    /// </summary>
+    public static readonly HashSet<string> Evidence = new(FishingEvidence.HubWater)
         { "GREEN_CANDY", "PURPLE_CANDY", "PUMPKIN", "ENCHANTED_PUMPKIN", "SPOOKY_BAIT" };
+    /// <summary>Rare drops of the Hub-side spooky tasks: the spooky sea creatures plus the Hub's own (SkyBlock 0.28).</summary>
+    public static readonly HashSet<string> HubRareDrops = new(DeclaredLoot.SpookySeaCreatures.Concat(FishingEvidence.HubSeaCreatures));
 }
 
 // ── Base for all fishing tasks with shared metadata ──
@@ -214,7 +238,7 @@ public class SpookyFishingTask : BaseFishingTask
     public override SkyblockEvent RequiredEvent => SkyblockEvents.SpookyFestival;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Spooky_Festival";
     protected override string MethodName => "Spooky Fishing";
-    protected override HashSet<string> RareDrops => DeclaredLoot.SpookySeaCreatures;
+    protected override HashSet<string> RareDrops => SpookyFishingEvidence.HubRareDrops;
     // Spooky sea creatures spawn wherever water fishing works (Spooky Festival is not a zone).
     // Backwater Bayou has its own task (SpookyBayouFishingTask): 62.8M/h at its hotspots vs 28.5M here.
     protected override HashSet<string> Locations => ["Hub", "Village", "Forest", "Birch Park", "The Park", "Spider's Den", "Crystal Hollows"];
@@ -363,7 +387,7 @@ public class CrimsonFishingTask : BaseFishingTask
 /// <summary>
 /// Solo lava fishing loot of a nearly maxed Fishing 45 setup, derived from the sea creature weights on the wiki.
 /// Assumptions: 900 catches/h with 100% Sea Creature Chance (every catch is a sea creature, killed within
-/// about 4 s), no Whale/Light/Dark Bait weight bonus, no double hook, no party, base drop chances and no Magic Find
+/// about 4 s), no Whale/Legendary/Epic Bait weight bonus, no double hook, no party, base drop chances and no Magic Find
 /// scaling. Each creature spawns with weight/total of the pool, the drops are the wiki table of that creature.
 /// Not modelled: Plhlegblast (own pool), Fiery Scuttler (hotspot only, see <see cref="CrimsonHotspotFishingTask"/>),
 /// trophy fish (soulbound, only filleted for Magmafish), Carmine Dye (1 in 25,000 or rarer), the coins and
@@ -467,8 +491,10 @@ public class FestivalFishingTask : BaseFishingTask
     // Only a shark drop proves the festival (the other catches are ordinary water fishing); the shark loot is event-only
     // (EventOnlyLoot), so no other fishing task keeps it. The default priority is enough: the teeth outvalue the water fish.
     protected override HashSet<string> DetectionItems => EventOnlyLoot.FishingFestival;
-    protected override HashSet<string> EvidenceItems => FishingEvidence.Water;
-    protected override HashSet<string> RareDrops => [.. DeclaredLoot.SeaCreatures, .. EventOnlyLoot.FishingFestival];
+    // HubWater: the Hub sea creature drops (SkyBlock 0.28) must not out-value the sharks for plain Water Fishing
+    protected override HashSet<string> EvidenceItems => FishingEvidence.HubWater;
+    protected override HashSet<string> RareDrops =>
+        [.. DeclaredLoot.SeaCreatures, .. FishingEvidence.HubSeaCreatures, .. EventOnlyLoot.FishingFestival];
     protected override string HowTo =>
         "During the Fishing Festival (Marina's perk, the first three days of a SkyBlock month) sharks bite in every water pond. "
         + "Fish in the Hub, The Park, the Spider's Den, Backwater Bayou or the Galatea water and kill the sharks for Shark Fins and Shark Teeth. Sell them on the Bazaar.";
@@ -659,12 +685,15 @@ public class WaterFishingTask : BaseFishingTask
     protected override HashSet<string> Locations => ["Hub", "Village", "Forest", "Birch Park", "The Park", "Spider's Den"];
     // Water evidence (2026-09 finding: 288 periods matched here, only ~10 with any fish - it was
     // swallowing Hub Auction House/Bazaar Alley purchases, zombie slayer at Crypts/Graveyard, and
-    // farming at Farm).
-    protected override string Where => "Village";
+    // farming at Farm). SkyBlock 0.28 gave the Hub sea creatures from Fishing I and a Fishing Outpost (Angler Marvin):
+    // their drops are evidence too, and the outpost is where Hub fishing happens now (live periods, 2026-12-08).
+    protected override string Where => "Fishing Outpost";
     protected override string HowTo =>
-        "Use /warp hub and fish in any pond of the Hub, most often at the Village, or in the Spider's Den. "
-        + "Any water rod works; Fish Bait from the Bazaar speeds it up. Sell the Raw Fish and other catches on the Bazaar.";
-    protected override HashSet<string> DetectionItems => FishingEvidence.Water;
+        "Use /warp hub and fish at the Fishing Outpost or any other pond of the Hub, or in the Spider's Den. "
+        + "Any water rod works; bait speeds it up. Sea creatures bite from Fishing I: kill them for Walker Scutes, Soggy Skulls, "
+        + "Leech Suckers, Wilted Roses, Glistening Scales and Hydra Hearts. Sell the Raw Fish and the drops on the Bazaar.";
+    protected override HashSet<string> DetectionItems => FishingEvidence.HubWater;
+    protected override HashSet<string> RareDrops => new(DeclaredLoot.SeaCreatures.Concat(FishingEvidence.HubSeaCreatures));
     protected override bool ExcludeShardItems => true;
     protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200)];
 }
@@ -761,7 +790,7 @@ public class SpookyFishingHuntingTask : BaseFishingTask
 {
     public override SkyblockEvent RequiredEvent => SkyblockEvents.SpookyFestival;
     protected override string MethodName => "Spooky Fishing (Hunting)";
-    protected override HashSet<string> RareDrops => DeclaredLoot.SpookySeaCreatures;
+    protected override HashSet<string> RareDrops => SpookyFishingEvidence.HubRareDrops;
     // See SpookyFishingTask.
     protected override HashSet<string> Locations => ["Hub", "Village", "Forest", "Birch Park", "The Park", "Spider's Den", "Crystal Hollows"];
     protected override HashSet<string> DetectionItems => SpookyFishingEvidence.Exclusive;
@@ -884,10 +913,11 @@ public class MoongladeSeaCreaturesHuntingTask : BaseFishingTask
     // https://hypixelskyblock.minecraft.wiki/w/Charm_Chance
     // https://hypixelskyblock.minecraft.wiki/w/The_Loch_Emperor
     // https://hypixelskyblock.minecraft.wiki/w/Nessie#Loot_Sharing
-    // Diver Fragments: production pooled 1.06/h with a median of 0; 2/h would mean about 10 Loch Emperors an hour.
+    // Diver Fragments: reseeded 2026-12-08 to the live pooled 4.64/h (44.6 h, 47 players; batch-4 audit). Since 0.27.3
+    // Magic Find applies to the 20% skull drop of The Loch Emperor, so the older 1.06/h pool no longer holds.
     protected override List<MethodDrop> FormulaDrops =>
     [
-        new("DIVER_FRAGMENT", 1), new("ENCHANTED_MANGROVE_LOG", 250), new("ENCHANTED_SEA_LUMIES", 35), new("SEA_LUMIES", 3500),
+        new("DIVER_FRAGMENT", 4.6), new("ENCHANTED_MANGROVE_LOG", 250), new("ENCHANTED_SEA_LUMIES", 35), new("SEA_LUMIES", 3500),
         new("SHARD_NESSIE", 20), new("SHARD_SEA_EMPEROR", 35), new("SHARD_TADGANG", 18), new("SHARD_ENT", 14),
         new("SHARD_WETWING", 25), new("SHARD_SEA_ARCHER", 30), new("WET_WATER", 10), new("MANGCORE", 0.6)
     ];
@@ -944,13 +974,15 @@ public class WaterFishingHuntingTask : BaseFishingTask
     protected override string MethodName => "Water Fishing (Hunting)";
     protected override HashSet<string> Locations => ["Hub", "Village", "Forest", "Birch Park", "The Park", "Spider's Den"];
     // Crystal Hollows has its own task (CrystalHollowsFishingHuntingTask). Water evidence (2026-09 finding: this task absorbed Bazaar Alley shard purchases).
-    protected override HashSet<string> DetectionItems => FishingEvidence.Water;
+    // The Hub sea creatures (SkyBlock 0.28) drop shards too (Water Hydra shards in a live Fishing Outpost period, 2026-12-08).
+    protected override HashSet<string> DetectionItems => FishingEvidence.HubWater;
+    protected override HashSet<string> RareDrops => new(DeclaredLoot.SeaCreatures.Concat(FishingEvidence.HubSeaCreatures));
     // Spooky Festival fishing runs in the same zones and also yields shards: its drops send the period to Spooky Fishing
     protected override Dictionary<string, HashSet<string>> ZoneExcludedItems =>
         Locations.ToDictionary(zone => zone, _ => SpookyFishingEvidence.HuntingVeto.Union(EventOnlyLoot.FishingFestival).ToHashSet());
     protected override bool RequireShardItems => true;
     protected override string HowTo =>
-        "Use /warp hub and fish in any pond of the Hub, most often at the Village, or in the Spider's Den. "
+        "Use /warp hub and fish at the Fishing Outpost or any other pond of the Hub, or in the Spider's Den. "
         + "Use a Salt from the Bazaar before you kill a sea creature: your Charm Chance decides whether you get its shard. Sell the shards on the Bazaar.";
     protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200)];
 }

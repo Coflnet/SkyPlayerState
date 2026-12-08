@@ -825,6 +825,62 @@ public class CollectionListenerInventoryTests
             state.ExtractedInfo.LastDungeonFloorAt, state.ExtractedInfo.LastLocationChange).Should().Be("The Catacombs (F7)");
     }
 
+    /// <summary>
+    /// Regression (batch 4 audit): a bulk claim at Croesus goes through runs of several floors in one Dungeon Hub period
+    /// (production 2026-12-08: M1 and M3 back to back). The period resolved to the last floor whose menu was opened, so the
+    /// earlier floor's loot was credited to it. Opening another floor's menu now ends the claim period first.
+    /// </summary>
+    [Test]
+    public async Task CroesusBulkClaim_CreditsEachFloorItsOwnLoot()
+    {
+        var (state, stored, Process) = PeriodHarness(new() { { "FUMING_POTATO_BOOK", 1_500_000 }, { "ENCHANTED_COBBLESTONE", 1_000 } });
+        state.ExtractedInfo.CurrentLocation = "Dungeon Hub";
+        var cobble = StackableItem("ENCHANTED_COBBLESTONE", 64);
+        await Process(View("Master Catacombs - Floor I", CroesusMenu("").Items, cobble));
+        // the M1 chest's loot lands in the inventory
+        await Process(View("", new(), cobble, StackableItem("FUMING_POTATO_BOOK", 1)));
+        stored.Should().BeEmpty();
+
+        await Process(View("Master Catacombs - Floor III", CroesusMenu("").Items, cobble, StackableItem("FUMING_POTATO_BOOK", 1)));
+
+        stored.Should().ContainSingle();
+        stored[0].Location.Should().Be("The Catacombs (M1)");
+        stored[0].ItemsCollected.Should().BeEquivalentTo(new Dictionary<string, int> { { "FUMING_POTATO_BOOK", 1 } });
+        state.ExtractedInfo.LastDungeonFloor.Should().Be("The Catacombs (M3)");
+        Tasks.DungeonRewardAttribution.ResolveLocation("Dungeon Hub", state.ExtractedInfo.LastDungeonFloor,
+            state.ExtractedInfo.LastDungeonFloorAt, state.ExtractedInfo.LastLocationChange).Should().Be("The Catacombs (M3)");
+    }
+
+    [Test]
+    public async Task CroesusMenuOfTheSameFloor_KeepsTheClaimPeriod()
+    {
+        var (state, stored, Process) = PeriodHarness(new() { { "FUMING_POTATO_BOOK", 1_500_000 }, { "ENCHANTED_COBBLESTONE", 1_000 } });
+        state.ExtractedInfo.CurrentLocation = "Dungeon Hub";
+        var cobble = StackableItem("ENCHANTED_COBBLESTONE", 64);
+        await Process(View("Master Catacombs - Floor I", CroesusMenu("").Items, cobble));
+        await Process(View("", new(), cobble, StackableItem("FUMING_POTATO_BOOK", 1)));
+
+        await Process(View("Master Catacombs - Floor I", CroesusMenu("").Items, cobble, StackableItem("FUMING_POTATO_BOOK", 1)));
+
+        stored.Should().BeEmpty();
+        state.ItemsCollectedRecently.Should().ContainKey("FUMING_POTATO_BOOK");
+    }
+
+    [Test]
+    public void ClaimOfAnotherFloor_NeedsTheHubAPreviousFloorAndPendingLoot()
+    {
+        var loot = new Dictionary<string, int> { ["FUMING_POTATO_BOOK"] = 1 };
+        var info = new ExtractedInfo { CurrentLocation = "Dungeon Hub", LastDungeonFloor = "The Catacombs (M1)" };
+
+        CollectionListener.IsClaimOfAnotherFloor(info, "The Catacombs (M3)", loot).Should().BeTrue();
+        CollectionListener.IsClaimOfAnotherFloor(info, "The Catacombs (M1)", loot).Should().BeFalse("same floor");
+        CollectionListener.IsClaimOfAnotherFloor(info, "The Catacombs (M3)", new()).Should().BeFalse("nothing claimed yet");
+        CollectionListener.IsClaimOfAnotherFloor(new ExtractedInfo { CurrentLocation = "Dungeon Hub" }, "The Catacombs (M3)", loot)
+            .Should().BeFalse("no earlier floor");
+        CollectionListener.IsClaimOfAnotherFloor(new ExtractedInfo { CurrentLocation = "The Garden", LastDungeonFloor = "The Catacombs (M1)" },
+            "The Catacombs (M3)", loot).Should().BeFalse("not at Croesus");
+    }
+
     [Test]
     public async Task CroesusMenuOutsideDungeonHub_KeepsTheNowStamp()
     {

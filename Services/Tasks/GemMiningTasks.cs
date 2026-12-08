@@ -167,7 +167,8 @@ public class CoalMiningTask : BaseMiningTask
 {
     protected override string MethodName => "Coal Mining";
     // Crystal Hollows is left out: coal there is lava fishing/powder mining junk. Only the Magma Fields route is back.
-    protected override HashSet<string> Locations => ["Dwarven Mines", "Coal Mine", "Gold Mine", "Magma Fields"];
+    // "Golemforge" (SkyBlock 0.28) replaced the Gold Mine island: coal is one of its resources (wiki Golemforge, 2026-12-08)
+    protected override HashSet<string> Locations => ["Dwarven Mines", "Coal Mine", "Golemforge", "Magma Fields"];
     // coal ore in the Glacite Tunnels is mined along with the tunnel ores: those sessions are tunnel mining
     protected override HashSet<string> ExcludedZones => [.. SkyblockZones.GlaciteTunnelZones];
     protected override HashSet<string> DetectionItems => ["COAL", "ENCHANTED_COAL", "ENCHANTED_COAL_BLOCK"];
@@ -198,19 +199,28 @@ public class DiamondMiningTask : BaseMiningTask
 public class RedstoneMiningTask : BaseMiningTask
 {
     protected override string MethodName => "Redstone Mining";
-    protected override HashSet<string> Locations => ["Dwarven Mines", "Deep Caverns", "Pigmen's Den"];
+    // SkyBlock 0.28 renamed the redstone layer to the Redstone Caverns with the Piglin's Den; "Pigmen's Den" is still reported
+    protected override HashSet<string> Locations => ["Dwarven Mines", "Deep Caverns", "Redstone Caverns", "Piglin's Den", "Pigmen's Den"];
     protected override HashSet<string> DetectionItems => ["REDSTONE", "ENCHANTED_REDSTONE", "ENCHANTED_REDSTONE_BLOCK"];
     protected override List<MethodDrop> FormulaDrops => [new("ENCHANTED_REDSTONE", 400), new("ENCHANTED_REDSTONE_BLOCK", 20)];
-    protected override string HowTo => "Mine redstone ore blocks in the Deep Caverns or Pigmen's Den with a pickaxe.";
+    protected override string HowTo => "Mine redstone ore blocks in the Redstone Caverns (with the Piglin's Den) of the Deep Caverns with a pickaxe.";
     protected override double ActionsPerHour => 3800;
 }
 public class CobblestoneMiningTask : BaseMiningTask
 {
     protected override string MethodName => "Cobblestone Mining";
-    protected override HashSet<string> Locations => ["Gold Mine", "Deep Caverns", "Coal Mine"];
+    // the Golemforge island (SkyBlock 0.28) replaced the Gold Mine: live periods of thousands of cobblestone come from its
+    // Golemheart Mine and town (2026-12-08)
+    protected override HashSet<string> Locations => ["Golemforge", "Deep Caverns", "Coal Mine"];
     protected override HashSet<string> DetectionItems => ["COBBLESTONE", "ENCHANTED_COBBLESTONE"];
+    // the Golemforge veins sit in stone: a period with their ore is that ore's task even while the raw ore has no price
+    // (RAW_COPPER/RAW_IRON/RAW_GOLD had none on 2026-12-08) and the cobblestone would out-value it
+    protected override Dictionary<string, HashSet<string>> ZoneExcludedItems => new()
+    {
+        ["Golemforge"] = [.. CopperMiningTask.Ores, .. IronMiningTask.Ores, .. GoldMiningTask.Ores]
+    };
     protected override List<MethodDrop> FormulaDrops => [new("ENCHANTED_COBBLESTONE", 600)];
-    protected override string HowTo => "Mine cobblestone in the Gold Mine or Coal Mine with a pickaxe.";
+    protected override string HowTo => "Mine cobblestone on the Golemforge (/warp golem) or in the Coal Mine of the Hub with a pickaxe.";
     protected override double ActionsPerHour => 5000;
 }
 public class ObsidianMiningTask : BaseMiningTask
@@ -646,14 +656,14 @@ public class MithrilMiningTask : BaseMiningTask
     protected override List<RequiredItem> RequiredItems =>
         [new() { ItemTag = "TITANIUM_DRILL_1", Name = "Titanium Drill DR-X355", Reason = "Breaking Power 7 drill - mines Mithril and Titanium fast" }];
     protected override string HowTo =>
-        "Mine Mithril ore (needs Mining XII and Breaking Power 4+ to unlock the Dwarven Mines) in the "
+        "Mine Mithril ore (the Dwarven Mines need the Heart of the Mountain from Deep Caverns Chapter IV, and Breaking Power 4+) in the "
         + "Rampart's Quarry, Royal Mines, Cliffside Veins, Lava Springs or Upper Mines - each ore drops "
         + "1-5 Mithril and Mithril Powder, and Titanium veins spawn alongside the Mithril.";
     protected override double ActionsPerHour => 3000;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Mithril_Ore";
     protected override List<TaskStep> Steps =>
     [
-        new() { Number = 1, Text = "Level Mining to XII - you need it (plus a pickaxe with Breaking Power 4+) to get into the Dwarven Mines." },
+        new() { Number = 1, Text = "Unlock the Heart of the Mountain (Deep Caverns Chapter IV) - you need it (plus a pickaxe with Breaking Power 4+) to get into the Dwarven Mines." },
         new() { Number = 2, Text = "Get a Titanium Drill DR-X355 (Breaking Power 7 drill - mines Mithril and Titanium fast)." },
         new() { Number = 3, Text = "Type /warp mines to get close.", OnClick = "/warp mines" },
         new() { Number = 4, Text = "Go to Rampart's Quarry, Cliffside Veins, Upper Mines or Lava Springs and look for the light-blue/blue Mithril veins.", OnClick = WikiUrl },
@@ -990,23 +1000,32 @@ public class FossilExcavationTask : BaseGlaciteMiningTask
 public class GoldMiningTask : BaseMiningTask
 {
     protected override string MethodName => "Gold Mining";
-    protected override HashSet<string> Locations => ["Gold Mine", "Gunpowder Mines", "Royal Mines", "Mines of Divan"];
-    protected override HashSet<string> DetectionItems => ["GOLD_INGOT", "GOLD_ORE", "ENCHANTED_GOLD", "ENCHANTED_GOLD_BLOCK"];
+    // "Golemforge" (SkyBlock 0.28) covers its Gold Mine zone; without a Smelting Talisman the veins drop Raw Gold (wiki
+    // Golemforge, items API RAW_GOLD, 2026-12-08)
+    protected override HashSet<string> Locations => ["Golemforge", "Gunpowder Mines", "Royal Mines", "Mines of Divan"];
+    internal static readonly string[] Ores = ["GOLD_INGOT", "GOLD_ORE", "RAW_GOLD", "ENCHANTED_GOLD", "ENCHANTED_GOLD_BLOCK"];
+    protected override HashSet<string> DetectionItems => [.. Ores];
     protected override List<MethodDrop> FormulaDrops => [new("GOLD_INGOT", 800)];
     // Mines of Divan (Crystal Hollows) is where the gold is actually mined; the Gold Mine and the others stay detected.
     protected override string Where => "Mines of Divan";
     protected override string HowTo =>
         "Mine gold ore in the Mines of Divan in the Crystal Hollows with a pickaxe. "
-        + "The Gold Mine, Gunpowder Mines and Royal Mines work too.";
+        + "The Gold Mine of the Golemforge (after Golemforge Chapter II), the Gunpowder Mines and the Royal Mines work too.";
     protected override double ActionsPerHour => 800;
 }
 public class IronMiningTask : BaseMiningTask
 {
     protected override string MethodName => "Iron Mining";
-    protected override HashSet<string> Locations => ["Gold Mine", "Gunpowder Mines", "Royal Mines"];
-    protected override HashSet<string> DetectionItems => ["IRON_INGOT", "IRON_ORE", "ENCHANTED_IRON", "ENCHANTED_IRON_BLOCK"];
+    // SkyBlock 0.28: the Iron Mine of the Golemforge (Chapter I) is "the primary source of Iron Ingots"; without a Smelting
+    // Talisman its veins drop Raw Iron (wiki Golemforge, items API RAW_IRON, 2026-12-08). The island key covers the zone.
+    protected override HashSet<string> Locations => ["Golemforge", "Gunpowder Mines", "Royal Mines"];
+    internal static readonly string[] Ores = ["IRON_INGOT", "IRON_ORE", "RAW_IRON", "ENCHANTED_IRON", "ENCHANTED_IRON_BLOCK"];
+    protected override HashSet<string> DetectionItems => [.. Ores];
     protected override List<MethodDrop> FormulaDrops => [new("IRON_INGOT", 450)];
-    protected override string HowTo => "Mine iron ore in the Gold Mine, Gunpowder Mines or Royal Mines with a pickaxe.";
+    protected override string Where => "Iron Mine";
+    protected override string HowTo =>
+        "Mine the iron veins in the Iron Mine of the Golemforge (/warp golem, opens with Golemforge Chapter I) with a pickaxe; "
+        + "a Smelting Talisman turns the Raw Iron into Iron Ingots. The Gunpowder Mines and Royal Mines work too.";
     protected override double ActionsPerHour => 450;
 }
 public class LapisMiningTask : BaseMiningTask
@@ -1038,4 +1057,55 @@ public class EmeraldMiningTask : BaseMiningTask
     protected override List<MethodDrop> FormulaDrops => [new("EMERALD", 1300)];
     protected override string HowTo => "Mine emerald ore in Slimehill with a pickaxe.";
     protected override double ActionsPerHour => 1300;
+}
+
+// ── Golemforge (SkyBlock 0.28 "Mining Remastered", 2026-12-08) ──
+/// <summary>
+/// Copper from the Golemforge, the first mining island since SkyBlock 0.28 (items API: new COPPER_INGOT collection, RAW_COPPER,
+/// COPPER_ORE, ENCHANTED_COPPER_INGOT/_BLOCK). The Copper Mine is open by default and "the primary source of Copper Ingots";
+/// its veins drop Raw Copper unless a Smelting Talisman is held (wiki Copper_Mine/Golemforge, 2026-12-08). Live periods of
+/// the release day hold copper at the Copper Mine (up to 55k ingots) and a few ingots in the town (Golemforge).
+/// No formula seed: neither the wiki nor the patch notes give a rate, so the estimate waits for community data.
+/// A negative Raw Copper count (smelted at a furnace) is no mining evidence. The veins sit in stone: Cobblestone Mining is
+/// vetoed on the Golemforge for a period holding copper (see CobblestoneMiningTask.ZoneExcludedItems), so a copper period
+/// is Copper Mining even while Raw Copper has no price, and a cobblestone period without copper stays Cobblestone Mining.
+/// </summary>
+public class CopperMiningTask : BaseMiningTask
+{
+    protected override string MethodName => "Copper Mining";
+    /// <summary>The stone broken next to the Golemforge's ores (see GolemheartMiningTask).</summary>
+    internal static readonly string[] GolemforgeCobblestone = ["COBBLESTONE", "ENCHANTED_COBBLESTONE"];
+    internal static readonly string[] Ores =
+        ["COPPER_INGOT", "RAW_COPPER", "COPPER_ORE", "COPPER_BLOCK", "ENCHANTED_COPPER_INGOT", "ENCHANTED_COPPER_BLOCK"];
+    protected override HashSet<string> Locations => ["Golemforge"];
+    protected override HashSet<string> DetectionItems => [.. Ores];
+    protected override string Where => "Copper Mine";
+    protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Copper_Mine";
+    protected override string HowTo =>
+        "Use /warp golem (Mining I) and mine the copper veins in the Copper Mine with a pickaxe. Without a Smelting Talisman "
+        + "they drop Raw Copper, with one Copper Ingots. Compact them into Enchanted Copper Ingots and sell them on the Bazaar, "
+        + "or spend them at Golemsmith Gertrude on Copper Engines.";
+}
+
+/// <summary>
+/// Golemheart Chambers from the Golemheart Mine of the Golemforge: connect magma to a Golemheart with a pickaxe, then trace its
+/// pattern with a Golemheart Ripper (was the Rookie Pickaxe, ROOKIE_PICKAXE) or Golemheart Extractor (was the Lapis Pickaxe,
+/// LAPIS_PICKAXE); 9 chambers make a Reassembled Golemheart (GOLEMHEART), which Golemsmith Gertrude takes for engines and
+/// the Copper Golem pet (wiki Golemheart_Mine, items API, 2026-12-08). The miner breaks cobblestone on the way, so in the
+/// Golemheart Mine cobblestone detects this task too and the priority wins the tie with Cobblestone Mining: a session that
+/// found no chamber must count here, or the rate would only come from the lucky ones (selection on outcome, see the
+/// Crystal Nucleus reset in TaskDataResets). No formula seed (no rate published yet).
+/// </summary>
+public class GolemheartMiningTask : BaseMiningTask
+{
+    protected override string MethodName => "Golemheart Mining";
+    protected override HashSet<string> Locations => ["Golemheart Mine"];
+    protected override HashSet<string> DetectionItems => ["GOLEMHEART_CHAMBER", "GOLEMHEART", .. CopperMiningTask.GolemforgeCobblestone];
+    protected override int Priority => 1;
+    protected override string Where => "Golemheart Mine";
+    protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Golemheart_Mine";
+    protected override string HowTo =>
+        "Use /warp golem (Mining I) and go to the Golemheart Mine. Connect the magma to a Golemheart with your pickaxe, then "
+        + "trace the pattern on it with a Golemheart Ripper or Golemheart Extractor to extract a Golemheart Chamber. "
+        + "Nine chambers make a Reassembled Golemheart; sell either on the Bazaar or spend them at Golemsmith Gertrude.";
 }

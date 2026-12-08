@@ -86,6 +86,23 @@ public class TaskCountTruncationTests
     }
 }
 
+public class IslandTrackerCostFoldTests
+{
+    [Test]
+    public void IslandTrackerFold_DropsSlayerQuestCost_ButKeepsOtherCosts()
+    {
+        var period = new Dictionary<string, int>
+        {
+            [PseudoItems.SLAYER_QUEST_COST] = -2_000_000, [PseudoItems.DUNGEON_CHEST_COST] = -5_000_000, ["WOLF_TOOTH"] = 10
+        };
+
+        var owned = TaskPeriodFolder.FilterOwnedItems(period, null);
+
+        owned.Should().NotContainKey(PseudoItems.SLAYER_QUEST_COST);
+        owned.Should().ContainKey(PseudoItems.DUNGEON_CHEST_COST);
+    }
+}
+
 public class TaskEstimatorDropSourceTests
 {
     [Test]

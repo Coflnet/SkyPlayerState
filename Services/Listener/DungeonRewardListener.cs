@@ -175,6 +175,19 @@ public static class DungeonRewardChestParser
         return FallbackCosts.GetValueOrDefault((bucket, chestType), 0);
     }
 
+    /// <summary>
+    /// Base coin cost of the best paid chest a floor ("F1".."M7") offers, before the surcharge its loot adds: Bedrock
+    /// (2,000,000) from Floor V and on every Master floor, else Obsidian from the fallback table. 0 for an unknown floor.
+    /// </summary>
+    internal static long TopChestBaseCost(string floorLabel)
+    {
+        if (floorLabel is not { Length: 2 } || floorLabel[0] is not ('F' or 'M') || floorLabel[1] is < '1' or > '7')
+            return 0;
+        if (floorLabel[0] == 'M' || floorLabel[1] >= '5')
+            return FallbackCost("Bedrock Chest", null);
+        return FallbackCost("Obsidian Chest", $"The Catacombs ({floorLabel})");
+    }
+
     private static List<string> ExtractSection(string[] lines, string header)
     {
         var result = new List<string>();
@@ -396,6 +409,9 @@ public class DungeonRewardListener : UpdateListener
         {
             var cost = (int)Math.Min(pending.CostCoins, int.MaxValue);
             Tasks.ItemCountMath.Add(collected, Tasks.PseudoItems.DUNGEON_CHEST_COST, -(long)cost);
+            // Kuudra paid chests are counted by their key (KUUDRA_PAID_CHEST); this counts the Catacombs ones
+            if (!IsKuudraPaidCharge(pending))
+                Tasks.ItemCountMath.Add(collected, Tasks.PseudoItems.DUNGEON_PAID_CHEST, -1);
             Logger.LogInformation("Dungeon chest cost {cost} charged to {playerId} for {chest} (floor {floor})",
                 pending.CostCoins, args.currentState.PlayerId, pending.ChestType, pending.Floor);
         }

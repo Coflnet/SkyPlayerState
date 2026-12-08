@@ -37,10 +37,10 @@ public class AreaRequirementsTests
     [Test]
     public void TheBaseCampIsGatedLikeTheGlaciteTunnels()
     {
-        Labels("Glacite Tunnels", "Great Glacite Lake", "Dwarven Base Camp")
-            .Should().Equal("Mining 12", "Heart of the Mountain 7");
-        Labels("Dwarven Base Camp").Should().Equal("Mining 12", "Heart of the Mountain 7");
-        Labels("Fossil Research Center", "Dwarven Base Camp").Should().Equal("Mining 12", "Heart of the Mountain 7");
+        // SkyBlock 0.28: the Dwarven Mines need the Heart of the Mountain (tier 1) instead of Mining 12; tier 7 covers it
+        Labels("Glacite Tunnels", "Great Glacite Lake", "Dwarven Base Camp").Should().Equal("Heart of the Mountain 7");
+        Labels("Dwarven Base Camp").Should().Equal("Heart of the Mountain 7");
+        Labels("Fossil Research Center", "Dwarven Base Camp").Should().Equal("Heart of the Mountain 7");
     }
 
     [Test]
@@ -78,7 +78,7 @@ public class AreaRequirementsTests
     {
         var fossil = Public("Fossil Excavation");
 
-        fossil.AllRequirements.Select(r => (r.Label, r.Hard)).Should().Equal(("Mining 12", true), ("Heart of the Mountain 7", true));
+        fossil.AllRequirements.Select(r => (r.Label, r.Hard)).Should().Equal(("Heart of the Mountain 7", true));
     }
 
     [Test]
@@ -143,12 +143,11 @@ public class AreaRequirementsTests
             .GroupBy(x => x.islands[0]);
         foreach (var group in byIsland)
         {
-            var islandRequirements = AreaRequirements.ForZone(group.Key).Select(r => r.Label).ToList();
-            if (islandRequirements.Count == 0)
-                continue;
+            var islandRequirements = AreaRequirements.ForZone(group.Key);
             foreach (var (task, _) in group)
-                task.AllRequirements.Select(r => r.Label).Should()
-                    .Contain(islandRequirements, $"{task.GetDetectionSignature().MethodName} on {group.Key}");
+                foreach (var required in islandRequirements)
+                    task.AllRequirements.Should().Contain(r => r.Kind == required.Kind && r.Key == required.Key && r.Target >= required.Target,
+                        $"{task.GetDetectionSignature().MethodName} on {group.Key} needs {required.Label} or more");
         }
     }
 }

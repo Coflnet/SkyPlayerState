@@ -11,11 +11,14 @@ namespace Coflnet.Sky.PlayerState.Tasks;
 /// </summary>
 public class TaskBreakdownLine
 {
-    /// <summary>Stable key: "pests", "keys", "fight", "run_hour".</summary>
+    /// <summary>Stable key: "pests", "keys", "fight", "run_hour", "per_run", "profitable_chests" (see <see cref="DungeonRunLines"/>).</summary>
     public string Key { get; set; }
     /// <summary>Short display label, e.g. "From pests".</summary>
     public string Label { get; set; }
-    /// <summary>Coins per hour the line stands for (negative for a cost), already part of the task's rate.</summary>
+    /// <summary>
+    /// Coins per hour the line stands for (negative for a cost), already part of the task's rate; for a what-if line
+    /// ("profitable_chests") the rate it estimates instead, which is not part of the task's rate.
+    /// </summary>
     public double CoinsPerHour { get; set; }
     /// <summary>Tags behind the line, most valuable first; empty when it is not about items.</summary>
     public List<string> Items { get; set; } = [];
@@ -45,17 +48,20 @@ public static class BreakdownLines
     private static IEnumerable<TaskDropRate> Costs(TaskEstimate estimate)
         => (estimate.Drops ?? []).Where(d => d.RatePerHour < 0 && !PseudoItems.IsPseudo(d.ItemTag));
 
-    /// <summary>Value of pest loot (pest drops and pest shards) per hour on a crop task, labelled mayor dependent.</summary>
-    public static TaskBreakdownLine Pests(TaskEstimate estimate, MayorSnapshot mayor)
+    /// <summary>
+    /// Value of pest loot per hour on a crop task, labelled mayor dependent: pest drops, pest shards and the crop forms of
+    /// other crops than <paramref name="ownCropForms"/> (each pest drops its own crop, see <see cref="PestEvidence.CropDrops"/>).
+    /// </summary>
+    public static TaskBreakdownLine Pests(TaskEstimate estimate, MayorSnapshot mayor, IReadOnlySet<string> ownCropForms = null)
     {
         var pestDrops = Positive(estimate)
-            .Where(d => PestEvidence.Items.Contains(d.ItemTag) || PestEvidence.Shards.Contains(d.ItemTag))
+            .Where(d => IsPestLoot(d.ItemTag, ownCropForms))
             .OrderByDescending(d => d.ContributionPerHour).ToList();
         var perHour = pestDrops.Sum(d => d.ContributionPerHour);
         if (perHour <= 0)
             return null;
         bool? active = mayor == null ? null : mayor.HasPerk(PestMayorPerk);
-        var share = estimate.CoinsPerHour > 0 ? $", {Math.Round(perHour / estimate.CoinsPerHour * 100):0}% of the rate" : "";
+        var share = estimate.CoinsPerHour > 0 ? $", {Math.Min(100, Math.Round(perHour / estimate.CoinsPerHour * 100)):0}% of the rate" : "";
         var mayorNote = active switch
         {
             true => $"mayor dependent: {PestMayorPerk} is active now",
@@ -69,6 +75,10 @@ public static class BreakdownLines
             Note = $"From pests: +{Price(perHour)}/h{share} ({mayorNote})"
         };
     }
+
+    private static bool IsPestLoot(string tag, IReadOnlySet<string> ownCropForms)
+        => PestEvidence.Items.Contains(tag) || PestEvidence.Shards.Contains(tag)
+            || (ownCropForms != null && PestEvidence.IsOtherCropDrop(tag, ownCropForms));
 
     /// <summary>
     /// Key cost per hour of a Glacite Mineshaft. The loot of keyed corpses is not separated: the aggregate has no corpse type

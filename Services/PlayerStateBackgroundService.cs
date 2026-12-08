@@ -109,6 +109,8 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
         // ExtractedInfo.LastDungeonFloor which is only ever set by earlier ticks, never this one) -
         // registered early so its ordering relative to CollectionListener never matters either way.
         AddHandler<DungeonRewardListener>(UpdateMessage.UpdateKind.INVENTORY | UpdateMessage.UpdateKind.Scoreboard | UpdateMessage.UpdateKind.CHAT);
+        // before CollectionListener: the quest cost lands in the period the quest was started in
+        AddHandler<SlayerQuestListener>(UpdateMessage.UpdateKind.Scoreboard | UpdateMessage.UpdateKind.CHAT);
         AddHandler<ProfileSwitchListener>(UpdateMessage.UpdateKind.CHAT | UpdateMessage.UpdateKind.Tab);
         AddHandler<NucleusRunListener>(UpdateMessage.UpdateKind.CHAT);
         AddHandler<ProfileAndNameUpdate>(UpdateMessage.UpdateKind.CHAT | UpdateMessage.UpdateKind.INVENTORY);

@@ -38,6 +38,18 @@ public class CollectionAchievementTests
         Assert.That(args.currentState.UnlockedAchievements, Is.Empty);
     }
 
+    /// <summary>Coin counts are no farmed items: a 600k purse gain in The Mist or a 686k bazaar purchase unlocked Farmer.</summary>
+    [TestCase(Tasks.PseudoItems.PURSE_GAIN)]
+    [TestCase(Tasks.PseudoItems.BAZAAR_PURCHASE)]
+    public void CoinCounts_DoNotUnlockFarmer(string tag)
+    {
+        var args = ArgsFor(new StateObject());
+
+        CollectionListener.UnlockCollectionAchievements(args, new Dictionary<string, int> { [tag] = 600_000, ["SORROW"] = 1 });
+
+        Assert.That(args.currentState.UnlockedAchievements, Is.Empty);
+    }
+
     [Test]
     public void ManySmallCounts_DoNotSumTowardsFarmerThreshold()
     {

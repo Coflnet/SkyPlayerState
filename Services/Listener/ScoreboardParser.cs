@@ -16,7 +16,8 @@ public static class ScoreboardParser
     private static readonly Regex BitsRegex = new(@"Bits:\s*([\d,]+)", RegexOptions.Compiled);
     // "Copper: 3,416" (Garden), possibly followed by a gain suffix like " (+12)" which is ignored.
     // Pattern follows SkyHanni's ScoreboardPattern.copperPattern: "(?:§.)*Copper: (?:§.)*(?<copper>[\d,]+).*"
-    private static readonly Regex CopperRegex = new(@"Copper:\s*([\d,]+)", RegexOptions.Compiled);
+    // 0.28 renamed the Garden currency to "Brass"; both labels are read as the same currency.
+    private static readonly Regex CopperRegex = new(@"(?:Copper|Brass):\s*([\d,]+)", RegexOptions.Compiled);
 
     /// <summary>
     /// Coins in the players purse (or piggy bank), or null when no purse line is present.

@@ -44,7 +44,8 @@ public static class ModifierCost
         {
             "tool" => Single(step.To, pricing, $"Switch to {pricing.Name(step.To)}"),
             "armor" or "equipment" => Pieces(step, pricing),
-            "tool.reforge" => new ModifierPurchase(null, [], $"Reforge your tool to {Capitalize(step.To)}"),
+            // SkyBlock 0.28: every reforge needs Mining V ("+Basic Reforging", skills API 2026-12-08)
+            "tool.reforge" => new ModifierPurchase(null, [], $"Reforge your tool to {Capitalize(step.To)} (reforging needs Mining V)"),
             "pet" => new ModifierPurchase(null, [], $"Use a {PetText(step.To)} pet"),
             _ => new ModifierPurchase(null, [], $"Change {step.Component} to {step.To}")
         };

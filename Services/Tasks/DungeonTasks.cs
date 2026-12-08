@@ -76,7 +76,15 @@ public abstract class BaseDungeonTask : MethodTask
     // rerolling the end chest with a Kismet Feather, opening a second chest with a Dungeon Chest Key and skipping a puzzle
     // with an Architect's First Draft are the player's choice on any floor: a consumed one is a real cost of the run, but
     // has no formula rate (production: -27 keys on M5, -41 drafts)
-    protected override HashSet<string> ObservedCostItems => ["KISMET_FEATHER", "DUNGEON_CHEST_KEY", "ARCHITECT_FIRST_DRAFT"];
+    // DUNGEON_PAID_CHEST counts the chests opened for coins (worth nothing itself), kept like a consumed item so the
+    // aggregates hold it for PaidChestsPerHour
+    protected override HashSet<string> ObservedCostItems =>
+        ["KISMET_FEATHER", "DUNGEON_CHEST_KEY", "ARCHITECT_FIRST_DRAFT", PseudoItems.DUNGEON_PAID_CHEST];
+    protected override string RunCounterTag => PseudoItems.DUNGEON_RUN;
+    protected override string PaidChestCounterTag => PseudoItems.DUNGEON_PAID_CHEST;
+    /// <summary>Runs per hour, net per run and the "open only profitable chests" estimate, see <see cref="DungeonRunLines"/>.</summary>
+    protected override IEnumerable<TaskBreakdownLine> BreakdownLinesFor(TaskEstimate estimate, MayorSnapshot mayor)
+        => DungeonRunLines.For(estimate, Services.DungeonRewardChestParser.TopChestBaseCost(FloorLabel));
     // the floor's chest loot (RNG meter list): the rare pool may only hold what the floor's chests give
     // plus the Dungeon Chest Key, which Dungeon Secrets drop (0.6%) from Floor IV on (wiki Dungeon_Chest_Key): gained
     // there it is loot, not a supply; bought in the same period it still is one (TaskPeriodFolder.IsBoughtInput)
@@ -302,6 +310,7 @@ public class M7Task : BaseDungeonTask
     /// An inference from forum reports, not a measured value. FormulaDrops are per hour, so
     /// anything that is per run is multiplied by this.
     /// </summary>
+    // Formula tier only: the measured pace is published per floor as TaskEstimate.RunsPerHour (DUNGEON_RUN per tracked hour).
     // TODO once data exists: replace with 3600 / median seconds of run-length key "dungeon:M7" (IRunLengthRecorder.GetMedian, GET /RunLength/dungeon:M7).
     public const double RunsPerHour = 7;
     /// <summary>Unmodified average Bedrock chest chance (0.1296%); no RNG meter, bonuses or Kismet rerolls.

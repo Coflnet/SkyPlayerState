@@ -418,9 +418,12 @@ public class GhostMistTask : MethodTask
     protected override string ActionUnit => "kills";
     protected override HashSet<string> Locations => ["The Mist"];
     protected override HashSet<string> DetectionItems => ["SORROW", "VOLTA", "PLASMA"];
-    // Production medians (2026-09).
-    protected override List<MethodDrop> FormulaDrops => [new("VOLTA", 25), new("SORROW", 8), new("PLASMA", 10)];
-    protected override double ActionsPerHour => 2000;
+    // Reseeded 2026-12-08 (batch-4 audit): 0.27.3 raised Volta 0.2% -> 1%, Sorrow 0.12% -> 0.4%, Plasma 0.1% -> 0.4%
+    // (https://hypixelskyblock.minecraft.wiki/w/Ghost). Live pooled rates over 78.8 h: Sorrow 31.7/h, Plasma 28.1/h;
+    // Volta is not in the published drop rows, so it follows the 24h Mist summaries' Volta:Sorrow ratio (1,010:394).
+    // About 5,000 kills/h (Ghost Guide, 0.27.3) gives 20 Sorrow/h at 0.4%; the live 30/h implies about +50% Magic Find.
+    protected override List<MethodDrop> FormulaDrops => [new("VOLTA", 80), new("SORROW", 30), new("PLASMA", 28)];
+    protected override double ActionsPerHour => 5000;
     // Verified on the community wiki 2026-09: Ghosts have 1,000,000 HP and are immune to bows/arrows,
     // magic and ability damage - only melee weapon hits work (Fire Aspect/Venomous enchant procs
     // still apply on a melee hit). No gear:HUNT_WEAPON factor - that's the unrelated Galatea

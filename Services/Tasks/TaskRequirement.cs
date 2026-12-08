@@ -101,6 +101,15 @@ public class TaskRequirement
             Label = $"{Title(item.Replace('_', ' ').ToLowerInvariant())} collection {tier}"
         };
 
+    /// <summary>
+    /// The player finished <paramref name="chapter"/>'s Chapter <paramref name="tier"/> (SkyBlock 0.28 area chapters, e.g. the
+    /// Golemforge Chapters that open the Iron Mine, Gold Mine and Deep Caverns; items API requirement type CHAPTER_TIER).
+    /// Neither the profile snapshot nor the mod reads chapter progress yet, so it is never evaluated (stays unknown) and is
+    /// recommended, not hard, by default: an unevaluable hard requirement would only ever read as unknown anyway.
+    /// </summary>
+    public static TaskRequirement ChapterTier(string chapter, int tier, bool hard = false) =>
+        new() { Kind = RequirementKinds.ChapterTier, Key = chapter.ToLowerInvariant(), Target = tier, Label = $"{Title(chapter)} Chapter {tier}", Hard = hard };
+
     public static TaskRequirement GardenLevel(int level, bool hard = true) =>
         new() { Kind = RequirementKinds.GardenLevel, Target = level, Label = $"Garden level {level}", Hard = hard };
 
@@ -143,6 +152,8 @@ public static class RequirementKinds
     public const string CollectionTier = "collection_tier";
     public const string GardenLevel = "garden_level";
     public const string ItemOwned = "item_owned";
+    /// <summary>Informational only: no evaluator, see <see cref="TaskRequirement.ChapterTier"/>.</summary>
+    public const string ChapterTier = "chapter_tier";
 }
 
 /// <summary>What the evaluators read the player's progress from.</summary>
@@ -281,7 +292,7 @@ public static class RequirementEvaluator
         RequirementKinds.SkillLevel, RequirementKinds.SkyBlockLevel, RequirementKinds.CatacombsLevel,
         RequirementKinds.KuudraReputation, RequirementKinds.SlayerLevel,
         RequirementKinds.HeartOfTheMountain, RequirementKinds.HeartOfTheForest,
-        RequirementKinds.GardenLevel, RequirementKinds.CollectionTier
+        RequirementKinds.GardenLevel, RequirementKinds.CollectionTier, RequirementKinds.ChapterTier
     ];
 
     /// <summary>Drops exact duplicates and, for level-like kinds, keeps the highest target per kind/key/hardness.</summary>

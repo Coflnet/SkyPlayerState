@@ -37,6 +37,16 @@ public abstract class MethodTask : ProfitTask
     protected virtual bool Hidden => false;
     /// <summary>Public accessor for the registry/tests - see <see cref="Hidden"/>.</summary>
     public bool IsHidden => Hidden;
+    /// <summary>
+    /// False keeps a formula-only rate (<see cref="FormulaDrops"/> priced without any tracked hours) out of the published
+    /// rates: <see cref="TaskEstimator.EstimateAll"/> drops an estimate whose <c>Source</c> is <c>"formula"</c>, gives the
+    /// formula no prior weight against tracked hours, and <see cref="Execute"/> reports "no data tracked yet" instead of the
+    /// formula breakdown. The task itself stays listed (<c>/Task/methods</c>). For tasks whose formula is too uncertain to
+    /// recommend before real sessions exist; once players track hours the measured rate is published.
+    /// </summary>
+    protected virtual bool PublishFormulaOnly => true;
+    /// <summary>Public accessor for the estimator/tests - see <see cref="PublishFormulaOnly"/>.</summary>
+    public bool PublishesFormulaOnly => PublishFormulaOnly;
     protected virtual HashSet<string> Locations => [];
     /// <summary>Zones never matched even though <see cref="Locations"/> covers them (e.g. via their island).</summary>
     protected virtual HashSet<string> ExcludedZones => [];
@@ -348,6 +358,18 @@ public abstract class MethodTask : ProfitTask
     /// </summary>
     protected virtual string ActionUnit => "actions";
     /// <summary>
+    /// Positive pseudo tag counted once per completed run (<see cref="PseudoItems.DUNGEON_RUN"/>), null for a task without
+    /// one. The estimator publishes its measured rate as <see cref="TaskEstimate.RunsPerHour"/>.
+    /// </summary>
+    protected virtual string RunCounterTag => null;
+    /// <summary>
+    /// Negative pseudo tag counted once per reward chest opened for coins (<see cref="PseudoItems.DUNGEON_PAID_CHEST"/>),
+    /// null for a task without one. Published as <see cref="TaskEstimate.PaidChestsPerHour"/>.
+    /// </summary>
+    protected virtual string PaidChestCounterTag => null;
+    internal string RunCounterTagForEstimate => RunCounterTag;
+    internal string PaidChestCounterTagForEstimate => PaidChestCounterTag;
+    /// <summary>
     /// Equipment/effects that can improve drop rates or speed
     /// </summary>
     protected virtual List<DropEffect> Effects => [];
@@ -540,6 +562,13 @@ public abstract class MethodTask : ProfitTask
     /// price (a Kuudra key) prices it here, so the cost line shows and nets like the rate does.
     /// </summary>
     protected virtual double CostPriceOf(string tag, Dictionary<string, float> prices) => prices.GetValueOrDefault(tag, 0);
+
+    /// <summary>
+    /// True when this task pays the cost pseudo tag <paramref name="tag"/>: every task pays chest costs, only slayer tasks pay
+    /// <see cref="PseudoItems.SLAYER_QUEST_COST"/> (a quest started at Maddox lands in the Tavern period).
+    /// </summary>
+    internal bool CarriesCost(string tag)
+        => !string.Equals(tag, PseudoItems.SLAYER_QUEST_COST, StringComparison.OrdinalIgnoreCase) || Category == "Slayer";
 
     /// <summary>
     /// True when <paramref name="count"/> of <paramref name="tag"/> is a consumed item this task pays for: a negative count
@@ -781,7 +810,8 @@ public abstract class MethodTask : ProfitTask
         // Looked up once (MethodName, falling back to the class-derived Name - see
         // InfernoDemonlordUsesLegacyBurningsoulServerEstimate) so both the server-estimate branch
         // and the formula fallback below can see it: TaskEstimator.EstimateAll returns an estimate
-        // for every task, including Source == "formula" ones whenever their FormulaDrops have
+        // for every task (except a formula-only one of a task that opted out, see PublishFormulaOnly),
+        // including Source == "formula" ones whenever their FormulaDrops have
         // prices, so a plain CoinsPerHour > 0 check used to route those into
         // ComputeFromServerEstimate too - which has no per-drop/per-cost breakdown and mislabels a
         // pure formula number as "community_estimate"/"(estimated)". A formula-sourced estimate must
@@ -803,7 +833,7 @@ public abstract class MethodTask : ProfitTask
                      || parameters.GlobalAverageDrops.TryGetValue(Name, out avgDrops))
                  && avgDrops.Count > 0)
             result = await ComputeFromGlobalAverage(parameters, avgDrops);
-        else if (FormulaDrops.Count > 0)
+        else if (FormulaDrops.Count > 0 && PublishFormulaOnly)
             result = await ComputeFromFormula(parameters, serverEstimate?.Source == "formula" ? serverEstimate : null);
         else
             result = new TaskResult
@@ -1282,6 +1312,7 @@ public abstract class MethodTask : ProfitTask
                 + EventNotes(estimate)
                 + LineNotes(lines)
                 + (estimate.MarketNote != null ? $"{McColorCodes.GRAY}{estimate.MarketNote}\n" : "")
+                + ResetNote()
                 + (estimate.TraceId != null ? $"{McColorCodes.DARK_GRAY}ref {estimate.TraceId}" : ""),
             Name = MethodName,
             OnClick = WarpCommand,
@@ -1309,6 +1340,10 @@ public abstract class MethodTask : ProfitTask
         PopulateGuidanceFields(serverResult.Breakdown);
         return Task.FromResult(serverResult);
     }
+
+    /// <summary>The details line of a data reset for a game update (see <see cref="TaskDataResets.NoteFor"/>), empty without one.</summary>
+    private string ResetNote()
+        => TaskDataResets.NoteFor(MethodName, ScheduledChanges.Now) is { } note ? $"{McColorCodes.GRAY}{note}\n" : "";
 
     /// <summary>One details line per event bonus of the estimate (see <see cref="TaskEstimate.EventBonuses"/>), empty without any.</summary>
     private static string EventNotes(TaskEstimate estimate)

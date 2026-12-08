@@ -177,7 +177,7 @@ public static class VisitorParser
             return;
         var value = (int)Math.Clamp(amount, 0, MaxReward);
         var kind = match.Groups[2].Value.Trim();
-        if (kind == "Copper")
+        if (kind is "Copper" or "Brass") // 0.28 renamed the Garden currency to Brass
             offer.Copper = value;
         else if (kind == "Bits")
             offer.Bits = value;

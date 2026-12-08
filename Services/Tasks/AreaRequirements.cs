@@ -18,7 +18,10 @@ public static class AreaRequirements
         ["The End"] = () => [TaskRequirement.Skill("combat", 12)],
         ["Crimson Isle"] = () => [TaskRequirement.Skill("combat", 22)],
         ["Kuudra"] = () => [TaskRequirement.Skill("combat", 22)],
-        ["Dwarven Mines"] = () => [TaskRequirement.Skill("mining", 12)],
+        // SkyBlock 0.28 (2026-12-08, items API): DWARVEN_MINES_PORTAL needs HEART_OF_THE_MOUNTAIN_UNLOCK (Deep Caverns
+        // Chapter IV) instead of Mining 12. The unlock is Heart of the Mountain tier 1; a player without a tier reading stays
+        // unknown (HotmTiers.Best is null, never 0), so this never blocks anyone the old Mining 12 let in.
+        ["Dwarven Mines"] = () => [TaskRequirement.HeartOfTheMountain(1)],
         // The mining update raised the entry tier from III to IV. https://hypixel.net/threads/5763578/
         ["Crystal Hollows"] = () => [TaskRequirement.Skill("mining", 12), TaskRequirement.HeartOfTheMountain(4)],
         ["Rift"] = () => [TaskRequirement.SkyBlockLevel(12)],
@@ -26,6 +29,11 @@ public static class AreaRequirements
         ["Moonglade"] = () => [TaskRequirement.Skill("foraging", 12)],
         ["Torrhus"] = () => [TaskRequirement.Skill("foraging", 12), TaskRequirement.HeartOfTheForest(4)],
         ["Backwater Bayou"] = () => [TaskRequirement.Skill("fishing", 5)],
+        // SkyBlock 0.28: Mining I gives "+Access to Golemforge" (skills API), no other level is needed there
+        ["Golemforge"] = () => [TaskRequirement.Skill("mining", 1)],
+        // SkyBlock 0.28: MINING_2_PORTAL needs CHAPTER_TIER golemforge 3 instead of Mining 5 (items API). Chapter progress is
+        // not readable, so it is only recommended (see TaskRequirement.ChapterTier); Mining I is implied by the Golemforge.
+        ["Deep Caverns"] = () => [TaskRequirement.Skill("mining", 1), TaskRequirement.ChapterTier("golemforge", 3)],
     };
 
     /// <summary>Zones with a stricter requirement than their island, checked on top of the island's.</summary>
@@ -41,6 +49,9 @@ public static class AreaRequirements
         ["Fossil Research Center"] = () => [TaskRequirement.HeartOfTheMountain(7)],
         ["Zealot Bruiser Hideout"] = () => [TaskRequirement.Skill("combat", 20)],
         ["Void Sepulture"] = () => [TaskRequirement.Skill("combat", 25)],
+        // the Golemforge Chapters unlock its mines in order (wiki Golemforge, 2026-12-08); the Copper Mine is open by default
+        ["Iron Mine"] = () => [TaskRequirement.ChapterTier("golemforge", 1)],
+        ["Gold Mine"] = () => [TaskRequirement.ChapterTier("golemforge", 2)],
     };
 
     /// <summary>Requirements of one zone: its island's plus the zone's own. Empty when the zone or island is unknown.</summary>

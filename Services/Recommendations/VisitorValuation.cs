@@ -80,10 +80,13 @@ public sealed class VisitorValuation(IReadOnlyDictionary<string, long> prices, I
     private double? MarketPrice(string tag)
         => prices.TryGetValue(tag, out var price) && price > 0 ? price : null;
 
+    /// <summary>The tag of a menu name whose tag is not its name in capitals with underscores, null for any other name.</summary>
+    public static string? AliasOf(string name) => Aliases.GetValueOrDefault(name.Trim());
+
     /// <summary>The price tag a menu name stands for, null when none is known.</summary>
     public string? TagOf(string name)
     {
-        if (Aliases.TryGetValue(name, out var alias))
+        if (AliasOf(name) is { } alias)
             return alias;
         var snake = name.Trim().ToUpperInvariant().Replace(' ', '_').Replace("'", "");
         if (prices.ContainsKey(snake) || buyPrices.ContainsKey(snake))

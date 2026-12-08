@@ -52,6 +52,55 @@ public class BreakdownLinesTests
         result.Details.Should().Contain("From pests: +200K/h, 20% of the rate (mayor dependent: Pest Eradicator is active now)");
     }
 
+    /// <summary>
+    /// Batch-4 audit: 8-29% of each crop task is crops of another type, dropped by pests (a Locust drops Enchanted
+    /// (Baked) Potatoes on a mushroom plot). Those belong to the pest line; the task's own crop and raw crops do not.
+    /// </summary>
+    [Test]
+    public async Task MushroomFarming_CountsOtherCropsPestsDropInThePestLine()
+    {
+        var estimate = Estimate(10_000_000, Drop("ENCHANTED_RED_MUSHROOM", 3000, 560), Drop("ENCHANTED_HUGE_MUSHROOM_1", 50, 88_000),
+            Drop("ENCHANTED_BAKED_POTATO", 2, 36_900), Drop("ENCHANTED_POTATO", 100, 230), Drop("LOCUST_LARVA", 1, 50_000),
+            Drop("WHEAT", 500, 2));
+
+        var result = await new MushroomFarmingTask().Execute(Params("Mushroom Farming", estimate));
+
+        var line = result.Breakdown.Lines.Should().ContainSingle().Which;
+        line.Items.Should().Equal("ENCHANTED_BAKED_POTATO", "LOCUST_LARVA", "ENCHANTED_POTATO");
+        line.CoinsPerHour.Should().BeApproximately(2 * 36_900 + 50_000 + 100 * 230, 1e-6);
+    }
+
+    /// <summary>Review finding: the same plant drops Sunflower by day and Moonflower by night, so neither is the other's pest loot.</summary>
+    [Test]
+    public async Task SunflowerFarming_DoesNotCountMoonflowerAsPestLoot()
+    {
+        var estimate = Estimate(1_000_000, Drop("ENCHANTED_SUNFLOWER", 2000, 300), Drop("ENCHANTED_MOONFLOWER", 1000, 300),
+            Drop("COMPACTED_MOONFLOWER", 2, 50_000));
+
+        var result = await new SunflowerFarmingTask().Execute(Params("Sunflower Farming", estimate));
+
+        result.Breakdown.Lines.Should().BeEmpty();
+    }
+
+    [Test]
+    public void MushroomPeriodWithALocustKill_StaysMushroomFarming()
+    {
+        var items = new Dictionary<string, int> { ["ENCHANTED_RED_MUSHROOM"] = 3000, ["ENCHANTED_BAKED_POTATO"] = 2, ["LOCUST_LARVA"] = 1 };
+        var prices = new Dictionary<string, double> { ["ENCHANTED_RED_MUSHROOM"] = 560, ["ENCHANTED_BAKED_POTATO"] = 36_900, ["LOCUST_LARVA"] = 50_000 };
+
+        new TaskClassifier(new TaskRegistry()).Classify("The Garden", items, 10, prices: prices)!.TaskName.Should().Be("Mushroom Farming");
+    }
+
+    [Test]
+    public void PestCropDrops_AreCropFormsTheCropTasksDetect()
+    {
+        var cropForms = new TaskRegistry().MethodTasks.OfType<BaseGardenCropTask>()
+            .SelectMany(task => task.GetDetectionSignature().DetectionItems).ToHashSet();
+
+        cropForms.Should().Contain(PestEvidence.CropDrops);
+        PestEvidence.Crops.Should().Contain(PestEvidence.CropDrops);
+    }
+
     [Test]
     public async Task CropWithoutPestLoot_HasNoPestLine()
     {

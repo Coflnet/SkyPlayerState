@@ -156,7 +156,7 @@ public class TaskPriceSetTests
         service.InvalidateCache();
         var second = (await service.GetPriceSet()).Fingerprint;
 
-        first.TagCount.Should().Be(3 + VanillaPriceOverrides.FallbackNpcPrices.Count, "A, B, copper and the NPC-priced vanilla blacklist");
+        first.TagCount.Should().Be(4 + VanillaPriceOverrides.FallbackNpcPrices.Count, "A, B, copper, kill coins and the NPC-priced vanilla blacklist");
         first.Hash.Should().NotBe(second.Hash);
     }
 

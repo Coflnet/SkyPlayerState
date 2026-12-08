@@ -459,7 +459,9 @@ public class TaskAggregateService
     {
         row.ItemRefValues = null;
         if (row.ItemCounts.Count > limit)
-            row.ItemCounts = KeepCostsAndTop(row.ItemCounts, limit, keepTag: rules.KeepTagOf(row.ItemCounts));
+            // trimmed by count as before, except that a run counter is always kept
+            row.ItemCounts = KeepCostsAndTop(row.ItemCounts, limit, tag => PseudoItems.IsRunCounter(tag) ? 1 : 0,
+                rules.KeepTagOf(row.ItemCounts));
     }
 
     private static void AddExisting(TaskBucketAggregateRow row, TaskBucketAggregateRow existing)
@@ -1026,9 +1028,13 @@ internal record TrimRules(Func<string, double?> NonMarketUnitValue, Func<Diction
     public static TrimRules For(MethodTask task)
         => task == null ? None : new(CoinValueRegistry.NonMarketValueOrNull, task.CostReferenceTag);
 
-    /// <summary>Rank of each stored item: its non market value when it has one, else its fold value.</summary>
+    /// <summary>
+    /// Rank of each stored item: first a run counter (<see cref="PseudoItems.IsRunCounter"/>, worth 0 coins but the basis
+    /// of the published runs per hour), then its non market value when it has one, else its fold value.
+    /// </summary>
     public Func<string, double> RankValue(Dictionary<string, double> counts, Dictionary<string, double> refValues)
-        => tag => NonMarketUnitValue?.Invoke(tag) is { } unit
-            ? unit * counts.GetValueOrDefault(tag)
-            : refValues?.GetValueOrDefault(tag) ?? 0;
+        => tag => PseudoItems.IsRunCounter(tag) ? double.MaxValue
+            : NonMarketUnitValue?.Invoke(tag) is { } unit
+                ? unit * counts.GetValueOrDefault(tag)
+                : refValues?.GetValueOrDefault(tag) ?? 0;
 }

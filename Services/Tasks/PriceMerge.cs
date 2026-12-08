@@ -26,6 +26,8 @@ public static class PriceMerge
         VanillaPriceOverrides.Apply(prices, npcSellPrices);
         // copper is no market item: value it from the SkyMart derivation
         prices[PseudoItems.COPPER] = copperValue;
+        // kill coins are coins: 1 each, so the published drop line shows their contribution
+        prices[PseudoItems.KILL_COINS] = 1;
         return prices;
     }
 

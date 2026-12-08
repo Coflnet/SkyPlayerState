@@ -334,6 +334,19 @@ public class TaskClassifierCoverageGapsTests
     }
 
     [Test]
+    public void RestlessCave_WolfTeeth_ClassifyToSvenSlayer()
+    {
+        Classify("Restless Cave", new() { { "WOLF_TOOTH", 800 } }).Should().Be("Sven Slayer");
+    }
+
+    [Test]
+    public void RestlessCave_OnlyLogs_StillGoToForaging()
+    {
+        Classify("Restless Cave", new() { { "FIG_LOG", 400 } }).Should().Be("Fig Foraging");
+        Classify("Restless Cave", new() { { "MANGROVE_LOG", 400 } }).Should().Be("Mangrove Foraging");
+    }
+
+    [Test]
     public void SpiritCave_SvenDropsStillGoToSvenSlayer()
     {
         Classify("Spirit Cave", new() { { "WOLF_TOOTH", 20 }, { "SHARD_HOWLING_SPIRIT", 2 } },

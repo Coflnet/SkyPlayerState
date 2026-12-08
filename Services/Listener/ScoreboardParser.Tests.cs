@@ -186,6 +186,8 @@ public class ScoreboardParserTests
     [TestCase("§7Copper: §c3,416", 3416)]
     [TestCase("Copper: 1,234 (+12)", 1234)]
     [TestCase("§cCopper: §c1,234 §a(+12)", 1234)]
+    [TestCase("Brass: 3,416", 3416)] // 0.28 renamed the Garden currency
+    [TestCase("§cBrass: §c1,234 §a(+12)", 1234)]
     public void ParseCopper_ReadsCopper(string line, long expected)
     {
         ScoreboardParser.ParseCopper(new[] { "Purse: 5", line }).Should().Be(expected);

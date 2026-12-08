@@ -28,12 +28,13 @@ public class TaskHowToLocationsTests
         ("T4 Voidglooms", "Void Sepulture", ["Void Sepulture"]),
         ("Fig Foraging", "Moonglade Marsh", ["Evergreen Plateau"]),
         ("Helix Foraging", "Torrhus Canyon", ["Torrhus Canyon"]),
-        ("Sven Slayer", "Howling Cave", ["Ruins", "Soul Cave", "Spirit Cave"]),
+        ("Sven Slayer", "Howling Cave", ["Soul Cave", "Spirit Cave"]),
         ("Winter Fishing", "Hot Springs", ["Hot Springs"]),
         ("Voracious Spider", "Arachne's Burrow", ["Arachne's Burrow"]),
         ("Diamond Mining", "Royal Mines", ["Royal Mines"]),
         ("Red Mushroom", "Glowing Mushroom Cave", ["Glowing Mushroom Cave"]),
-        ("Water Fishing", "Village", ["Village", "Spider's Den"]),
+        // SkyBlock 0.28: Hub fishing moved to the Fishing Outpost (live periods 2026-12-08)
+        ("Water Fishing", "Fishing Outpost", ["Fishing Outpost", "Spider's Den"]),
         ("Galatea Fishing", "Murkwater Loch", ["Murkwater Loch"]),
         ("Coralot", "Murkwater Loch", ["Wetlands"]),
         ("Shellwise", "Murkwater Depths", ["Murkwater Depths"]),
@@ -69,7 +70,7 @@ public class TaskHowToLocationsTests
     [TestCase("Voracious Spider", "Arachne's Burrow")]
     [TestCase("Diamond Mining", "Royal Mines")]
     [TestCase("Red Mushroom", "Glowing Mushroom Cave")]
-    [TestCase("Water Fishing", "Village")]
+    [TestCase("Water Fishing", "Fishing Outpost")]
     [TestCase("Shellwise", "Murkwater Depths")]
     [TestCase("Joydive", "Murkwater Depths")]
     [TestCase("Galatea Fishing", "Murkwater Depths")]

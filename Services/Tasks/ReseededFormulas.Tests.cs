@@ -34,6 +34,11 @@ public class ReseededFormulasTests
     [TestCase("Obsidian Defender (Hunting)", "SHARD_OBSIDIAN_DEFENDER", 35.5)]
     [TestCase("Water Worm Fishing", "WORM_MEMBRANE", 139)]
     [TestCase("Coal Mining", "ENCHANTED_COAL", 24650)]
+    // batch-4 audit (2026-12): Volta's live rate from the Mist summaries' Volta:Sorrow ratio, see GhostMistTask
+    [TestCase("Ghost (The Mist)", "SORROW", 31.7)]
+    [TestCase("Ghost (The Mist)", "PLASMA", 28.1)]
+    [TestCase("Ghost (The Mist)", "VOLTA", 81)]
+    [TestCase("Moonglade Sea Creatures (Hunting)", "DIVER_FRAGMENT", 4.64)]
     public void FormulaSeed_IsWithinTwiceTheLiveMedian(string taskName, string tag, double liveRatePerHour)
     {
         var formula = ((MethodTask)Registry.GetByName(taskName)).FormulaDropsForTest.Single(d => d.ItemTag == tag).RatePerHour;

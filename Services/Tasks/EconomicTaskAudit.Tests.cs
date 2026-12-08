@@ -106,7 +106,9 @@ public class EconomicTaskAuditTests
             "Barn Animals", "Farm and Barn Crops", "Critter Safari: Haunted",
             "Critter Safari: Forest", "Critter Safari: Cavern", "Critter Safari: Icy",
             "Tewtil (Hunting)", "Sepialot and Goldolot (Hunting)", "Ant (Hunting)",
-            "Pest", "Red Sand Mining", "Sand Mining"
+            "Pest", "Red Sand Mining", "Sand Mining",
+            // SkyBlock 0.28 Golemforge: no published rate yet, community data only
+            "Copper Mining", "Golemheart Mining"
         ]);
     }
 

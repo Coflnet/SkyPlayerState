@@ -1284,9 +1284,18 @@ public class TaskClassifierTests
 
     // ── 2026-10-01 coverage pass ──
 
+    // batch 4 audit (2026-12-08): the Hub Ruins serve low tier wolf quests and are no Sven Slayer zone any more
     [Test]
-    public void RuinsWithWolfTooth_ClassifiesToSvenSlayer()
-        => NameAt("Ruins", new() { { "WOLF_TOOTH", 711 }, { "BONE", 221 }, { "FURBALL", 2 } }).Should().Be("Sven Slayer");
+    public void RuinsWithWolfTooth_IsNotSvenSlayer()
+        => NameAt("Ruins", new() { { "WOLF_TOOTH", 711 }, { "BONE", 221 }, { "FURBALL", 2 } }).Should().NotBe("Sven Slayer");
+
+    [Test]
+    public void RuinsLowTierWolfQuest_IsNotSvenSlayer()
+        => NameAt("Ruins", new() { { "WOLF_TOOTH", 22 }, { "BONE", 21 } }).Should().NotBe("Sven Slayer");
+
+    [Test]
+    public void HowlingCaveWithWolfTooth_StillClassifiesToSvenSlayer()
+        => NameAt("Howling Cave", new() { { "WOLF_TOOTH", 22 }, { "BONE", 21 } }).Should().Be("Sven Slayer");
 
     [Test]
     public void RuinsWithOnlyBone_IsNotSvenSlayer()

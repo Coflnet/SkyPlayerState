@@ -30,7 +30,7 @@ public static class PetExpTypes
     /// <summary>Registry names that have no category (or whose category is wrong for them); null = no pet exp.</summary>
     internal static readonly IReadOnlyDictionary<string, string?> ByTask = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
     {
-        ["DeepCaverns"] = "MINING", ["DwarvenMinesMining"] = "MINING", ["GoldMine"] = "MINING",
+        ["DeepCaverns"] = "MINING", ["DwarvenMinesMining"] = "MINING", ["Golemforge"] = "MINING",
         ["Garden"] = "FARMING",
         ["GalateaFishing"] = "FISHING",
         ["ThePark"] = "FORAGING",

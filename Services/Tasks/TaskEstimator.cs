@@ -102,6 +102,8 @@ public class TaskEstimator
                 var taskName = GetTaskName(task);
                 var estimate = await EstimateOne(task, taskName, state, prices, snapshot, counts, deltas,
                     playerStats.GetValueOrDefault(taskName), zoneSnapshot.GetValueOrDefault(taskName), selection);
+                if (IsUnpublishedFormula(task, estimate))
+                    continue;
                 estimate.Lines = task.LinesOf(estimate, eventClock.ForTermAt(mayorTask.Result, now));
                 results.Add(WithAvailability(estimate, task, now, mayorTask.Result));
             }
@@ -113,6 +115,10 @@ public class TaskEstimator
         span?.SetTag("tasks", results.Count);
         return results;
     }
+
+    /// <summary>A formula-only estimate of a task that opted out of publishing one (<see cref="MethodTask.PublishesFormulaOnly"/>).</summary>
+    internal static bool IsUnpublishedFormula(MethodTask task, TaskEstimate estimate)
+        => !task.PublishesFormulaOnly && estimate.Source == "formula";
 
     private static readonly TimeSpan CommunityCacheDuration = TimeSpan.FromSeconds(60);
     /// <summary>Cache time while the aggregate snapshot is not warmed up yet (formula-only result, retry soon).</summary>
@@ -295,7 +301,9 @@ public class TaskEstimator
             hG = Math.Min(globalHours, GlobalHoursCap);
             rG = RateFromAggregate(task, globalAgg, prices);
         }
-        var rGlobalStar = ShrinkTowardFormula(hG, rG, rFormula, HasPricedFormulaDrop(task, prices));
+        // a task that does not publish its formula alone (MethodTask.PublishesFormulaOnly) gets no formula prior either
+        var formulaInformative = HasPricedFormulaDrop(task, prices) && task.PublishesFormulaOnly;
+        var rGlobalStar = ShrinkTowardFormula(hG, rG, rFormula, formulaInformative);
 
         // tier 2b: stat bucket, shrunk toward the stat-adjusted global. Unknown stats (no player, or a player whose
         // stats did not resolve) would land in the sparse "unknown" bucket, so they use the global tier as is.
@@ -400,9 +408,29 @@ public class TaskEstimator
             BestZoneCoinsPerHour = bestZone?.CoinsPerHour ?? 0,
             BestZonePlayers = bestZone?.Players ?? 0,
             EventBonuses = events.Bonuses,
-            EventBonusCoinsPerHour = events.IncludedRate * saturation
+            EventBonusCoinsPerHour = events.IncludedRate * saturation,
+            RunsPerHour = CounterRate(task.RunCounterTagForEstimate, dropCounts, dropSeconds, MinCountedRuns),
+            PaidChestsPerHour = CounterRate(task.PaidChestCounterTagForEstimate, dropCounts, dropSeconds, 0)
         };
         return WithSellAnalysis(task.NormalizeEstimate(estimateResult), saturation, prices);
+    }
+
+    /// <summary>Decayed runs a run counter needs before <see cref="TaskEstimate.RunsPerHour"/> is published.</summary>
+    internal const double MinCountedRuns = 5;
+
+    /// <summary>
+    /// Per hour rate of a counter pseudo tag in <paramref name="counts"/> over <paramref name="seconds"/>, by magnitude (a
+    /// paid chest counter is negative). Null without a tag, without hours, or with fewer than <paramref name="minCount"/>
+    /// (and at least one) counted.
+    /// </summary>
+    internal static double? CounterRate(string tag, Dictionary<string, double> counts, double seconds, double minCount)
+    {
+        if (tag == null || counts == null || seconds <= 0 || !counts.TryGetValue(tag, out var count))
+            return null;
+        var magnitude = Math.Abs(count);
+        if (magnitude <= 0 || magnitude < minCount)
+            return null;
+        return magnitude / (seconds / 3600.0);
     }
 
     /// <summary>Adds the instant-sell rate and the sell time of the published drops (<see cref="TaskSellAnalysis"/>).</summary>

@@ -96,8 +96,9 @@ public class TaskSessionService
         // a session saved under a retired task's name before a deploy continues under its successor
         if (session != null)
             session.DetectedTask = RetiredTasks.Current(session.DetectedTask);
+        // purse gains in a mob grind zone are no collected item: they alone keep no session going
         var hasItems = fragment.ItemsCollected != null && fragment.ItemsCollected.Count > 0
-            && fragment.ItemsCollected.Values.Any(v => v > 0);
+            && fragment.ItemsCollected.Any(kv => kv.Value > 0 && !PseudoItems.IsKillCoinEvidence(kv.Key));
 
         // idle tick: nothing collected this fragment
         if (!hasItems)

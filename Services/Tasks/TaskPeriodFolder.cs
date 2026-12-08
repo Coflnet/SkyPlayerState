@@ -769,6 +769,7 @@ public class TaskPeriodFolder
     /// farming contest reward outside the Garden tasks (<see cref="JacobsContestRewards.IsForeign"/>),
     /// a supply of the task (<see cref="MethodTask.IsSupplyTag"/>: Pots of Honeycomb bought for lathering, 8 Behemoth pots
     /// booked as 168M of loot) and an input it also drops but that was bought in the same period (<see cref="IsBoughtInput"/>).
+    /// The kill coin evidence becomes <see cref="PseudoItems.KILL_COINS"/> or is dropped, see <see cref="KillCoins.Apply"/>.
     /// </summary>
     internal static Dictionary<string, int> FilterOwnedItems(Dictionary<string, int> itemsCollected, MethodTask methodTask)
     {
@@ -776,11 +777,14 @@ public class TaskPeriodFolder
         // purchase evidence (coins spent) is accounting of the purchase task, not an item the activity earned
         var dropPurchases = methodTask != null && !methodTask.GetDetectionSignature().IsPurchaseSink;
         var boughtSomething = dropPurchases && itemsCollected.Any(e => e.Value > 0 && PseudoItems.IsPurchase(e.Key));
-        return new Dictionary<string, int>(itemsCollected
+        var owned = new Dictionary<string, int>(itemsCollected
             .Where(e => !(dropPurchases && PseudoItems.IsPurchase(e.Key)))
             .Where(e => IsOwnedCount(e.Key, e.Value, methodTask, costTags, boughtSomething)
                 || IsCompactionInput(e.Key, e.Value, itemsCollected, methodTask))
             .ToDictionary(e => e.Key, e => e.Value));
+        // purse gains count as kill coins only for a mob grind without another coin source
+        KillCoins.Apply(owned, itemsCollected, methodTask);
+        return owned;
     }
 
     /// <summary>
@@ -803,7 +807,7 @@ public class TaskPeriodFolder
     {
         // a cost pseudo tag is a cost by construction (negative); a positive count of one is no loot
         if (PseudoItems.IsCost(tag))
-            return count < 0;
+            return count < 0 && (task?.CarriesCost(tag) ?? tag != PseudoItems.SLAYER_QUEST_COST);
         if (count <= 0)
             return task?.IsConsumedCost(tag, count, costTags) ?? false;
         if (task == null)
