@@ -128,6 +128,43 @@ public class FocusPushServiceTests
     }
 
     [Test]
+    public async Task UnchangedFocusThatAsksForARefresh_IsEvaluatedAgainWhenItIsDue()
+    {
+        var throttled = Item("forge", "collect", RecommendationTypes.Collect);
+        throttled.RefreshAt = Now.AddMilliseconds(150);
+        slots.Returning(throttled);
+        await ModReads();
+        Live.MarkApplied(Now);
+
+        push.OnApplied(Update(), Live);
+        await push.Drain();
+        sessions.LastReads.Should().Be(1);
+        time.Advance(TimeSpan.FromMilliseconds(200));
+
+        for (var i = 0; i < 100 && sessions.LastReads < 2; i++)
+            await Task.Delay(50);
+        await push.Drain();
+
+        sessions.LastReads.Should().Be(2, "no later update would re-run the throttled read, the mod only learns the refresh time from a changed focus");
+    }
+
+    [Test]
+    public async Task RefreshFarBeyondTheActiveWindow_PlansNoRecheck_SoNoStateCopyIsHeldForDays()
+    {
+        var forge = Item("forge", "collect", RecommendationTypes.Collect);
+        forge.RefreshAt = Now.AddDays(2);
+        slots.Returning(forge);
+        await ModReads();
+        Live.MarkApplied(Now);
+
+        push.OnApplied(Update(), Live);
+        await push.Drain();
+
+        sessions.LastReads.Should().Be(1);
+        push.RecheckCount.Should().Be(0, "a recheck holds the state copy, one days ahead would keep an evicted state alive");
+    }
+
+    [Test]
     public async Task UpdatesWithoutUserId_AndTheAnonymousState_NeverPush()
     {
         await ModReads();

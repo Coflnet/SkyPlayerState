@@ -29,6 +29,7 @@ public class FocusPushService : IDisposable
     private readonly ILogger<FocusPushService> logger;
     private readonly Dictionary<Guid, Pending> pending = new();
     private readonly Dictionary<Guid, DateTime> inactiveUntil = new();
+    private readonly Dictionary<Guid, DateTime> rechecks = new();
     private readonly CancellationTokenSource stopping = new();
     private DateTime nextSweepAt;
     private int checkFailures;
@@ -106,6 +107,12 @@ public class FocusPushService : IDisposable
         }
     }
 
+    /// <summary>Planned rechecks (tests).</summary>
+    internal int RecheckCount
+    {
+        get { lock (rechecks) return rechecks.Count; }
+    }
+
     /// <summary>Sweeps (tests).</summary>
     internal int Sweeps { get; private set; }
 
@@ -129,14 +136,18 @@ public class FocusPushService : IDisposable
             inactiveUntil.Remove(key);
     }
 
-    /// <summary>One run per player at a time; updates during the delay or the run are picked up by it or by one follow-up run.</summary>
-    private void Schedule(PushTarget target)
+    /// <summary>
+    /// One run per player at a time; updates during the delay or the run are picked up by it or by one follow-up run.
+    /// A recheck (<paramref name="isRecheck"/>) carries an older state copy, so it never replaces a pending run's target.
+    /// </summary>
+    private void Schedule(PushTarget target, bool isRecheck = false)
     {
         lock (pending)
         {
             if (pending.TryGetValue(target.Uuid, out var existing))
             {
-                existing.Target = target;
+                if (!isRecheck)
+                    existing.Target = target;
                 existing.Dirty = true;
                 return;
             }
@@ -202,7 +213,9 @@ public class FocusPushService : IDisposable
         cts.CancelAfter(RunTimeout);
         try
         {
-            Runs.WithLabels(await Push(target, cts.Token)).Inc();
+            var (result, refreshAt) = await Push(target, cts.Token);
+            Runs.WithLabels(result).Inc();
+            ScheduleRecheck(target, refreshAt);
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
         {
@@ -217,25 +230,86 @@ public class FocusPushService : IDisposable
     /// <summary>Cancels waiting and running evaluations; the token source stays undisposed so late callers never throw.</summary>
     public void Dispose() => stopping.Cancel();
 
-    private async Task<string> Push(PushTarget target, CancellationToken ct)
+    private async Task<(string Result, DateTime? RefreshAt)> Push(PushTarget target, CancellationToken ct)
+    {
+        var (result, publication) = await Republished(target, ct);
+        return (result, publication?.RefreshAt);
+    }
+
+    /// <summary>
+    /// The focus asked to be evaluated again at <paramref name="at"/> (a throttled read ends): nothing else would run then when the
+    /// evaluation found no visible change, as the mod only learns of a refresh time from a changed snapshot. One pending recheck per player.
+    /// </summary>
+    /// <remarks>
+    /// Only times within <see cref="ActiveWindow"/> are kept: a recheck holds the state copy, and a later one (a forge craft
+    /// ending in days) would keep an evicted state alive although the session counts as inactive by then; the mod's next
+    /// focus GET evaluates afresh anyway. The cap also keeps the delay far below <see cref="Task.Delay(TimeSpan)"/>'s limit.
+    /// </remarks>
+    private void ScheduleRecheck(PushTarget target, DateTime? at)
+    {
+        if (at == null || at <= Now || at > Now + ActiveWindow || stopping.IsCancellationRequested)
+            return;
+        var due = Max(at.Value, Now + MinRecheckSpacing);
+        lock (rechecks)
+        {
+            if (rechecks.TryGetValue(target.Uuid, out var planned) && planned > Now && planned <= due)
+                return;
+            rechecks[target.Uuid] = due;
+        }
+        _ = Task.Run(() => RecheckAt(target, due));
+    }
+
+    private async Task RecheckAt(PushTarget target, DateTime at)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromTicks(Math.Max(0, (at - Now).Ticks)), time, stopping.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        if (!TakeRecheck(target.Uuid, at) || IsKnownInactive(target.Uuid))
+            return;
+        Schedule(target, isRecheck: true);
+    }
+
+    /// <summary>False when an earlier recheck replaced this one: only the planned one runs.</summary>
+    private bool TakeRecheck(Guid uuid, DateTime at)
+    {
+        lock (rechecks)
+        {
+            if (!rechecks.TryGetValue(uuid, out var planned) || planned != at)
+                return false;
+            rechecks.Remove(uuid);
+            return true;
+        }
+    }
+
+    /// <summary>A refresh time that keeps landing just ahead must not turn rechecks into a tight loop.</summary>
+    private static readonly TimeSpan MinRecheckSpacing = TimeSpan.FromSeconds(1);
+
+    private static DateTime Max(DateTime a, DateTime b) => a > b ? a : b;
+
+    private async Task<(string Result, FocusPublication Publication)> Republished(PushTarget target, CancellationToken ct)
     {
         var active = await IsActive(target.Uuid, ct);
         if (active != true)
         {
             MarkInactive(target.Uuid);
-            return active == null ? "check_failed" : "inactive";
+            return (active == null ? "check_failed" : "inactive", null);
         }
         var copy = await CopyOf(target.State, ct);
         var publication = await focus.Republish(target.PlayerName, copy, ct);
         if (publication?.Changed != true)
-            return "unchanged";
+            return ("unchanged", publication);
         var receivers = await publisher.PublishFocusChanged(target.UserId, target.Uuid, publication.Snapshot.Revision);
         if (receivers == null)
-            return "not_sent";
+            return ("not_sent", publication);
         if (receivers > 0)
-            return "published";
+            return ("published", publication);
         MarkInactive(target.Uuid);
-        return "nobody_listening";
+        return ("nobody_listening", publication);
     }
 
     /// <summary>

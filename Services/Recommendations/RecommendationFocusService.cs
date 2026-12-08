@@ -13,6 +13,10 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Coflnet.Sky.PlayerState.Recommendations;
 
+/// <summary>A focus snapshot and whether stamping it stored new content (a new revision to publish).</summary>
+/// <param name="RefreshAt">When the evaluated focus asks to be evaluated again (a throttled read ends); not part of the stored snapshot's hash, so an unchanged focus still carries it.</param>
+public record FocusPublication(FocusSnapshot Snapshot, bool Changed, DateTime? RefreshAt = null);
+
 /// <summary>
 /// The one item the guide display shows. Without a pin it is the top due checklist item, else the active task;
 /// a pin (user choice) never advances on its own. The focused kind is re-evaluated against the current state with
@@ -25,9 +29,6 @@ namespace Coflnet.Sky.PlayerState.Recommendations;
 /// Every snapshot is stamped with the time its state was last applied (<see cref="StateObject.AppliedAt"/>), so a
 /// GET that read a lagging mirror answers with the stored snapshot of the newer state instead of an older one.
 /// </summary>
-/// <summary>A focus snapshot and whether stamping it stored new content (a new revision to publish).</summary>
-public record FocusPublication(FocusSnapshot Snapshot, bool Changed);
-
 public class RecommendationFocusService
 {
     private const int MaxCandidates = 5;
@@ -85,8 +86,8 @@ public class RecommendationFocusService
         var ctx = await contexts.Create(playerName, state, CancellationToken.None, forPush: true).WaitAsync(ct);
         var snapshot = await Build(ctx, session.Pin, stored, Deadline.After(TimeSpan.Zero), ReadMode.PushFrom(PlanOf(stored)), ct);
         if (FocusHash(snapshot) == FocusHash(stored))
-            return new FocusPublication(stored, false);
-        return await Stamp(ctx, snapshot, ReadMode.PushFrom(null));
+            return new FocusPublication(stored, false, snapshot.Focus?.RefreshAt);
+        return (await Stamp(ctx, snapshot, ReadMode.PushFrom(null))) with { RefreshAt = snapshot.Focus?.RefreshAt };
     }
 
     /// <summary>
