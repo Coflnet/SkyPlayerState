@@ -343,7 +343,7 @@ public class RecommendationPreferenceUpdate
     /// "derpy": hide until the next Derpy term starts (the server computes the time). Only for the item
     /// <c>minion_collect:until_derpy</c>, not with <see cref="SnoozeMinutes"/> or <see cref="Disabled"/>; 409 when no term is scheduled.
     /// </summary>
-    public string Until { get; set; }
+    public string? Until { get; set; }
 }
 
 /// <summary>Body of a focus pin.</summary>
@@ -351,5 +351,5 @@ public class FocusPin
 {
     public string Kind { get; set; }
     /// <summary>A recommendation id of <see cref="Kind"/>; null pins the whole kind.</summary>
-    public string ItemId { get; set; }
+    public string? ItemId { get; set; }
 }
