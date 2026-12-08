@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -317,6 +318,9 @@ public class TaskEstimator
         var dropAgg = PublishableAggregate(useGlobal ? globalAgg : bucketAgg);
         var (dropCounts, dropSeconds) = DropSource(p > 0.5 && personal != null, personal, dropAgg);
 
+        var topPlayers = TopPlayersFigure(source, TopPlayersSpread(snapshot, name), rGlobalStar * saturation, displayed);
+        span?.SetTag("top_players", topPlayers.CoinsPerHour);
+
         var bestZones = RankBestZones(zones);
         var bestZone = bestZones.FirstOrDefault();
         var steps = task.StepsForTest;
@@ -336,6 +340,8 @@ public class TaskEstimator
             PersonalTrackedMinutes = personalMinutes,
             // the hours behind the rate shown: all of them, the 500 h cap only limits the global tier's pull against the formula
             CommunityTrackedHours = hB > 0 ? hB : globalHours,
+            TopPlayersCoinsPerHour = topPlayers.CoinsPerHour,
+            TopPlayersSampleSize = topPlayers.SampleSize,
             Contributors = globalContributors,
             CurrentDoers = doers,
             DoersChange20m = deltas.GetValueOrDefault(name),
@@ -356,6 +362,36 @@ public class TaskEstimator
             BestZoneCoinsPerHour = bestZone?.CoinsPerHour ?? 0,
             BestZonePlayers = bestZone?.Players ?? 0
         };
+    }
+
+    /// <summary>
+    /// The "top players" figure (<see cref="TopPlayersRate"/>) for an estimate from community data: the community rate
+    /// <paramref name="communityRate"/> (the global tier after saturation, what the community estimates show) plus the offset
+    /// of the top players' rate over the pooled rate of the global aggregate's per player rates. None for a formula or personal headline, the figure is
+    /// community data only and never changes the headline. Published only above <paramref name="headline"/>.
+    /// </summary>
+    internal static TopPlayersRate.Figure TopPlayersFigure(string source, TopPlayersRate.Spread spread, double communityRate,
+        double headline)
+    {
+        if (source is not ("global" or "stat_bucket"))
+            return TopPlayersRate.Figure.None;
+        return TopPlayersRate.FigureOf(spread, communityRate, headline);
+    }
+
+    /// <summary>The spreads of one snapshot per task, null for a task without enough players.</summary>
+    private sealed record SpreadCache(object Snapshot, ConcurrentDictionary<string, TopPlayersRate.Spread> Spreads);
+    private SpreadCache spreadCache = new(null, new());
+
+    /// <summary>
+    /// The spread of the task's per player rates over all stat buckets (<see cref="TopPlayersRate.SpreadOf"/>), computed
+    /// once per snapshot: estimates run per request for every task, the snapshot only changes once a minute.
+    /// </summary>
+    private TopPlayersRate.Spread TopPlayersSpread(Dictionary<(string, byte), BucketAggregate> snapshot, string task)
+    {
+        var cache = spreadCache;
+        if (!ReferenceEquals(cache.Snapshot, snapshot))
+            spreadCache = cache = new SpreadCache(snapshot, new());
+        return cache.Spreads.GetOrAdd(task, t => TopPlayersRate.SpreadOf(TopPlayersRate.MergedPlayers(snapshot, t)));
     }
 
     internal record BestZoneResult(string Zone, double CoinsPerHour, int Players);

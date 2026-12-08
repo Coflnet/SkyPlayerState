@@ -183,7 +183,8 @@ public class TaskPeriodFolder
                 TaskEstimator.ItemValues(weightedItemCounts, prices), span?.TraceId.ToString(),
                 rareItemCoins: RareRepricing.Scaled(rareItemCoins, weight),
                 undeclaredItemCoins: WeightedValues(undeclared, weight),
-                rareItemCounts: RareRepricing.Scaled(rareItemCounts, weight));
+                rareItemCounts: RareRepricing.Scaled(rareItemCounts, weight),
+                commonCoins: TaskEstimator.LiveValue(weightedItemCounts, prices));
 
             // a promoted undeclared tag counts like a rare drop in the personal rate too (untraced, at face value), the
             // others stay out of it
@@ -293,7 +294,7 @@ public class TaskPeriodFolder
 
                 aggregates.AddContribution(derivedName, derivedBucket, playerUuid, seconds * weight, weightedDerivedCounts,
                     0, 0, derivedGrossValue * weight, TaskEstimator.ItemValues(weightedDerivedCounts, prices),
-                    span?.TraceId.ToString());
+                    span?.TraceId.ToString(), commonCoins: TaskEstimator.LiveValue(weightedDerivedCounts, prices));
 
                 await UpdatePlayerStat(playerUuid, derivedName, seconds, derivedCounts, 0, 0, derivedGrossValue, minutes, prices);
                 span?.SetTag($"derived_value_{derivedName}", derivedGrossValue);

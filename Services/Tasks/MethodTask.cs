@@ -1273,6 +1273,8 @@ public abstract class MethodTask : ProfitTask
                 Effects = Effects,
                 Source = estimate.Source == "personal" ? "player_data" : "community_estimate",
                 TrackedHours = estimate.CommunityTrackedHours,
+                TopPlayersCoinsPerHour = estimate.TopPlayersCoinsPerHour,
+                TopPlayersSampleSize = estimate.TopPlayersSampleSize,
                 Category = Category,
                 Type = TaskType
             }

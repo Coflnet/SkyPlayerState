@@ -69,6 +69,17 @@ public class BucketAggregate
     public HashSet<string> PromotedUndeclared = new();
     /// <summary>The counted (per player capped, see <see cref="UndeclaredPool"/>) coins of this bucket's promoted tags.</summary>
     public Dictionary<string, double> PromotedUndeclaredItemCoins = new();
+    /// <summary>
+    /// Weighted, decayed seconds per player uuid, like <see cref="WSeconds"/>. Rows written before it was stored add
+    /// none, so it covers only part of <see cref="WSeconds"/> (see <see cref="TopPlayersRate"/>).
+    /// </summary>
+    public Dictionary<string, double> PlayerSeconds = new();
+    /// <summary>
+    /// Observed fold time coin value per player uuid, decayed like <see cref="PlayerSeconds"/>: the common items at fold
+    /// prices (observed costs included) plus the residual and rare coins of the player's folded periods, without formula
+    /// costs and promoted undeclared coins (see <see cref="PlayerTotals"/>).
+    /// </summary>
+    public Dictionary<string, double> PlayerCoins = new();
 
     /// <summary>Distinct players that contributed data to this task+bucket.</summary>
     public int ContributorCount => Contributors.Count;
@@ -178,6 +189,8 @@ public class TaskAggregateService
         public readonly Dictionary<string, double> UndeclaredPlayerCoins = new();
         public readonly HashSet<string> Players = new();
         public readonly HashSet<string> RarePlayers = new();
+        public readonly Dictionary<string, double> PlayerSeconds = new();
+        public readonly Dictionary<string, double> PlayerCoins = new();
         public readonly List<string> TraceIds = new();
         public readonly object gate = new();
     }
@@ -225,12 +238,14 @@ public class TaskAggregateService
     /// instance's row (the backfill). <paramref name="rareItemCoins"/> splits <paramref name="rareCoins"/> by item tag,
     /// <paramref name="rareItemCounts"/> are their weighted units (a tag without one counts at face value),
     /// <paramref name="undeclaredItemCoins"/> are the period's weighted undeclared pool coins (see <see cref="UndeclaredPool"/>).
+    /// <paramref name="commonCoins"/> is the fold time value of <paramref name="weightedItemCounts"/> (costs included); with it
+    /// the period also adds to the player's totals (see <see cref="PlayerTotals"/>), without it (the backfill) it does not.
     /// </summary>
     public void AddContribution(string task, byte bucket, string playerUuid, double wSeconds,
         Dictionary<string, double> weightedItemCounts, double residualCoins, double rareCoins,
         double refItemValue, Dictionary<string, double> weightedItemRefValues, string traceId, string instance = null,
         Dictionary<string, double> rareItemCoins = null, Dictionary<string, double> undeclaredItemCoins = null,
-        Dictionary<string, double> rareItemCounts = null)
+        Dictionary<string, double> rareItemCounts = null, double? commonCoins = null)
     {
         var delta = pending.GetOrAdd((task, bucket, instance), _ => new PendingDelta());
         lock (delta.gate)
@@ -250,6 +265,8 @@ public class TaskAggregateService
             RareRepricing.AddFresh(new RareTags(delta.RareItemCoins, delta.RareItemCounts, delta.RareItemCountedCoins),
                 rareItemCoins, rareItemCounts);
             UndeclaredPool.Add(delta.UndeclaredPlayerCoins, undeclaredItemCoins, playerUuid);
+            if (playerUuid != null && commonCoins is { } common)
+                PlayerTotals.Add(delta.PlayerSeconds, delta.PlayerCoins, playerUuid, wSeconds, common + residualCoins + rareCoins);
             if (traceId != null && delta.TraceIds.Count < 5)
                 delta.TraceIds.Add(traceId);
         }
@@ -370,6 +387,8 @@ public class TaskAggregateService
                 RareItemCounts = new Dictionary<string, double>(delta.RareItemCounts),
                 RareItemCountedCoins = new Dictionary<string, double>(delta.RareItemCountedCoins),
                 UndeclaredPlayerCoins = new Dictionary<string, double>(delta.UndeclaredPlayerCoins),
+                PlayerSeconds = new Dictionary<string, double>(delta.PlayerSeconds),
+                PlayerCoins = new Dictionary<string, double>(delta.PlayerCoins),
                 LastFoldTraceIds = delta.TraceIds.ToList()
             };
         }
@@ -429,6 +448,8 @@ public class TaskAggregateService
             (row.RarePlayers ??= new()).UnionWith(existing.RarePlayers);
         AddExistingRareItems(row, existing);
         UndeclaredPool.AddExisting(row, existing);
+        row.PlayerSeconds = PlayerTotals.Sum(row.PlayerSeconds, existing.PlayerSeconds);
+        row.PlayerCoins = PlayerTotals.Sum(row.PlayerCoins, existing.PlayerCoins);
     }
 
     /// <summary>
@@ -659,6 +680,8 @@ public class TaskAggregateService
             agg.RareContributors.UnionWith(row.RarePlayers);
         RareRepricing.AddStored(RareTags.Of(agg), RareTags.Of(row), weight);
         UndeclaredPool.AddRow(agg, row, weight);
+        PlayerTotals.AddInto(agg.PlayerSeconds, row.PlayerSeconds, weight);
+        PlayerTotals.AddInto(agg.PlayerCoins, row.PlayerCoins, weight);
     }
 
     /// <summary>
@@ -731,8 +754,8 @@ public class TaskAggregateService
 
     /// <summary>
     /// Drops the per player task stats. The day bucket aggregates the player was folded into still
-    /// list the uuid in their Players set, but those rows are written with a 14 day TTL and no
-    /// further deltas arrive for a deleted player, so the last trace expires on its own.
+    /// list the uuid in their Players set and hold their seconds and coins in the PlayerSeconds/PlayerCoins maps, but those
+    /// rows are written with a 14 day TTL and no further deltas arrive for a deleted player, so the last trace expires on its own.
     /// </summary>
     public async Task DeletePlayerStats(string playerUuid)
     {
@@ -787,15 +810,29 @@ public class TaskAggregateService
         zoneTable = created;
     }
 
-    private async Task Setup()
-    {
-        var mapping = new MappingConfiguration().Define(new Map<TaskBucketAggregateRow>()
+    /// <summary>
+    /// Mapping of the day rows. The per player maps are frozen: every flush rewrites them whole, and a frozen map is one
+    /// cell instead of a collection tombstone plus one cell per player in the day partition.
+    /// </summary>
+    internal static MappingConfiguration BucketMapping() => new MappingConfiguration().Define(BucketMap());
+
+    /// <summary>The day row map of <see cref="BucketMapping"/>.</summary>
+    internal static Map<TaskBucketAggregateRow> BucketMap()
+        => new Map<TaskBucketAggregateRow>()
             .TableName("task_bucket_aggregates")
             .PartitionKey(r => r.DayBucket)
             .ClusteringKey(r => r.TaskName)
             .ClusteringKey(r => r.Bucket)
-            .ClusteringKey(r => r.InstanceId));
-        var created = new Table<TaskBucketAggregateRow>(session, mapping);
+            .ClusteringKey(r => r.InstanceId)
+            .Column(r => r.PlayerSeconds, c => c.AsFrozen())
+            .Column(r => r.PlayerCoins, c => c.AsFrozen());
+
+    /// <summary>CQL type of the frozen per player maps (see <see cref="BucketMapping"/>).</summary>
+    internal const string FrozenPlayerMapType = "frozen<map<text, double>>";
+
+    private async Task Setup()
+    {
+        var created = new Table<TaskBucketAggregateRow>(session, BucketMapping());
         await created.CreateIfNotExistsAsync();
         await AddColumnIfMissing("task_bucket_aggregates", "itemrefvalues", "map<text, double>");
         await AddColumnIfMissing("task_bucket_aggregates", "rareplayers", "set<text>");
@@ -804,6 +841,8 @@ public class TaskAggregateService
         await AddColumnIfMissing("task_bucket_aggregates", "rareitemcountedcoins", "map<text, double>");
         await AddColumnIfMissing("task_bucket_aggregates", "undeclaredplayercoins", "map<text, double>");
         await AddColumnIfMissing("task_bucket_aggregates", "undeclaredtrimmedcoins", "double");
+        await AddColumnIfMissing("task_bucket_aggregates", "playerseconds", FrozenPlayerMapType);
+        await AddColumnIfMissing("task_bucket_aggregates", "playercoins", FrozenPlayerMapType);
 
         var playerMapping = new MappingConfiguration().Define(new Map<TaskPlayerStatRow>()
             .TableName("task_player_stats")
@@ -881,6 +920,10 @@ public class TaskBucketAggregateRow
     public Dictionary<string, double> UndeclaredPlayerCoins { get; set; } = new();
     /// <summary>undeclared coins cut off by <see cref="UndeclaredPool.Trim"/>, never counted; null on rows written before it existed</summary>
     public double? UndeclaredTrimmedCoins { get; set; }
+    /// <summary>weighted seconds per player uuid (see <see cref="PlayerTotals"/>); null on rows written before it existed</summary>
+    public Dictionary<string, double> PlayerSeconds { get; set; } = new();
+    /// <summary>fold time coin value per player uuid (see <see cref="PlayerTotals"/>); null on rows written before it existed</summary>
+    public Dictionary<string, double> PlayerCoins { get; set; } = new();
     public List<string> LastFoldTraceIds { get; set; } = new();
 }
 
