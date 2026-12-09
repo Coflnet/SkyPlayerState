@@ -151,6 +151,37 @@ public class VerifiedSenderCheckTests
     }
 
     [Test]
+    public async Task AfterAFailure_DoesNotLookUpAgainForAWhile()
+    {
+        connect.Setup(c => c.ConnectMinecraftMcUuidGetAsync(McUuid, It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new McConnect.Client.ApiException(500, "down"));
+
+        (await check.Check(Msg("5"), State())).Should().Be(SenderVerification.Unknown);
+        (await check.Check(Msg("7"), State())).Should().Be(SenderVerification.Unknown);
+
+        connect.Verify(c => c.ConnectMinecraftMcUuidGetAsync(McUuid, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Test]
+    public async Task McConnectNotAnswering_TimesOut()
+    {
+        var probe = new TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        using var listener = new HttpListener();
+        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+        listener.Start();
+        _ = listener.GetContextAsync(); // accepts, never answers
+        var realCheck = new VerifiedSenderCheck(new McConnect.Api.ConnectApi($"http://127.0.0.1:{port}"), names.Object, NullLogger<VerifiedSenderCheck>.Instance);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        (await realCheck.Check(Msg("5"), State())).Should().Be(SenderVerification.Unknown);
+
+        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(10), "the consumer holds the state lock meanwhile");
+    }
+
+    [Test]
     public async Task NameLookupDown_IsUnknown()
     {
         names.Setup(n => n.PlayerNameUuidNameGetAsync("Victim", It.IsAny<int>(), It.IsAny<CancellationToken>())).ThrowsAsync(new Exception("down"));

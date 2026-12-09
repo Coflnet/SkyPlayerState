@@ -39,6 +39,11 @@ public class VerifiedSenderCheck
     // short, newly verified accounts and users should take effect soon
     private static readonly TimeSpan LookupCacheTime = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan NameCacheTime = TimeSpan.FromHours(1);
+    /// <summary>
+    /// After a failed lookup no lookups are tried for this long, the consumer must not wait for (and log)
+    /// a timeout on every update while McConnect or the name service is down
+    /// </summary>
+    public static readonly TimeSpan FailureBackoff = TimeSpan.FromSeconds(30);
     private static readonly Prometheus.Counter checkCount = Prometheus.Metrics.CreateCounter("sky_playerstate_sender_check",
         "Results of checking that the logged in sender of an update verified the minecraft account.", new Prometheus.CounterConfiguration { LabelNames = new[] { "result" } });
 
@@ -46,6 +51,7 @@ public class VerifiedSenderCheck
     private readonly IPlayerNameApi playerNameApi;
     private readonly ILogger<VerifiedSenderCheck> logger;
     private readonly MemoryCache cache = new(new MemoryCacheOptions { SizeLimit = 200_000 });
+    private long backoffUntilTicks;
 
     public VerifiedSenderCheck(McConnect.Api.IConnectApi connectApi, IPlayerNameApi playerNameApi, ILogger<VerifiedSenderCheck> logger)
     {
@@ -66,6 +72,10 @@ public class VerifiedSenderCheck
         var wasKnown = known.TryGetValue(msg.UserId, out var confirmedAt);
         if (wasKnown && DateTime.UtcNow - confirmedAt < RecheckAfter)
             return Count(SenderVerification.Verified, "known");
+        // a known owner keeps writing while McConnect is unavailable
+        var failedResult = wasKnown ? SenderVerification.Verified : SenderVerification.Unknown;
+        if (DateTime.UtcNow.Ticks < Interlocked.Read(ref backoffUntilTicks))
+            return Count(failedResult, wasKnown ? "backoff_known" : "backoff");
         SenderVerification result;
         try
         {
@@ -74,9 +84,9 @@ public class VerifiedSenderCheck
         }
         catch (Exception e)
         {
-            logger.LogWarning(e, "could not check sender {user} of {player}", msg.UserId, state.PlayerId);
-            // a known owner keeps writing while McConnect is unavailable
-            return Count(wasKnown ? SenderVerification.Verified : SenderVerification.Unknown, wasKnown ? "failed_known" : "failed");
+            Interlocked.Exchange(ref backoffUntilTicks, (DateTime.UtcNow + FailureBackoff).Ticks);
+            logger.LogWarning(e, "could not check sender {user} of {player}, not checking for {backoff}", msg.UserId, state.PlayerId, FailureBackoff);
+            return Count(failedResult, wasKnown ? "failed_known" : "failed");
         }
         if (result == SenderVerification.Verified)
             known[msg.UserId] = DateTime.UtcNow;
