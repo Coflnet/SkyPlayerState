@@ -135,6 +135,8 @@ mod ──HTTP──────> SkyApi ───────────┘  c
   never persisted) where only `StateWriteGuard.DivertedHandlers` run. A new listener is skipped there by
   default; add it to that list only if it writes nothing per player. `Achievement` is the only kind trusted
   without `UserId` (server-side producer). Metric `sky_playerstate_diverted_updates{kind}`.
+  With `StateWriteGuard:VerifiedSenders` a logged-in sender must also have verified the account
+  (`Services/VerifiedSenderCheck.cs`, confirmed senders stored in `StateObject.VerifiedUserIds`).
 - Task results: `Services/Tasks/TaskExecutionService.cs` builds a `TaskParams` (state, history, owned items,
   profile snapshot, prices, mayor, estimates) and runs the tasks registered in `TaskCatalog.cs`.
   `BuildContext` / `ContextFor` give the state alone plus a lazy, memoised `TaskParams` (`PlayerTaskContext`).

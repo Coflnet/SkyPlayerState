@@ -88,9 +88,22 @@ session that is not logged in) is applied to that player's real state. That is t
   (`SessionInfo.VerifiedMc`), since they are keyed by player.
 - Regression test: an anonymous update after a logged-in one leaves the state unchanged; an anonymous update
   on a never-authenticated state still applies.
-- Residual risk, not closed by this rule: a logged-in but unverified account that claims another player's
-  name still passes, because the update message carries no verification flag. Closing it means adding that
-  flag to `UpdateMessage` in both hand-mirrored copies and in SkyApi's inventory path.
+- Logged-in senders that didn't verify the account (`Services/VerifiedSenderCheck.cs`): being logged in doesn't
+  prove owning the claimed player. Senders McConnect confirmed are stored on the state
+  (`StateObject.VerifiedUserIds`, user id -> confirmed at, MessagePack key 21, `[JsonIgnore]`), so the owner's
+  updates need no lookup. An unknown sender (or one confirmed more than a day ago) is looked up: the account's
+  uuid (`McInfo.Uuid`, else the name lookup `ProfileAndNameUpdate` uses) via `connect/minecraft/{uuid}`; nobody
+  verified it -> `Unclaimed`, applies as before; the sender is the named owner -> `Verified`; otherwise the sender's
+  own links (`connect/user/{id}`, several emails can verify one account) decide `Verified`/`NotVerified`.
+  `NotVerified` and `Unknown` (lookup failed for a sender not stored) are diverted like anonymous updates.
+  Lookups time out after 3 s and never throw, a stored sender keeps writing while McConnect is down.
+  No `UpdateMessage` change is needed, the uuid is never taken from the message (it is as self declared as the name).
+- **Observe or enforce: `StateWriteGuard:VerifiedSenders`** (bool, default `false`, env
+  `StateWriteGuard__VerifiedSenders`). Needs `MCCONNECT_BASE_URL`, without it the check is not registered and
+  enabling the flag fails at startup. Off still checks and stores confirmed senders (so owners are known when it is
+  switched on) and counts would-be diverts in `sky_playerstate_sender_would_divert{kind,reason}`; lookup results
+  in `sky_playerstate_sender_check{result}`. Known limit: a name that changed hands keeps the old `McInfo.Uuid`,
+  the new holder is diverted.
 
 - **Observe or enforce: `StateWriteGuard:Enforce`** (bool, default `false`, read from `IConfiguration`, so the
   env var `StateWriteGuard__Enforce` works). Observe mode (default) runs the same decision but applies every

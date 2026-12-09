@@ -9,6 +9,8 @@ namespace Coflnet.Sky.PlayerState.Services;
 /// The player name on a message is self declared by the mod, so only updates that carry a
 /// <see cref="UpdateMessage.UserId"/> (sender logged in) may touch a player once a logged in sender
 /// has claimed it. Players nobody ever authenticated for stay writable by anonymous updates.
+/// Being logged in doesn't prove owning the player, with the result of <see cref="VerifiedSenderCheck"/>
+/// a logged in sender that didn't verify a minecraft account someone else verified is diverted too.
 /// </summary>
 public static class StateWriteGuard
 {
@@ -53,10 +55,14 @@ public static class StateWriteGuard
         typeof(AhBrowserListener),
     };
 
-    public static Decision Decide(UpdateMessage msg, StateObject state)
+    public static Decision Decide(UpdateMessage msg, StateObject state, SenderVerification sender = SenderVerification.NotChecked)
     {
         if (!string.IsNullOrWhiteSpace(msg.UserId))
+        {
+            if (sender is SenderVerification.NotVerified or SenderVerification.Unknown)
+                return Decision.Divert;
             return state.AuthenticatedSince == null ? Decision.ApplyAndMarkAuthenticated : Decision.Apply;
+        }
         if (TrustedWithoutUserId.Contains(msg.Kind))
             return Decision.Apply;
         return state.AuthenticatedSince == null ? Decision.Apply : Decision.Divert;

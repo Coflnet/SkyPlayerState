@@ -42,6 +42,30 @@ public class StateWriteGuardTests
     public void Decide_FollowsTheDecisionTable(UpdateMessage.UpdateKind kind, string? user, bool authenticated, StateWriteGuard.Decision expected)
         => StateWriteGuard.Decide(Msg(kind, user), State(authenticated)).Should().Be(expected);
 
+    [TestCase(SenderVerification.NotChecked, true, StateWriteGuard.Decision.Apply)]
+    [TestCase(SenderVerification.Verified, false, StateWriteGuard.Decision.ApplyAndMarkAuthenticated)]
+    [TestCase(SenderVerification.Verified, true, StateWriteGuard.Decision.Apply)]
+    [TestCase(SenderVerification.Unclaimed, false, StateWriteGuard.Decision.ApplyAndMarkAuthenticated)]
+    [TestCase(SenderVerification.NotVerified, false, StateWriteGuard.Decision.Divert)]
+    [TestCase(SenderVerification.NotVerified, true, StateWriteGuard.Decision.Divert)]
+    [TestCase(SenderVerification.Unknown, true, StateWriteGuard.Decision.Divert)]
+    public void Decide_LoggedInSender_FollowsTheSenderCheck(SenderVerification sender, bool authenticated, StateWriteGuard.Decision expected)
+        => StateWriteGuard.Decide(Msg(UpdateMessage.UpdateKind.CHAT, "user"), State(authenticated), sender).Should().Be(expected);
+
+    [Test]
+    public void VerifiedUserIds_SurviveCopyConstructorAndMessagePack()
+    {
+        var state = new StateObject { PlayerId = "p" };
+        state.VerifiedUserIds["5"] = Now;
+
+        var copy = new StateObject(state);
+        var roundTrip = MessagePackSerializer.Deserialize<StateObject>(MessagePackSerializer.Serialize(copy));
+
+        roundTrip.VerifiedUserIds.Should().ContainKey("5").WhoseValue.Should().Be(Now);
+        System.Text.Json.JsonSerializer.Serialize(state, new System.Text.Json.JsonSerializerOptions { IncludeFields = true })
+            .Should().NotContain("VerifiedUserIds", "user ids must not be exposed over REST");
+    }
+
     [Test]
     public void TrustedKindsWithoutUserId_ArePinned()
         => StateWriteGuard.TrustedWithoutUserId.Should().BeEquivalentTo(new[] { UpdateMessage.UpdateKind.Achievement });
@@ -149,6 +173,76 @@ public class StateWriteGuardTests
         handlers[UpdateMessage.UpdateKind.CHAT] = new List<UpdateListener> { chat };
         return (service, persistence);
     }
+
+    private static PlayerStateBackgroundService CreateSenderCheckedService(bool enforceSenders, Recorder chat, VerifiedSenderCheck? check)
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["StateWriteGuard:Enforce"] = "true",
+            ["StateWriteGuard:VerifiedSenders"] = enforceSenders ? "true" : "false"
+        }).Build();
+        var service = new PlayerStateBackgroundService(new MockingServices(), config, NullLogger<PlayerStateBackgroundService>.Instance,
+            new RecordingPersistence(), new ActivitySource("test"), NullLoggerFactory.Instance, senderCheck: check);
+        var handlers = (ConcurrentDictionary<UpdateMessage.UpdateKind, List<UpdateListener>>)typeof(PlayerStateBackgroundService)
+            .GetField("Handlers", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(service)!;
+        handlers[UpdateMessage.UpdateKind.CHAT] = new List<UpdateListener> { chat };
+        return service;
+    }
+
+    /// <summary>"Victim" resolves to an account verified by user 5, user 7 verified nothing</summary>
+    private static VerifiedSenderCheck VictimVerifiedByFive()
+    {
+        const string uuid = "0123456789abcdef0123456789abcdef";
+        var names = new Mock<PlayerName.Client.Api.IPlayerNameApi>();
+        names.Setup(n => n.PlayerNameUuidNameGetAsync("Victim", It.IsAny<int>(), It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(uuid);
+        var connect = new Mock<McConnect.Api.IConnectApi>();
+        connect.Setup(c => c.ConnectMinecraftMcUuidGetAsync(uuid, It.IsAny<int>(), It.IsAny<System.Threading.CancellationToken>()))
+            .ReturnsAsync(new McConnect.Model.User { ExternalId = "5" });
+        connect.Setup(c => c.ConnectUserUserIdGetAsync("7", It.IsAny<int>(), It.IsAny<System.Threading.CancellationToken>()))
+            .ReturnsAsync(new McConnect.Model.User { ExternalId = "7", Accounts = new() });
+        return new VerifiedSenderCheck(connect.Object, names.Object, NullLogger<VerifiedSenderCheck>.Instance);
+    }
+
+    [Test]
+    public async Task LoggedInSenderThatDidNotVerifyTheAccount_IsDiverted()
+    {
+        var chat = new Recorder();
+        var service = CreateSenderCheckedService(true, chat, VictimVerifiedByFive());
+
+        var failed = await Update(service, Chat("Victim", "7", "forged"));
+
+        failed.Should().BeFalse("diverted, not failed and retried");
+        chat.Calls.Should().BeEmpty("the chat handler is not a community data handler");
+        service.States["Victim"].ChatHistory.Should().BeEmpty();
+        service.States["Victim"].Lock.CurrentCount.Should().Be(1);
+    }
+
+    [Test]
+    public async Task SenderThatVerifiedTheAccount_AppliesAndIsRemembered()
+    {
+        var chat = new Recorder();
+        var service = CreateSenderCheckedService(true, chat, VictimVerifiedByFive());
+
+        await Update(service, Chat("Victim", "5", "real"));
+
+        chat.Calls.Should().ContainSingle();
+        service.States["Victim"].VerifiedUserIds.Should().ContainKey("5");
+    }
+
+    [Test]
+    public async Task VerifiedSendersOff_StillAppliesUnverifiedSenders()
+    {
+        var chat = new Recorder();
+        var service = CreateSenderCheckedService(false, chat, VictimVerifiedByFive());
+
+        await Update(service, Chat("Victim", "7", "observed"));
+
+        chat.Calls.Should().ContainSingle("observe mode only counts");
+    }
+
+    [Test]
+    public void VerifiedSendersWithoutCheck_FailsAtStartup()
+        => FluentActions.Invoking(() => CreateSenderCheckedService(true, new Recorder(), null)).Should().Throw<InvalidOperationException>();
 
     private static Task<bool> Update(PlayerStateBackgroundService service, UpdateMessage msg)
         => (Task<bool>)typeof(PlayerStateBackgroundService)

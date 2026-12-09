@@ -55,6 +55,16 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
     private static readonly TimeSpan divertedIdleLimit = TimeSpan.FromMinutes(5);
     private int divertedStateCount;
     private long lastRevokeTicks;
+    /// <summary>
+    /// StateWriteGuard:VerifiedSenders. Divert updates of logged in senders that didn't verify the minecraft account
+    /// someone else verified (see <see cref="VerifiedSenderCheck"/>). Off (default) still checks, remembers confirmed
+    /// senders and counts what it would divert, so the stored senders are warm when it is switched on.
+    /// </summary>
+    private readonly bool EnforceVerifiedSenders;
+    private readonly VerifiedSenderCheck? senderCheck;
+    private static readonly Prometheus.Counter wouldDivertSenderCount = Prometheus.Metrics.CreateCounter("sky_playerstate_sender_would_divert",
+        "Updates of logged in senders that did not verify the claimed minecraft account, applied anyway because StateWriteGuard:VerifiedSenders is off.",
+        new Prometheus.CounterConfiguration { LabelNames = new[] { "kind", "reason" } });
     private static readonly Prometheus.Histogram chainSeconds = Prometheus.Metrics.CreateHistogram(
         "sky_playerstate_batch_chain_seconds",
         "Wall time of each per-player update chain within a partition batch.",
@@ -89,13 +99,17 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
 
     public PlayerStateBackgroundService(
         IServiceScopeFactory scopeFactory, IConfiguration config, ILogger<PlayerStateBackgroundService> logger, IPersistenceService persistenceService, ActivitySource activitySource, ILoggerFactory loggerFactory, ItemIdCache? itemIdCache = null,
-        Recommendations.Push.FocusPushService? focusPush = null)
+        Recommendations.Push.FocusPushService? focusPush = null, VerifiedSenderCheck? senderCheck = null)
     {
         this.itemIdCache = itemIdCache ?? new ItemIdCache();
         this.focusPush = focusPush;
         this.scopeFactory = scopeFactory;
         this.config = config;
         EnforceGuard = config.GetValue<bool>("StateWriteGuard:Enforce"); // read once: an invalid value fails at startup
+        EnforceVerifiedSenders = config.GetValue<bool>("StateWriteGuard:VerifiedSenders");
+        this.senderCheck = senderCheck;
+        if (EnforceVerifiedSenders && senderCheck == null)
+            throw new InvalidOperationException("StateWriteGuard:VerifiedSenders needs MCCONNECT_BASE_URL to check senders");
         this.logger = logger;
         this.loggerFactory = loggerFactory;
         retryDelays = ParseRetryDelays(config["UPDATE_RETRY_DELAYS_MS"], logger);
@@ -574,14 +588,14 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
 
     /// <summary>
     /// Processes an update that must not touch the claimed player (no UserId, player already claimed by a
-    /// logged in sender) on an in-memory anonymous state of its own. The message is re-keyed to the anonymous
+    /// logged in sender, or a logged in sender that didn't verify the account) on an in-memory anonymous state of its own. The message is re-keyed to the anonymous
     /// id so persistence skips it and listeners cannot write under the real player. Only the community data
     /// handlers of <see cref="StateWriteGuard.DivertedHandlers"/> run. Best effort, never retried.
     /// </summary>
     private async Task ProcessDiverted(UpdateMessage msg, bool alphaNetwork)
     {
         divertedUpdateCount.WithLabels(msg.Kind.ToString()).Inc();
-        logger.LogDebug("Diverted update {kind} without user id for claimed player {player}", msg.Kind, msg.PlayerId);
+        logger.LogDebug("Diverted update {kind} of an unauthorized sender for claimed player {player}", msg.Kind, msg.PlayerId);
         var key = StateWriteGuard.DivertedKey(msg.PlayerId);
         msg.PlayerId = StateObject.AnonymousId;
         var state = GetDivertedState(key);
@@ -708,7 +722,11 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
     {
         if (EnforceGuard)
             await RefreshClaimIfStaleFailOpen(args.msg, state);
-        var decision = StateWriteGuard.Decide(args.msg, state);
+        var sender = senderCheck == null ? SenderVerification.NotChecked : await senderCheck.Check(args.msg, state);
+        var decision = StateWriteGuard.Decide(args.msg, state, EnforceVerifiedSenders ? sender : SenderVerification.NotChecked);
+        if (!EnforceVerifiedSenders && decision != StateWriteGuard.Decision.Divert
+            && StateWriteGuard.Decide(args.msg, state, sender) == StateWriteGuard.Decision.Divert)
+            wouldDivertSenderCount.WithLabels(args.msg.Kind.ToString(), sender.ToString()).Inc();
         if (decision == StateWriteGuard.Decision.Divert && EnforceGuard)
             return true;
         if (decision == StateWriteGuard.Decision.Divert)

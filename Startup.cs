@@ -134,6 +134,12 @@ public class Startup
         services.AddSingleton<IMessageApi>(sp => new MessageApi(Configuration["EVENTS_BASE_URL"]));
         services.AddSingleton<IScheduleApi>(sp => new ScheduleApi(Configuration["EVENTS_BASE_URL"]));
         services.AddSingleton<IPlayerNameApi>(sp => new PlayerNameApi(Configuration["PLAYERNAME_BASE_URL"]));
+        // checks that logged in senders verified the minecraft account they write to, see StateWriteGuard:VerifiedSenders
+        if (!string.IsNullOrEmpty(Configuration["MCCONNECT_BASE_URL"]))
+        {
+            services.AddSingleton<McConnect.Api.IConnectApi>(sp => new McConnect.Api.ConnectApi(Configuration["MCCONNECT_BASE_URL"]));
+            services.AddSingleton<VerifiedSenderCheck>();
+        }
         services.AddSingleton<IBaseApi>(sp => new BaseApi(Configuration["PROXY_BASE_URL"]));
         services.AddSingleton<IProxyApi>(sp => new ProxyApi(Configuration["PROXY_BASE_URL"]));
         services.AddHttpClient<Bazaar.BazaarOrderSync>(client =>

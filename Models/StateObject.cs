@@ -119,6 +119,14 @@ public class StateObject
     [Key(20)]
     [System.Text.Json.Serialization.JsonIgnore] // internal bookkeeping, redis and cassandra use MessagePack, so REST must not expose it
     public DateTime AppliedAt;
+    /// <summary>
+    /// Coflnet users McConnect confirmed to have verified this minecraft account, with when that was last confirmed.
+    /// Updates of these users skip the McConnect lookup (see <see cref="Services.VerifiedSenderCheck"/>).
+    /// Several users (emails) can verify the same account. Older serialized states deserialize this as null.
+    /// </summary>
+    [Key(21)]
+    [System.Text.Json.Serialization.JsonIgnore] // user ids must not be exposed over REST
+    public Dictionary<string, DateTime> VerifiedUserIds = new();
     // [IgnoreMember] only excludes these from MessagePack (cassandra/redis). The api also serializes
     // StateObject with System.Text.Json (IncludeFields = true), which chokes on the SemaphoreSlim's
     // native handle ("IntPtr ... not supported"), so GetFullState needs [JsonIgnore] too.
@@ -187,6 +195,8 @@ public class StateObject
         if (other.DataReceivedAt != null)
             DataReceivedAt = new Dictionary<string, DateTime>(other.DataReceivedAt);
         AppliedAt = other.AppliedAt;
+        if (other.VerifiedUserIds != null)
+            VerifiedUserIds = new Dictionary<string, DateTime>(other.VerifiedUserIds);
     }
 }
 
