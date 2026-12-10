@@ -1,5 +1,6 @@
 using System.Threading.Tasks;
 using System.Linq;
+using System.Collections.Generic;
 using Microsoft.Extensions.Logging;
 using Coflnet.Sky.Core;
 using Item = Coflnet.Sky.Core.Item;
@@ -44,8 +45,20 @@ public class TradeInfoListener : UpdateListener
             var price = prices[i];
             args.SendMessage($"Item: {item.ItemName} x{item.Count} showed up in trade window",
                 "https://sky.coflnet.com/item/" + item.Tag,
-                "open on website");
+                "open on website",
+                new Dictionary<string, string> { ["hover"] = Hover(item) });
         }
+    }
+
+    /// <summary>
+    /// The item's lore as hover text so it can be checked without hovering the item in the trade menu
+    /// </summary>
+    public static string Hover(Coflnet.Sky.PlayerState.Models.Item item)
+    {
+        var hover = item.ItemName ?? "";
+        if (!string.IsNullOrWhiteSpace(item.Description))
+            hover += "\n" + item.Description;
+        return hover + "\n\n§7Click to open on website";
     }
 
     private static async Task<SaveAuction?> GetAuction(UpdateArgs args, long uid)
