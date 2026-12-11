@@ -26,6 +26,7 @@ public class GearProfileCatalogTests
         var starter = Shipped("F1").Baseline;
         starter.Items.Where(i => i.Slot is "helmet" or "chestplate" or "leggings" or "boots")
             .Select(i => i.ItemTag).Should().OnlyContain(tag => tag.StartsWith("MERCENARY_"));
+        starter.Items.Single(i => i.Slot == "weapon").ItemTag.Should().Be("SUPER_CLEAVER");
     }
 
     [Test]
@@ -41,14 +42,30 @@ public class GearProfileCatalogTests
     }
 
     [Test]
-    public void Kuudra_HyperionSetupsUseMageArmor_AndBowSetupUsesTerror()
+    public void Kuudra_SetupsUseArmorAvailableBeforeTheirTargetClear()
     {
-        foreach (var setup in Shipped("Kuudra T1").AllSetups())
-        {
-            var weapon = setup.Items.Single(i => i.Slot == "weapon").ItemTag;
-            setup.Items.Single(i => i.Slot == "chestplate").ItemTag
-                .Should().Contain(weapon == "HYPERION" ? "AURORA_" : "TERROR_");
-        }
+        var profile = Shipped("Kuudra T1");
+        profile.Baseline.Items.Single(i => i.Slot == "chestplate").ItemTag.Should().Be("WISE_WITHER_CHESTPLATE");
+        SetupOf(profile, "budget").Items.Single(i => i.Slot == "chestplate").ItemTag.Should().Be("HOT_AURORA_CHESTPLATE");
+        SetupOf(profile, "mid").Items.Single(i => i.Slot == "chestplate").ItemTag.Should().Be("BURNING_AURORA_CHESTPLATE");
+
+        var endgame = SetupOf(profile, "endgame");
+        endgame.Items.Where(i => i.Slot is "helmet" or "chestplate" or "leggings" or "boots")
+            .Select(i => i.ItemTag).Should().OnlyContain(tag => tag.StartsWith("FIERY_TERROR_"));
+        endgame.Items.Single(i => i.Slot == "weapon").ItemTag.Should().Be("TERMINATOR");
+        endgame.Items.Single(i => i.Slot == "support_weapon").ItemTag.Should().Be("HYPERION");
+    }
+
+    [Test]
+    public void Fishing24SetupPairsRodOfTheSeaWithSharkScaleAndBackwaterEquipment()
+    {
+        var setup = SetupOf(Shipped("Water Fishing"), "budget");
+        setup.RequiredSkillLevels!["fishing"].Should().Be(24);
+        setup.Items.Select(i => i.ItemTag).Should().BeEquivalentTo(
+            "ROD_OF_THE_SEA", "SHARK_SCALE_HELMET", "SHARK_SCALE_CHESTPLATE", "SHARK_SCALE_LEGGINGS", "SHARK_SCALE_BOOTS",
+            "BACKWATER_CLOAK", "BACKWATER_BELT", "BACKWATER_GLOVES", "BACKWATER_NECKLACE");
+        setup.Stats["Fishing Speed"].Should().Be(80 + 4 * 2);
+        setup.Stats["Sea Creature Chance"].Should().Be(20 + 15 + 4 * 2.5 + 4);
     }
 
     [Test]
@@ -751,7 +768,8 @@ public class GearProfileCatalogTests
         var jasper = Shipped("Jasper Mining");
 
         jasper.AllSetups().Select(s => s.Name).Should().NotContain(n => n.Contains("drill", StringComparison.OrdinalIgnoreCase) && n.Contains("Starter"));
-        SetupOf(jasper, "baseline").Items.Single(i => i.Slot == "tool").Reason.Should().Contain("every tier");
+        SetupOf(jasper, "baseline").Items.Single(i => i.Slot == "tool").ItemTag.Should().Be("GEMSTONE_DRILL_4");
+        SetupOf(jasper, "endgame").Items.Single(i => i.Slot == "tool").ItemTag.Should().Be("TITANIUM_DRILL_4");
     }
 
     /// <summary>Regression: Kuudra setups had no weapon below endgame while the task steps ask for a Hyperion.</summary>

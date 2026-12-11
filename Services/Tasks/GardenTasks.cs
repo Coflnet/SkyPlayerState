@@ -116,7 +116,9 @@ public class PestTask : MethodTask
     protected override string Category => "Garden";
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Pests";
     protected override string HowTo => "At Garden level V, claim a SkyMart Vacuum from Pesthunter Phillip or buy one at SkyMart. "
-        + "Left-click with a vacuum to locate pests on your plots, then hold right-click near them to kill them. Pests can only be damaged by vacuums.";
+        + "Left-click with a vacuum to locate pests on your plots, then hold right-click near them to kill them. Pests can only be damaged by vacuums. "
+        + "For more frequent spawns, the optional Pest Vest cloak reduces the pest cooldown by 15%. Talbot sells it for 250 Pelts. "
+        + "When vacuuming, a level 100 Legendary Hedgehog doubles damage to pests and gives +35 Overbloom for their rare drops. Pesthunter Phillip sells it for 500 Pests.";
     protected override List<TaskRequirement> Requirements => [TaskRequirement.GardenLevel(5)];
     protected override List<RequiredItem> RequiredItems => [
         HuntingGear.SkyMartVacuum("A vacuum is required to damage pests; upgrades work too")

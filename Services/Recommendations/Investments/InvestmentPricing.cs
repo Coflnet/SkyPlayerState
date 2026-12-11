@@ -30,10 +30,10 @@ public sealed class InvestmentPricing
     public bool Incomplete { get; }
 
     public static async Task<InvestmentPricing> For(RecommendationContext ctx)
-    {
-        var parameters = await ctx.TaskParams();
-        return new InvestmentPricing(ctx.Prices, parameters?.Names, OwnedTags(ctx, parameters), parameters?.OwnedItemsIncomplete ?? true);
-    }
+        => For(ctx, await ctx.TaskParams());
+
+    internal static InvestmentPricing For(RecommendationContext ctx, TaskParams? parameters)
+        => new(ctx.Prices, parameters?.Names, OwnedTags(ctx, parameters), parameters?.OwnedItemsIncomplete ?? true);
 
     private static IEnumerable<string> OwnedTags(RecommendationContext ctx, TaskParams? parameters)
     {

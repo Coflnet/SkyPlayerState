@@ -497,7 +497,8 @@ public class FestivalFishingTask : BaseFishingTask
         [.. DeclaredLoot.SeaCreatures, .. FishingEvidence.HubSeaCreatures, .. EventOnlyLoot.FishingFestival];
     protected override string HowTo =>
         "During the Fishing Festival (Marina's perk, the first three days of a SkyBlock month) sharks bite in every water pond. "
-        + "Fish in the Hub, The Park, the Spider's Den, Backwater Bayou or the Galatea water and kill the sharks for Shark Fins and Shark Teeth. Sell them on the Bazaar.";
+        + "Fish in the Hub, The Park, the Spider's Den, Backwater Bayou or the Galatea water and kill the sharks for Shark Fins and Shark Teeth. Sell them on the Bazaar. "
+        + "At Fishing 24, a full Shark Scale set gives a 20% bonus chance to catch sharks during the festival.";
     // Seed from the wiki (https://hypixelskyblock.minecraft.wiki/w/Fishing_Festival, /w/Shark_Fin, /w/Great_White_Shark_Tooth).
     // Assumed: 200 catches/h, 90% sea creature chance and a 50% shark share (base 15% plus Shark Bait, Shark Scale armor, the
     // Megalodon pet and Doug's perk, up to 80%) = 90 sharks/h, spread evenly over the four species (22.5/h each).

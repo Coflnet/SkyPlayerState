@@ -2,7 +2,7 @@
   "id": "dungeon",
   "name": "Catacombs floors",
   "anchor": "baseline",
-  "researchedAt": "2026-11-07",
+  "researchedAt": "2026-12-11",
   "sources": [
     "https://hypixelskyblock.minecraft.wiki/w/Catacombs",
     "https://hypixelskyblock.minecraft.wiki/w/Mercenary_Armor",
@@ -11,7 +11,8 @@
     "https://api.hypixel.net/v2/resources/skyblock/items",
     "https://www.youtube.com/watch?v=zpxxPsxficc",
     "https://www.youtube.com/watch?v=XFhs_W60c60",
-    "https://sky-commands.coflnet.com/guides/money-making-methods"
+    "https://sky-commands.coflnet.com/guides/money-making-methods",
+    "https://hypixelskyblock.minecraft.wiki/w/Tutorial:Catacombs_Guide"
   ],
   "model": {
     "kind": "tierUnlock"
@@ -20,7 +21,7 @@
   "modelConfidence": "medium",
   "baseline": {
     "id": "baseline",
-    "name": "Mercenary armor starter kit",
+    "name": "Mercenary armor with Super Cleaver",
     "items": [
       {
         "slot": "helmet",
@@ -48,15 +49,22 @@
       },
       {
         "slot": "weapon",
-        "tag": "ASPECT_OF_THE_END",
-        "name": "Aspect of the End",
-        "reason": "Cheap starter weapon"
+        "tag": "SUPER_CLEAVER",
+        "name": "Super Cleaver",
+        "reason": "Starter Dungeon sword with area damage and no floor completion requirement"
       }
     ],
     "stats": {},
     "assumptions": [
-      "Which floors a setup realistically supports is a progression guide opinion, not a measurement.",
-      "This is a first-floor starter kit, not an efficient setup for later floors. Gear does not determine the community baseline rate."
+      "Mercenary armor has an early Combat requirement. Ophelia sells Super Cleaver for coins and a Cleaver.",
+      "Aspect of the End remains an optional mobility tool. The rates come from community runs.",
+      "For a first F5 clear, Hyper Cleaver is available after F3 and dungeonized Unstable Dragon armor has Combat and Catacombs level requirements."
+    ],
+    "sources": [
+      "https://hypixelskyblock.minecraft.wiki/w/Super_Cleaver",
+      "https://hypixelskyblock.minecraft.wiki/w/Hyper_Cleaver",
+      "https://hypixelskyblock.minecraft.wiki/w/Unstable_Dragon_Armor",
+      "https://hypixelskyblock.minecraft.wiki/w/Tutorial:Catacombs_Guide"
     ]
   },
   "setups": [
@@ -99,11 +107,13 @@
       "stats": {},
       "unlocksTask": "F6",
       "sources": [
-        "https://www.youtube.com/watch?v=zpxxPsxficc"
+        "https://www.youtube.com/watch?v=zpxxPsxficc",
+        "https://hypixelskyblock.minecraft.wiki/w/Hyper_Cleaver",
+        "https://hypixelskyblock.minecraft.wiki/w/Tutorial:Catacombs_Guide"
       ],
       "assumptions": [
         "Which floors a setup realistically supports is a progression guide opinion, not a measurement.",
-        "Shadow Assassin armor and Livid Dagger require Floor V completion; this is a post-F5 upgrade for F6, not gear for a first F5 clear.",
+        "Shadow Assassin armor and Livid Dagger require a Floor V clear. Hyper Cleaver is available after F3 and can carry over into this setup.",
         "Each floor needs a Catacombs level; the higher floors need a high level."
       ]
     },
@@ -116,43 +126,46 @@
           "slot": "helmet",
           "tag": "POWER_WITHER_HELMET",
           "name": "Necron's Helmet",
-          "reason": "Wither lord armor for the final normal floor"
+          "reason": "Dungeon armor for early Master Mode after a Floor VII clear"
         },
         {
           "slot": "chestplate",
           "tag": "POWER_WITHER_CHESTPLATE",
           "name": "Necron's Chestplate",
-          "reason": "Wither lord armor for the final normal floor"
+          "reason": "Dungeon armor for early Master Mode after a Floor VII clear"
         },
         {
           "slot": "leggings",
           "tag": "POWER_WITHER_LEGGINGS",
           "name": "Necron's Leggings",
-          "reason": "Wither lord armor for the final normal floor"
+          "reason": "Dungeon armor for early Master Mode after a Floor VII clear"
         },
         {
           "slot": "boots",
           "tag": "POWER_WITHER_BOOTS",
           "name": "Necron's Boots",
-          "reason": "Wither lord armor for the final normal floor"
+          "reason": "Dungeon armor for early Master Mode after a Floor VII clear"
         },
         {
           "slot": "weapon",
           "tag": "GIANTS_SWORD",
           "name": "Giant's Sword",
-          "reason": "Berserker weapon for the final normal floor"
+          "reason": "High base damage melee weapon that requires a Floor VI clear"
         }
       ],
       "stats": {},
       "unlocksTask": "M3",
       "sources": [
         "https://www.youtube.com/watch?v=zpxxPsxficc",
-        "https://www.youtube.com/watch?v=XFhs_W60c60"
+        "https://www.youtube.com/watch?v=XFhs_W60c60",
+        "https://hypixelskyblock.minecraft.wiki/w/Giant_Cleaver",
+        "https://hypixelskyblock.minecraft.wiki/w/Tutorial:Catacombs_Guide"
       ],
       "assumptions": [
         "Which floors a setup realistically supports is a progression guide opinion, not a measurement.",
         "Master Mode unlocks after the final normal floor and each master floor needs a high Catacombs level.",
-        "Class changes the weapon needed; this setup follows the berserker path."
+        "Class changes the weapon needed; this setup follows the berserker path.",
+        "Necron’s armor requires a Floor VII clear. For a first F7, keep Shadow Assassin armor and consider Giant Cleaver, available from Ophelia after an F6 clear."
       ]
     },
     {
@@ -226,8 +239,8 @@
       ],
       "assumptions": [
         "Which floors a setup realistically supports is a progression guide opinion, not a measurement.",
-        "Hyperion needs the final normal floor cleared and dungeonized weapons need a high Catacombs level.",
-        "The Diamond Necron Head is specific to Floor VII and M7; use the matching floor head on other floors.",
+        "Hyperion requires a Floor VII clear. Dungeonized Terminator has Catacombs and Enderman Slayer requirements.",
+        "Diamond Necron Head is earned through the Floor VII boss collection and its doubled stats apply on F7 and M7. Use the matching head on other floors.",
         "Gear alone does not clear the hardest floors; skill and a good party matter just as much."
       ]
     }

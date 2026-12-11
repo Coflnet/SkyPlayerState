@@ -2,12 +2,15 @@
   "id": "kuudra",
   "name": "Kuudra tiers",
   "anchor": "baseline",
-  "researchedAt": "2026-11-07",
+  "researchedAt": "2026-12-11",
   "sources": [
     "https://hypixelskyblock.minecraft.wiki/w/Kuudra",
     "https://hypixelskyblock.minecraft.wiki/w/Aurora_Armor",
     "https://api.hypixel.net/v2/resources/skyblock/items",
-    "https://www.youtube.com/watch?v=elYjHeYDTWU"
+    "https://www.youtube.com/watch?v=elYjHeYDTWU",
+    "https://hypixelskyblock.minecraft.wiki/w/Tutorial:Kuudra_Guide",
+    "https://hypixelskyblock.minecraft.wiki/w/Changelog/2024/December_3",
+    "https://skyblockopedia.com/guides/kuudra-gear-guide.html"
   ],
   "model": {
     "kind": "tierUnlock"
@@ -22,43 +25,68 @@
   "modelConfidence": "medium",
   "baseline": {
     "id": "baseline",
-    "name": "Basic Aurora armor with Hyperion",
+    "name": "Storm’s armor and Wither Goggles with Hyperion",
     "items": [
       {
         "slot": "helmet",
-        "tag": "AURORA_HELMET",
-        "name": "Aurora Helmet",
-        "reason": "Armor of the lowest Kuudra tier, enough for the first tiers"
+        "tag": "WITHER_GOGGLES",
+        "name": "Wither Goggles",
+        "reason": "Ability Damage for clearing mobs"
       },
       {
         "slot": "chestplate",
-        "tag": "AURORA_CHESTPLATE",
-        "name": "Aurora Chestplate",
-        "reason": "Armor of the lowest Kuudra tier, enough for the first tiers"
+        "tag": "WISE_WITHER_CHESTPLATE",
+        "name": "Storm's Chestplate",
+        "reason": "Intelligence for Wither Impact before the first Kuudra clear"
       },
       {
         "slot": "leggings",
-        "tag": "AURORA_LEGGINGS",
-        "name": "Aurora Leggings",
-        "reason": "Armor of the lowest Kuudra tier, enough for the first tiers"
+        "tag": "WISE_WITHER_LEGGINGS",
+        "name": "Storm's Leggings",
+        "reason": "Intelligence for Wither Impact before the first Kuudra clear"
       },
       {
         "slot": "boots",
-        "tag": "AURORA_BOOTS",
-        "name": "Aurora Boots",
-        "reason": "Armor of the lowest Kuudra tier, enough for the first tiers"
+        "tag": "WISE_WITHER_BOOTS",
+        "name": "Storm's Boots",
+        "reason": "Intelligence for Wither Impact before the first Kuudra clear"
       },
       {
         "slot": "weapon",
         "tag": "HYPERION",
         "name": "Hyperion",
-        "reason": "Weapon every Kuudra tier asks for (the task steps list it as required gear)"
+        "reason": "Use Wither Impact to clear mobs, reposition and recover health"
+      },
+      {
+        "slot": "scroll_1",
+        "tag": "IMPLOSION_SCROLL",
+        "name": "Implosion",
+        "reason": "Damage scroll for Wither Impact"
+      },
+      {
+        "slot": "scroll_2",
+        "tag": "SHADOW_WARP_SCROLL",
+        "name": "Shadow Warp",
+        "reason": "Teleportation scroll for Wither Impact"
+      },
+      {
+        "slot": "scroll_3",
+        "tag": "WITHER_SHIELD_SCROLL",
+        "name": "Wither Shield",
+        "reason": "Shield and healing scroll for Wither Impact"
       }
     ],
     "stats": {},
     "assumptions": [
-      "Which tiers a setup realistically supports is a research estimate, not a measurement.",
-      "Hyperion is the weapon the Kuudra task steps require on every tier, so it is part of every setup below the Terminator."
+      "Wither Goggles require a Floor VI clear. Storm’s armor and Hyperion require a Floor VII clear.",
+      "Reach the Crimson Isle to enter Basic Kuudra. Basic Aurora armor requires a Basic Kuudra clear.",
+      "These setups estimate the gear typically used for each tier. Party roles and coordination affect which tier a group can clear."
+    ],
+    "sources": [
+      "https://skyblockopedia.com/guides/kuudra-gear-guide.html",
+      "https://hypixelskyblock.minecraft.wiki/w/Storm%27s_Armor",
+      "https://hypixelskyblock.minecraft.wiki/w/Wither_Goggles",
+      "https://hypixelskyblock.minecraft.wiki/w/Wither_Impact"
     ]
   },
   "setups": [
@@ -71,43 +99,64 @@
           "slot": "helmet",
           "tag": "HOT_AURORA_HELMET",
           "name": "Hot Aurora Helmet",
-          "reason": "Prestiged one step, supports the middle tiers"
+          "reason": "Mage armor for clearing mobs with Wither Impact"
         },
         {
           "slot": "chestplate",
           "tag": "HOT_AURORA_CHESTPLATE",
           "name": "Hot Aurora Chestplate",
-          "reason": "Prestiged one step, supports the middle tiers"
+          "reason": "Mage armor for clearing mobs with Wither Impact"
         },
         {
           "slot": "leggings",
           "tag": "HOT_AURORA_LEGGINGS",
           "name": "Hot Aurora Leggings",
-          "reason": "Prestiged one step, supports the middle tiers"
+          "reason": "Mage armor for clearing mobs with Wither Impact"
         },
         {
           "slot": "boots",
           "tag": "HOT_AURORA_BOOTS",
           "name": "Hot Aurora Boots",
-          "reason": "Prestiged one step, supports the middle tiers"
+          "reason": "Mage armor for clearing mobs with Wither Impact"
         },
         {
           "slot": "weapon",
           "tag": "HYPERION",
           "name": "Hyperion",
-          "reason": "Weapon every Kuudra tier asks for (the task steps list it as required gear)"
+          "reason": "Use Wither Impact to clear mobs, reposition and recover health"
+        },
+        {
+          "slot": "scroll_1",
+          "tag": "IMPLOSION_SCROLL",
+          "name": "Implosion",
+          "reason": "Damage scroll for Wither Impact"
+        },
+        {
+          "slot": "scroll_2",
+          "tag": "SHADOW_WARP_SCROLL",
+          "name": "Shadow Warp",
+          "reason": "Teleportation scroll for Wither Impact"
+        },
+        {
+          "slot": "scroll_3",
+          "tag": "WITHER_SHIELD_SCROLL",
+          "name": "Wither Shield",
+          "reason": "Shield and healing scroll for Wither Impact"
         }
       ],
       "stats": {},
+      "requiredSkillLevels": { "combat": 27 },
       "unlocksTask": "Kuudra T3",
       "sources": [
-        "https://hypixelskyblock.minecraft.wiki/w/Aurora_Armor"
+        "https://hypixelskyblock.minecraft.wiki/w/Aurora_Armor",
+        "https://hypixelskyblock.minecraft.wiki/w/Tutorial:Kuudra_Guide",
+        "https://hypixelskyblock.minecraft.wiki/w/Changelog/2024/December_3",
+        "https://skyblockopedia.com/guides/kuudra-gear-guide.html"
       ],
       "assumptions": [
-        "Each Kuudra tier also needs the previous tier cleared, enough faction reputation and a Kuudra key.",
-        "Which tiers a setup realistically supports is a research estimate, not a measurement.",
-        "Prestiging your own armor is often cheaper than buying high tier pieces on a thin market.",
-        "Hyperion is the weapon the Kuudra task steps require on every tier, so it is part of every setup below the Terminator."
+        "Hot Aurora requires a Hot Kuudra clear and sufficient Combat level. Burning entry also requires faction reputation.",
+        "The three scrolls combine on Hyperion to activate Wither Impact. Hyperion requires a Floor VII clear.",
+        "This loadout covers mob clearing. For the boss damage role, bring a shortbow with Toxic Arrow Poison and swap to three pieces of Hot Terror armor. Juju Shortbow has a lower Enderman Slayer requirement than Terminator."
       ]
     },
     {
@@ -119,91 +168,142 @@
           "slot": "helmet",
           "tag": "BURNING_AURORA_HELMET",
           "name": "Burning Aurora Helmet",
-          "reason": "Prestiged two steps, supports the upper tiers"
+          "reason": "Mage armor for clearing mobs with Wither Impact"
         },
         {
           "slot": "chestplate",
           "tag": "BURNING_AURORA_CHESTPLATE",
           "name": "Burning Aurora Chestplate",
-          "reason": "Prestiged two steps, supports the upper tiers"
+          "reason": "Mage armor for clearing mobs with Wither Impact"
         },
         {
           "slot": "leggings",
           "tag": "BURNING_AURORA_LEGGINGS",
           "name": "Burning Aurora Leggings",
-          "reason": "Prestiged two steps, supports the upper tiers"
+          "reason": "Mage armor for clearing mobs with Wither Impact"
         },
         {
           "slot": "boots",
           "tag": "BURNING_AURORA_BOOTS",
           "name": "Burning Aurora Boots",
-          "reason": "Prestiged two steps, supports the upper tiers"
+          "reason": "Mage armor for clearing mobs with Wither Impact"
         },
         {
           "slot": "weapon",
           "tag": "HYPERION",
           "name": "Hyperion",
-          "reason": "Weapon every Kuudra tier asks for (the task steps list it as required gear)"
+          "reason": "Use Wither Impact to clear mobs, reposition and recover health"
+        },
+        {
+          "slot": "scroll_1",
+          "tag": "IMPLOSION_SCROLL",
+          "name": "Implosion",
+          "reason": "Damage scroll for Wither Impact"
+        },
+        {
+          "slot": "scroll_2",
+          "tag": "SHADOW_WARP_SCROLL",
+          "name": "Shadow Warp",
+          "reason": "Teleportation scroll for Wither Impact"
+        },
+        {
+          "slot": "scroll_3",
+          "tag": "WITHER_SHIELD_SCROLL",
+          "name": "Wither Shield",
+          "reason": "Shield and healing scroll for Wither Impact"
         }
       ],
       "stats": {},
+      "requiredSkillLevels": { "combat": 32 },
       "unlocksTask": "Kuudra T4",
       "sources": [
-        "https://hypixelskyblock.minecraft.wiki/w/Aurora_Armor"
+        "https://hypixelskyblock.minecraft.wiki/w/Aurora_Armor",
+        "https://hypixelskyblock.minecraft.wiki/w/Tutorial:Kuudra_Guide",
+        "https://hypixelskyblock.minecraft.wiki/w/Changelog/2024/December_3",
+        "https://skyblockopedia.com/guides/kuudra-gear-guide.html"
       ],
       "assumptions": [
-        "Armor tiers need a matching combat level on top of the cleared Kuudra tier.",
-        "Which tiers a setup realistically supports is a research estimate, not a measurement.",
-        "Kuudra armor markets are thin, so single piece prices can be outliers.",
-        "Hyperion is the weapon the Kuudra task steps require on every tier, so it is part of every setup below the Terminator."
+        "Burning Aurora requires a Burning Kuudra clear and sufficient Combat level. Fiery entry also requires faction reputation.",
+        "The three scrolls combine on Hyperion to activate Wither Impact. Hyperion requires a Floor VII clear.",
+        "This loadout covers mob clearing. For the boss damage role, bring a shortbow with Toxic Arrow Poison and swap to three pieces of Burning Terror armor. Juju Shortbow has a lower Enderman Slayer requirement than Terminator."
       ]
     },
     {
       "id": "endgame",
       "tier": "endgame",
-      "name": "Infernal Terror armor with Terminator",
+      "name": "Fiery Terror armor with Terminator and Hyperion",
       "items": [
         {
           "slot": "helmet",
-          "tag": "INFERNAL_TERROR_HELMET",
-          "name": "Infernal Terror Helmet",
-          "reason": "Top tier armor for the hardest tier"
+          "tag": "FIERY_TERROR_HELMET",
+          "name": "Fiery Terror Helmet",
+          "reason": "Hydra Strike armor for the Infernal boss damage phase"
         },
         {
           "slot": "chestplate",
-          "tag": "INFERNAL_TERROR_CHESTPLATE",
-          "name": "Infernal Terror Chestplate",
-          "reason": "Top tier armor for the hardest tier"
+          "tag": "FIERY_TERROR_CHESTPLATE",
+          "name": "Fiery Terror Chestplate",
+          "reason": "Hydra Strike armor for the Infernal boss damage phase"
         },
         {
           "slot": "leggings",
-          "tag": "INFERNAL_TERROR_LEGGINGS",
-          "name": "Infernal Terror Leggings",
-          "reason": "Top tier armor for the hardest tier"
+          "tag": "FIERY_TERROR_LEGGINGS",
+          "name": "Fiery Terror Leggings",
+          "reason": "Hydra Strike armor for the Infernal boss damage phase"
         },
         {
           "slot": "boots",
-          "tag": "INFERNAL_TERROR_BOOTS",
-          "name": "Infernal Terror Boots",
-          "reason": "Top tier armor for the hardest tier"
+          "tag": "FIERY_TERROR_BOOTS",
+          "name": "Fiery Terror Boots",
+          "reason": "Hydra Strike armor for the Infernal boss damage phase"
         },
         {
           "slot": "weapon",
           "tag": "TERMINATOR",
           "name": "Terminator",
-          "reason": "Top bow for archers; needs a high Enderman slayer level and a high Catacombs level when dungeonized"
+          "reason": "Shortbow for boss damage after the stun and in the final phase"
+        },
+        {
+          "slot": "support_weapon",
+          "tag": "HYPERION",
+          "name": "Hyperion",
+          "reason": "Use Wither Impact to clear mobs, reposition and recover health"
+        },
+        {
+          "slot": "scroll_1",
+          "tag": "IMPLOSION_SCROLL",
+          "name": "Implosion",
+          "reason": "Damage scroll for Wither Impact"
+        },
+        {
+          "slot": "scroll_2",
+          "tag": "SHADOW_WARP_SCROLL",
+          "name": "Shadow Warp",
+          "reason": "Teleportation scroll for Wither Impact"
+        },
+        {
+          "slot": "scroll_3",
+          "tag": "WITHER_SHIELD_SCROLL",
+          "name": "Wither Shield",
+          "reason": "Shield and healing scroll for Wither Impact"
         }
       ],
       "stats": {},
+      "requiredSkillLevels": { "combat": 37 },
       "unlocksTask": "Kuudra T5",
       "sources": [
         "https://hypixelskyblock.minecraft.wiki/w/Terror_Armor",
-        "https://hypixelskyblock.minecraft.wiki/w/Terminator"
+        "https://hypixelskyblock.minecraft.wiki/w/Terminator",
+        "https://hypixelskyblock.minecraft.wiki/w/Wither_Impact",
+        "https://hypixelskyblock.minecraft.wiki/w/Warden_Helmet",
+        "https://hypixelskyblock.minecraft.wiki/w/Tutorial:Kuudra_Guide",
+        "https://www.reddit.com/r/HypixelSkyblock/comments/1y53gru/looking_to_get_into_kuudra/"
       ],
       "assumptions": [
-        "The hardest tier needs the highest faction reputation and a combat level matching the armor tier.",
-        "Which tiers a setup realistically supports is a research estimate, not a measurement.",
-        "Kuudra armor markets are thin, so single piece prices can be outliers."
+        "Fiery Terror requires a Fiery Kuudra clear and sufficient Combat level. Infernal entry also requires faction reputation.",
+        "Terminator requires Enderman Slayer progression. Hyperion with all three scrolls handles mob clearing and recovery, and requires a Floor VII clear.",
+        "Use Toxic Arrow Poison for the boss damage role and bring a separate mage armor swap if assigned to clear.",
+        "Warden Helmet is an optional final-phase swap for players who meet its Zombie Slayer requirement. Infernal Terror is a later upgrade after an Infernal clear."
       ]
     }
   ],

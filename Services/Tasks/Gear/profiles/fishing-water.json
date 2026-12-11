@@ -2,7 +2,7 @@
   "id": "fishing-water",
   "name": "Water fishing",
   "anchor": "budget",
-  "researchedAt": "2026-11-07",
+  "researchedAt": "2026-12-11",
   "sources": [
     "https://hypixelskyblock.minecraft.wiki/w/Fishing",
     "https://hypixelskyblock.minecraft.wiki/w/Fishing_Speed",
@@ -10,7 +10,8 @@
     "https://hypixelskyblock.minecraft.wiki/w/Sea_Creatures",
     "https://hypixelskyblock.minecraft.wiki/w/Changelog/2026/October_6",
     "https://api.hypixel.net/v2/resources/skyblock/items",
-    "https://www.youtube.com/watch?v=ZE23-vgLaP8"
+    "https://www.youtube.com/watch?v=ZE23-vgLaP8",
+    "https://hypixel.net/threads/6179435/"
   ],
   "model": {
     "kind": "fishing",
@@ -84,95 +85,97 @@
     ],
     "stats": {
       "Fishing Speed": 43,
-      "Sea Creature Chance": 34
+      "Sea Creature Chance": 36
     }
   },
   "setups": [
     {
       "id": "budget",
       "tier": "budget",
-      "name": "Legend rod and Thunder armor",
+      "name": "Rod of the Sea and Shark Scale armor (Fishing XXIV)",
       "items": [
         {
           "slot": "rod",
-          "tag": "LEGEND_ROD",
-          "name": "Rod of Legends",
+          "tag": "ROD_OF_THE_SEA",
+          "name": "Rod of the Sea",
           "reason": "Fishing speed and sea creature chance"
         },
         {
           "slot": "helmet",
-          "tag": "THUNDER_HELMET",
-          "name": "Thunder Helmet",
-          "reason": "Sea creature chance from the Thunder armor set"
+          "tag": "SHARK_SCALE_HELMET",
+          "name": "Shark Scale Helmet",
+          "reason": "Adds 2.5 Sea Creature Chance"
         },
         {
           "slot": "chestplate",
-          "tag": "THUNDER_CHESTPLATE",
-          "name": "Thunder Chestplate",
-          "reason": "Sea creature chance from the Thunder armor set"
+          "tag": "SHARK_SCALE_CHESTPLATE",
+          "name": "Shark Scale Chestplate",
+          "reason": "Adds 2.5 Sea Creature Chance"
         },
         {
           "slot": "leggings",
-          "tag": "THUNDER_LEGGINGS",
-          "name": "Thunder Leggings",
-          "reason": "Sea creature chance from the Thunder armor set"
+          "tag": "SHARK_SCALE_LEGGINGS",
+          "name": "Shark Scale Leggings",
+          "reason": "Adds 2.5 Sea Creature Chance"
         },
         {
           "slot": "boots",
-          "tag": "THUNDER_BOOTS",
-          "name": "Thunder Boots",
-          "reason": "Sea creature chance from the Thunder armor set"
+          "tag": "SHARK_SCALE_BOOTS",
+          "name": "Shark Scale Boots",
+          "reason": "Adds 2.5 Sea Creature Chance"
         },
         {
           "slot": "cloak",
           "tag": "BACKWATER_CLOAK",
           "name": "Backwater Cloak",
-          "reason": "Kept from the starter gear"
+          "reason": "Fishing speed and sea creature chance"
         },
         {
           "slot": "belt",
           "tag": "BACKWATER_BELT",
           "name": "Backwater Belt",
-          "reason": "Kept from the starter gear"
+          "reason": "Fishing speed and sea creature chance"
         },
         {
           "slot": "gloves",
-          "tag": "ICHTHYIC_GLOVES",
-          "name": "Ichthyic Gloves",
-          "reason": "Fishing speed"
+          "tag": "BACKWATER_GLOVES",
+          "name": "Backwater Gloves",
+          "reason": "Fishing speed and sea creature chance"
         },
         {
           "slot": "necklace",
-          "tag": "THUNDERBOLT_NECKLACE",
-          "name": "Thunderbolt Necklace",
-          "reason": "Sea creature chance"
+          "tag": "BACKWATER_NECKLACE",
+          "name": "Backwater Necklace",
+          "reason": "Fishing speed and sea creature chance"
         }
       ],
       "stats": {
-        "Fishing Speed": 75,
-        "Sea Creature Chance": 45.5
+        "Fishing Speed": 88,
+        "Sea Creature Chance": 49
       },
       "runSeconds": null,
       "unlocksTask": null,
       "sources": [
-        "https://hypixelskyblock.minecraft.wiki/w/Sea_Creature_Chance",
-        "https://hypixelskyblock.minecraft.wiki/w/Fishing_Speed",
-        "https://hypixelskyblock.minecraft.wiki/w/Thunder_Armor"
+        "https://hypixel.net/threads/hypixel-skyblock-water-fishing-guide-to-fishing-24.6061644/",
+        "https://hypixelskyblock.minecraft.wiki/w/Shark_Scale_Armor",
+        "https://hypixelskyblock.minecraft.wiki/w/Rod_of_the_Sea"
       ],
       "assumptions": [
-        "Thunder armor needs a high fishing level",
-        "The Backwater cloak and belt are kept from the starter gear",
+        "The set keeps all four Backwater equipment pieces. Sea Creature Chance includes the base chance, rod, armor and equipment.",
+        "The Fishing Festival shark bonus applies only during the event and is excluded from the regular water-fishing rate.",
         "The bite time formula changed in the recent fishing speed patch and the new one is not published, so bite time uses the older formula shape and the estimate is rough",
         "Kill time of sea creatures is not modelled because no source gives it, so very strong and very weak setups both look better than a kill limited player will see",
         "Sea creature caps per player and per server are not modelled",
-        "Enchants, potions, bait, rod parts and hotspot bonuses are treated as equal across setups and are left out",
-        "Pet prices use the cheapest listing of any rarity and level, which can understate the cost of a maxed pet"
-      ]
+        "Enchants, potions, bait, rod parts and hotspot bonuses are treated as equal across setups and are left out"
+      ],
+      "requiredSkillLevels": {
+        "fishing": 24
+      }
     },
     {
       "id": "mid",
       "tier": "mid",
-      "name": "Rod of the Sea with Ichthyic equipment and Ammonite pet",
+      "name": "Thunder armor, Rod of the Sea and Ammonite (Fishing XXXVI)",
       "items": [
         {
           "slot": "rod",
@@ -232,12 +235,16 @@
           "slot": "pet",
           "tag": "PET_AMMONITE",
           "name": "Ammonite Pet",
-          "reason": "Sea creature chance"
+          "reason": "Sea creature chance",
+          "priceFilters": {
+            "PetLevel": "100",
+            "Rarity": "LEGENDARY"
+          }
         }
       ],
       "stats": {
-        "Fishing Speed": 98,
-        "Sea Creature Chance": 51.5
+        "Fishing Speed": 128,
+        "Sea Creature Chance": 61.5
       },
       "runSeconds": null,
       "unlocksTask": null,
@@ -248,18 +255,20 @@
         "https://raw.githubusercontent.com/NotEnoughUpdates/NotEnoughUpdates-REPO/master/constants/petnums.json"
       ],
       "assumptions": [
-        "Pet stats assume a max level legendary Ammonite Pet",
+        "The max-level Legendary Ammonite assumes a player just able to wear Thunder armor, with Mining XXIV and Heart of the Mountain IV. The estimate uses the lower of the wiki and NEU base pet stats.",
         "The bite time formula changed in the recent fishing speed patch and the new one is not published, so bite time uses the older formula shape and the estimate is rough",
         "Kill time of sea creatures is not modelled because no source gives it, so very strong and very weak setups both look better than a kill limited player will see",
         "Sea creature caps per player and per server are not modelled",
-        "Enchants, potions, bait, rod parts and hotspot bonuses are treated as equal across setups and are left out",
-        "Pet prices use the cheapest listing of any rarity and level, which can understate the cost of a maxed pet"
-      ]
+        "Enchants, potions, bait, rod parts and hotspot bonuses are treated as equal across setups and are left out"
+      ],
+      "requiredSkillLevels": {
+        "fishing": 36
+      }
     },
     {
       "id": "endgame",
       "tier": "endgame",
-      "name": "Magma Lord armor with Gillsplash equipment",
+      "name": "Magma Lord armor, Gillsplash equipment and Megalodon (Fishing XLV)",
       "items": [
         {
           "slot": "rod",
@@ -319,12 +328,16 @@
           "slot": "pet",
           "tag": "PET_MEGALODON",
           "name": "Megalodon Pet",
-          "reason": "Fishing speed and sea creature chance"
+          "reason": "Fishing speed and sea creature chance",
+          "priceFilters": {
+            "PetLevel": "100",
+            "Rarity": "LEGENDARY"
+          }
         }
       ],
       "stats": {
         "Fishing Speed": 162,
-        "Sea Creature Chance": 58.5
+        "Sea Creature Chance": 67.5
       },
       "runSeconds": null,
       "unlocksTask": null,
@@ -336,14 +349,16 @@
         "https://raw.githubusercontent.com/NotEnoughUpdates/NotEnoughUpdates-REPO/master/constants/petnums.json"
       ],
       "assumptions": [
-        "Pet stats assume a max level legendary Megalodon Pet outside of the fishing festival",
+        "The max-level Legendary Megalodon is outside the Fishing Festival. The estimate includes the full Magma Lord set bonus.",
         "Gillsplash equipment is very expensive for the fishing speed it adds",
         "The bite time formula changed in the recent fishing speed patch and the new one is not published, so bite time uses the older formula shape and the estimate is rough",
         "Kill time of sea creatures is not modelled because no source gives it, so very strong and very weak setups both look better than a kill limited player will see",
         "Sea creature caps per player and per server are not modelled",
-        "Enchants, potions, bait, rod parts and hotspot bonuses are treated as equal across setups and are left out",
-        "Pet prices use the cheapest listing of any rarity and level, which can understate the cost of a maxed pet"
-      ]
+        "Enchants, potions, bait, rod parts and hotspot bonuses are treated as equal across setups and are left out"
+      ],
+      "requiredSkillLevels": {
+        "fishing": 45
+      }
     }
   ],
   "bindings": [

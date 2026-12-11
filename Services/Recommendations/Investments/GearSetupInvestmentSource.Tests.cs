@@ -157,6 +157,21 @@ public class GearSetupInvestmentSourceTests
         }
     }
 
+    [TestCase(23, false)]
+    [TestCase(24, true)]
+    [TestCase(null, true)]
+    public async Task SetupChecksThePlayersKnownSkillLevel(int? level, bool available)
+    {
+        var profile = GearFixtures.Mutable(GearFixtures.Mining);
+        profile["setups"]![1]!["requiredSkillLevels"] = new System.Text.Json.Nodes.JsonObject { ["mining"] = 24 };
+        var tasks = TaskSource(PersonalEstimate());
+        if (level is { } known)
+            tasks.Params.ProfileSnapshot = new PlayerProfileSnapshot { SkillLevels = new() { ["mining"] = known } };
+
+        var options = (await Source(profile.ToJsonString()).Evaluate(At(Stats(1000), tasks), default)).Options;
+        options.Any(o => o.Id.EndsWith(":mid")).Should().Be(available);
+    }
+
     [Test]
     public async Task ASetupThePlayerOwns_IsNoInvestment()
     {

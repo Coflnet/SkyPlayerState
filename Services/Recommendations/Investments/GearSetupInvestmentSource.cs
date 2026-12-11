@@ -55,16 +55,19 @@ public class GearSetupInvestmentSource : IInvestmentSource
         var targets = await UpgradeTargets.Of(ctx);
         if (targets.Count == 0)
             return result;
-        var pricing = await InvestmentPricing.For(ctx);
+        var parameters = await ctx.TaskParams();
+        var pricing = InvestmentPricing.For(ctx, parameters);
+        var levels = parameters?.ProfileSnapshot?.SkillLevels;
         foreach (var target in targets)
         {
             ct.ThrowIfCancellationRequested();
-            AddTarget(result, target, ctx, pricing);
+            AddTarget(result, target, ctx, pricing, levels);
         }
         return result;
     }
 
-    private void AddTarget(StatUpgradeResult result, UpgradeTarget target, RecommendationContext ctx, InvestmentPricing pricing)
+    private void AddTarget(StatUpgradeResult result, UpgradeTarget target, RecommendationContext ctx, InvestmentPricing pricing,
+        IReadOnlyDictionary<string, int>? levels)
     {
         var model = ModelOf(target);
         if (model == null)
@@ -78,7 +81,9 @@ public class GearSetupInvestmentSource : IInvestmentSource
             return;
         }
         var evaluation = new StatEvaluation(target, model, reading, current, pricing);
-        var setups = (model.Profile.Setups ?? []).Select(s => SetupOption(evaluation, s, ctx)).OfType<InvestmentOption>();
+        var setups = (model.Profile.Setups ?? [])
+            .Where(s => s.MeetsKnownSkillLevels(levels))
+            .Select(s => SetupOption(evaluation, s, ctx)).OfType<InvestmentOption>();
         result.Options.AddRange(InvestmentRanking.Order(setups).Take(MaxPerTask));
         // the breakpoint has no cost, so it would always rank last: it gets its own place
         if (BreakpointOption(evaluation) is { } breakpoint)

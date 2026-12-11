@@ -335,7 +335,7 @@
           "slot": "tool",
           "tag": "TITANIUM_DRILL_4",
           "name": "Titanium Drill DR-X655",
-          "reason": "Top drill; Efficiency V, Fortune IV, Lapidary V and Prismatic V books applied"
+          "reason": "Heart of the Mountain VI drill; Efficiency V, Fortune IV, Lapidary V and Prismatic V books applied"
         },
         {
           "slot": "drill_gem_amber",
@@ -476,6 +476,8 @@
       },
       "sources": [
         "https://hypixelskyblock.minecraft.wiki/w/Titanium_Drill_DR-X655",
+        "https://hypixelskyblock.minecraft.wiki/w/Divan%27s_Drill",
+        "https://skyprogression.dev/guides/mineshaft-gemstones/",
         "https://hypixelskyblock.minecraft.wiki/w/Pristine",
         "https://hypixelskyblock.minecraft.wiki/w/Gemstone/Stats"
       ],
@@ -484,7 +486,8 @@
         "Mining Speed is the total on gemstone blocks, including the bonus the drill and Lapidary give there.",
         "Gemstone block strengths are the live values, not the alpha test values.",
         "The Scatha pet rarity is not verified, and the Hephaestus Relic is assumed not to raise the pet's Gemstone Fortune.",
-        "The Lapidary and Prismatic enchantment books are part of the stats but are not priced."
+        "The Lapidary and Prismatic enchantment books are part of the stats but are not priced.",
+        "At Heart of the Mountain VII, Divan's Drill is an optional upgrade. Use the universal mining slot for Perfect Topaz and fill the dedicated Amber and Jade slots for more Mining Speed and Mining Fortune. The estimate uses the listed Titanium Drill."
       ]
     }
   ],
@@ -548,12 +551,12 @@
         "baseline:tool": {
           "tag": "GEMSTONE_DRILL_4",
           "name": "Jasper Drill X",
-          "reason": "Cheapest drill with the Breaking Power to mine this gemstone at all, so every tier uses it and the armor and pet differ; Efficiency V, Fortune IV and Lapidary V books applied"
+          "reason": "Jasper Drill X meets this gemstone's Breaking Power requirement; Efficiency V, Fortune IV and Lapidary V books applied"
         },
         "budget:tool": {
           "tag": "GEMSTONE_DRILL_4",
           "name": "Jasper Drill X",
-          "reason": "Cheapest drill with the Breaking Power to mine this gemstone at all, so every tier uses it and the armor and pet differ; Efficiency V, Fortune IV and Lapidary V books applied"
+          "reason": "Jasper Drill X meets this gemstone's Breaking Power requirement; Efficiency V, Fortune IV and Lapidary V books applied"
         }
       },
       "statOverrides": {
@@ -578,12 +581,12 @@
         "baseline:tool": {
           "tag": "GEMSTONE_DRILL_4",
           "name": "Jasper Drill X",
-          "reason": "Cheapest drill with the Breaking Power to mine this gemstone at all, so every tier uses it and the armor and pet differ; Efficiency V, Fortune IV and Lapidary V books applied"
+          "reason": "Jasper Drill X meets this gemstone's Breaking Power requirement; Efficiency V, Fortune IV and Lapidary V books applied"
         },
         "budget:tool": {
           "tag": "GEMSTONE_DRILL_4",
           "name": "Jasper Drill X",
-          "reason": "Cheapest drill with the Breaking Power to mine this gemstone at all, so every tier uses it and the armor and pet differ; Efficiency V, Fortune IV and Lapidary V books applied"
+          "reason": "Jasper Drill X meets this gemstone's Breaking Power requirement; Efficiency V, Fortune IV and Lapidary V books applied"
         }
       },
       "statOverrides": {
@@ -608,12 +611,12 @@
         "baseline:tool": {
           "tag": "GEMSTONE_DRILL_4",
           "name": "Jasper Drill X",
-          "reason": "Cheapest drill with the Breaking Power to mine this gemstone at all, so every tier uses it and the armor and pet differ; Efficiency V, Fortune IV and Lapidary V books applied"
+          "reason": "Jasper Drill X meets this gemstone's Breaking Power requirement; Efficiency V, Fortune IV and Lapidary V books applied"
         },
         "budget:tool": {
           "tag": "GEMSTONE_DRILL_4",
           "name": "Jasper Drill X",
-          "reason": "Cheapest drill with the Breaking Power to mine this gemstone at all, so every tier uses it and the armor and pet differ; Efficiency V, Fortune IV and Lapidary V books applied"
+          "reason": "Jasper Drill X meets this gemstone's Breaking Power requirement; Efficiency V, Fortune IV and Lapidary V books applied"
         }
       },
       "statOverrides": {
@@ -638,12 +641,12 @@
         "baseline:tool": {
           "tag": "GEMSTONE_DRILL_4",
           "name": "Jasper Drill X",
-          "reason": "Cheapest drill with the Breaking Power to mine this gemstone at all, so every tier uses it and the armor and pet differ; Efficiency V, Fortune IV and Lapidary V books applied"
+          "reason": "Jasper Drill X meets this gemstone's Breaking Power requirement; Efficiency V, Fortune IV and Lapidary V books applied"
         },
         "budget:tool": {
           "tag": "GEMSTONE_DRILL_4",
           "name": "Jasper Drill X",
-          "reason": "Cheapest drill with the Breaking Power to mine this gemstone at all, so every tier uses it and the armor and pet differ; Efficiency V, Fortune IV and Lapidary V books applied"
+          "reason": "Jasper Drill X meets this gemstone's Breaking Power requirement; Efficiency V, Fortune IV and Lapidary V books applied"
         }
       },
       "statOverrides": {
@@ -668,12 +671,12 @@
         "baseline:tool": {
           "tag": "GEMSTONE_DRILL_4",
           "name": "Jasper Drill X",
-          "reason": "Cheapest drill with the Breaking Power to mine this gemstone at all, so every tier uses it and the armor and pet differ; Efficiency V, Fortune IV and Lapidary V books applied"
+          "reason": "Jasper Drill X meets this gemstone's Breaking Power requirement; Efficiency V, Fortune IV and Lapidary V books applied"
         },
         "budget:tool": {
           "tag": "GEMSTONE_DRILL_4",
           "name": "Jasper Drill X",
-          "reason": "Cheapest drill with the Breaking Power to mine this gemstone at all, so every tier uses it and the armor and pet differ; Efficiency V, Fortune IV and Lapidary V books applied"
+          "reason": "Jasper Drill X meets this gemstone's Breaking Power requirement; Efficiency V, Fortune IV and Lapidary V books applied"
         }
       },
       "statOverrides": {

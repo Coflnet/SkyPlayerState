@@ -7,6 +7,8 @@ dossier: real item tags (checked against NotEnoughUpdates-REPO), real stats, htt
 
 One file per activity family, e.g. `farming.json`, `mining-gem.json`, `fishing-water.json`, `kuudra.json`.
 
+When researching builds, search community guides for the activity, progression level, and game version. Check the proposed items against the live Hypixel item resource and NEU, including equipment slots, skill requirements and pet variants. Record the guide alongside the mechanics sources on the setup. Use patch notes for changes since a guide was written. Account for conditional bonuses only in activities where they apply.
+
 ## Schema
 
 ```jsonc
@@ -33,6 +35,7 @@ One file per activity family, e.g. `farming.json`, `mining-gem.json`, `fishing-w
                    "priceFilters": { "PetLevel": "100" },       // optional (variant priced items)
                    "tradeable": true } ],                       // optional, false = soulbound: listed, not costed
       "stats": { "Farming Fortune": 150, "Magic Find": 0 },     // stat totals of the whole setup
+      "requiredSkillLevels": { "fishing": 24 }, // optional equip gates for personal upgrade recommendations
       "runSeconds": null,             // runTime only (required there)
       "unlocksTask": null,            // tierUnlock only (required on budget/mid/endgame): the tier this gear is for
       "sources": [], "assumptions": []

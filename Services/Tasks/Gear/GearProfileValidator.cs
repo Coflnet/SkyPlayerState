@@ -195,6 +195,8 @@ public static partial class GearProfileValidator
         CheckUniqueSlots(where, setup.Items, errors);
         if (setup.Stats?.Values.Any(v => !double.IsFinite(v)) == true)
             errors.Add($"{where} has a non finite stat value");
+        if (setup.RequiredSkillLevels?.Any(r => string.IsNullOrWhiteSpace(r.Key) || r.Value <= 0) == true)
+            errors.Add($"{where} requiredSkillLevels needs a skill name and a positive level");
         if (setup.RunSeconds is <= 0)
             errors.Add($"{where} runSeconds must be > 0 when set");
         if (setup.UnlocksTask != null && !unlockAllowed)
