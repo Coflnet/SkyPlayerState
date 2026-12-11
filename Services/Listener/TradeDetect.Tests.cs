@@ -75,8 +75,66 @@ public class TradeDetectTests
         await service.Process(args);
 
         transactionService.Verify(t => t.AddTransactions(It.Is<IEnumerable<Transaction>>(t =>
-            t.Any(x => x.ItemId == TradeDetect.IdForCoins && x.Amount == 11_520_000_000)
+            t.Where(x => x.ItemId == TradeDetect.IdForCoins).Select(x => x.Amount)
+                .SequenceEqual(new[] { 11_520_000_000L, 11_520_000_000L })
         )), Times.Once);
+    }
+
+    [TestCase(true, "§8(97,000,000)", "§8(97,000,000)", 970_000_000L)]
+    [TestCase(false, "§8(97,000,000)", "§8(97,000,000)", 970_000_000L)]
+    [TestCase(true, "", "", 970_000_000L)]
+    [TestCase(false, "", "§8(97,000,001)", 970_000_010L)]
+    [TestCase(true, null, null, 970_000_000L, TestName = "SumsCoinStackNamesWithoutLore")]
+    public async Task StoresOneCoinTransactionPerPlayerForMultipleStacks(bool coinsSpent, string? firstExactLore,
+        string? secondExactLore, long expectedAmount)
+    {
+        var service = new TradeDetect(NullLogger<TradeDetect>.Instance);
+        var coinSlot = coinsSpent ? 0 : 5;
+        var itemSlot = coinsSpent ? 5 : 0;
+        var inventory = new ChestView
+        {
+            Name = "You                  VakarisRu",
+            Items = Enumerable.Range(0, 9).Select(_ => new Models.Item()).ToList()
+        };
+        const string coinLore = "§7Lump-sum amount\n\n§6Total Coins Offered:\n§797M\n";
+        static string? Lore(string? exact) => exact == null ? null : coinLore + exact;
+        inventory.Items[coinSlot] = new Models.Item { ItemName = "§664M coins", Description = Lore(firstExactLore), Count = 2 };
+        inventory.Items[coinSlot + 1] = new Models.Item { ItemName = "§633M coins", Description = Lore(secondExactLore), Count = 1 };
+        inventory.Items[itemSlot] = new Models.Item { ItemName = "§fRaw Beef", Tag = "RAW_BEEF", Id = 5, Count = 13 };
+        var args = GetUpdateArgs(ChatUpdate);
+        args.msg.ChatBatch = coinsSpent
+            ? ["Trade completed with VakarisRu!", " - 97M coins", " + 13x Raw Beef"]
+            : ["Trade completed with VakarisRu!", " + 97M coins", " - 13x Raw Beef"];
+        args.currentState.RecentViews.Enqueue(inventory);
+        var playerUuid = args.currentState.McInfo.Uuid = Guid.NewGuid();
+        var otherUuid = Guid.NewGuid();
+        var transactionService = new Mock<ITransactionService>();
+        var nameService = new Mock<IPlayerNameApi>();
+        var tradeService = new Mock<ITradeService>();
+        var stored = new List<Transaction>();
+        var produced = new List<TradeModel>();
+        transactionService.Setup(s => s.AddTransactions(It.IsAny<IEnumerable<Transaction>>()))
+            .Callback<IEnumerable<Transaction>>(stored.AddRange).Returns(Task.CompletedTask);
+        nameService.Setup(s => s.PlayerNameUuidNameGetAsync("VakarisRu", 0, default)).ReturnsAsync(otherUuid.ToString());
+        tradeService.Setup(s => s.ProduceTrade(Capture.In(produced))).Returns(Task.CompletedTask);
+        args.AddService(transactionService.Object);
+        args.AddService(nameService.Object);
+        args.AddService(tradeService.Object);
+        args.AddService(new ItemDetails(null));
+
+        await service.Process(args);
+
+        var playerType = coinsSpent ? Transaction.TransactionType.TradeGive : Transaction.TransactionType.TradeReceive;
+        var otherType = coinsSpent ? Transaction.TransactionType.TradeReceive : Transaction.TransactionType.TradeGive;
+        Assert.That(stored.Where(t => t.ItemId == TradeDetect.IdForCoins).Select(t => (t.PlayerUuid, t.Type, t.Amount)),
+            Is.EquivalentTo(new[] { (playerUuid, playerType, expectedAmount), (otherUuid, otherType, expectedAmount) }));
+        var trade = produced.Single();
+        var rawCoins = coinsSpent ? trade.Spent : trade.Received;
+        Assert.That(rawCoins.Select(i => (i.ItemName, i.Description, i.Count)), Is.EqualTo(new[]
+        {
+            ("§664M coins", Lore(firstExactLore), (int?)2),
+            ("§633M coins", Lore(secondExactLore), (int?)1)
+        }));
     }
 
     [TestCase("""["Trade completed with VakarisRu!"," + 110M coins"," - 13x Raw Beef"]""", 1, TestName = "AddsReceivedCoinsFromChatWhenSnapshotPredatesOffer")]

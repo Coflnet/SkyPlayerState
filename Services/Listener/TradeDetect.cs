@@ -78,14 +78,9 @@ public class TradeDetect : UpdateListener
         }
         var timestamp = DateTime.UtcNow;
         var transactions = new List<Transaction>();
-        transactions.AddRange(spent.Select(s =>
-        {
-            return CreateTransaction(args, s, timestamp, Transaction.TransactionType.TRADE | Transaction.TransactionType.REMOVE);
-        }));
-        transactions.AddRange(received.Select(s =>
-        {
-            return CreateTransaction(args, s, timestamp, Transaction.TransactionType.TRADE | Transaction.TransactionType.RECEIVE);
-        }));
+        var playerUuid = args.currentState.McInfo.Uuid;
+        transactions.AddRange(CreateSideTransactions(playerUuid, spent, timestamp, Transaction.TransactionType.TradeGive, logItems: true));
+        transactions.AddRange(CreateSideTransactions(playerUuid, received, timestamp, Transaction.TransactionType.TradeReceive, logItems: true));
 
         // other player
         try
@@ -300,44 +295,41 @@ public class TradeDetect : UpdateListener
             return;
         }
         logger.LogInformation("other side of trade is {playerName} {uuid}", playerName, uuid);
-        transactions.AddRange(spent.Select(s =>
-        {
-            return CreateTransaction(uuid, s, timestamp, Transaction.TransactionType.TRADE | Transaction.TransactionType.RECEIVE);
-        }));
-        transactions.AddRange(received.Select(s =>
-        {
-            return CreateTransaction(uuid, s, timestamp, Transaction.TransactionType.TRADE | Transaction.TransactionType.REMOVE);
-        }));
+        transactions.AddRange(CreateSideTransactions(uuid, spent, timestamp, Transaction.TransactionType.TradeReceive));
+        transactions.AddRange(CreateSideTransactions(uuid, received, timestamp, Transaction.TransactionType.TradeGive));
     }
 
-    private Transaction CreateTransaction(UpdateArgs args, Item s, DateTime timestamp, Transaction.TransactionType type)
+    private IEnumerable<Transaction> CreateSideTransactions(Guid playerUuid, List<Item> side, DateTime timestamp,
+        Transaction.TransactionType type, bool logItems = false)
     {
-        var playerUuid = args.currentState.McInfo.Uuid;
-        var trnsaction = CreateTransaction(playerUuid, s, timestamp, type);
-        logger.LogInformation($"Creating transaction for {playerUuid} with {s.ItemName} {s.Id} {s.Tag}");
-        return trnsaction;
-    }
-
-    private Transaction CreateTransaction(Guid playerUuid, Item s, DateTime timestamp, Transaction.TransactionType type)
-    {
-        var transaction = new Transaction()
+        var coinsAdded = false;
+        foreach (var item in side)
         {
-            PlayerUuid = playerUuid,
-            Type = type,
-            ItemId = s.Id ?? GetIdForItem(s),
-            TimeStamp = timestamp,
-            Amount = s.Count ?? -1
-        };
-        if (transaction.ItemId >= 1_000_000 && transaction.ItemId < 1_999_999) // special property id
-        {
-            transaction.Amount = transaction.ItemId switch
+            var itemId = item.Id ?? GetIdForItem(item);
+            long amount = item.Count ?? -1;
+            if (itemId == IdForCoins)
             {
-                IdForCoins => parser.GetCoinAmount(s),
-                _ => 0
+                if (coinsAdded)
+                    continue;
+                amount = parser.GetTradeCoinTotal(side.Where(stack => stack.Id is null or IdForCoins));
+                coinsAdded = true;
+            }
+            else if (itemId >= 1_000_000 && itemId < 1_999_999) // special property id
+                amount = 0;
+
+            if (logItems)
+                logger.LogInformation("Creating transaction for {playerUuid} with {itemName} {itemId} {itemTag}",
+                    playerUuid, item.ItemName, item.Id, item.Tag);
+
+            yield return new Transaction
+            {
+                PlayerUuid = playerUuid,
+                Type = type,
+                ItemId = itemId,
+                TimeStamp = timestamp,
+                Amount = amount
             };
         }
-
-        return transaction;
     }
 
     private int GetIdForItem(Item item)

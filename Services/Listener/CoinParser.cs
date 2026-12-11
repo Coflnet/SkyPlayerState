@@ -23,7 +23,19 @@ public class CoinParser
             return 0;
         if (TryParseExactAmount(item.Description, out var exact))
             return exact * 10;
-        return ParseCoinAmount(ExtractAmountFromName(item.ItemName!));
+        return GetCoinAmountFromName(item);
+    }
+
+    internal long GetTradeCoinTotal(IEnumerable<Item> items)
+    {
+        var coinStacks = items.Where(IsCoins).ToList();
+        // The exact lore on each stack describes the entire offer from this side.
+        foreach (var stack in coinStacks)
+        {
+            if (TryParseExactAmount(stack.Description, out var exact))
+                return exact * 10;
+        }
+        return coinStacks.Sum(GetCoinAmountFromName);
     }
 
     private static bool TryParseExactAmount(string? description, out long coins)
@@ -56,9 +68,9 @@ public class CoinParser
         return cleaned.Trim();
     }
 
-    private static long ParseCoinAmount(string stringAmount)
+    private static long GetCoinAmountFromName(Item item)
     {
-        return Core.CoinParser.ParseCoinAmount(stringAmount);
+        return Core.CoinParser.ParseCoinAmount(ExtractAmountFromName(item.ItemName!));
     }
 
     public long GetInventoryCoinSum(IEnumerable<Item> items)
