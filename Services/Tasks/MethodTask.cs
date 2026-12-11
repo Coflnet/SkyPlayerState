@@ -451,7 +451,10 @@ public abstract class MethodTask : ProfitTask
             {
                 var label = RequiredItemLabel(req);
                 var reasonPart = string.IsNullOrEmpty(req.Reason) ? "" : $" ({req.Reason})";
-                Add($"Get {label} first{reasonPart}.");
+                if (req.Source?.Click is { } sourceClick)
+                    Add($"Get {label}: {req.Source.Text}", sourceClick);
+                else
+                    Add($"Get {label} first{reasonPart}.");
                 steps[^1].FromRequiredItem = true;
             }
         }
@@ -1447,7 +1450,7 @@ public abstract class MethodTask : ProfitTask
             Category = r.Category,
             Source = r.Source,
             Placeable = r.Placeable,
-            EstimatedPrice = (long)prices.GetValueOrDefault(r.ItemTag, 0)
+            EstimatedPrice = r.Source?.ShopPrice ?? (long)prices.GetValueOrDefault(r.ItemTag, 0)
         }).ToList();
     }
 }

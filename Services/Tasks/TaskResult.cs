@@ -221,6 +221,8 @@ public class TaskStep
 /// <summary>Where a player gets an item that is neither on the Bazaar nor a plain Auction House buy.</summary>
 public class ItemSource
 {
+    /// <summary>Repeatable NPC price in coins, when known. A one-time quest claim may cost less.</summary>
+    public long? ShopPrice { get; set; }
     /// <summary>Short description, e.g. "Pesthunter Phillip in the Garden (50 Pests)".</summary>
     public string Text { get; set; }
     /// <summary>Optional click that helps with it (same semantics as <see cref="TaskStep.OnClick"/>), null for none.</summary>

@@ -40,7 +40,7 @@ public sealed class UnlockInvestmentSource(IConfiguration? config) : IInvestment
         var breakdown = task.Breakdown;
         var gear = breakdown.RequiredItems ?? [];
         // MissingItemsCost can be a partial sum when some ownership or prices are unknown.
-        if (gear.Any(i => i.Owned == null || i.Owned == false && (i.EstimatedPrice <= 0 || i.Source != null)))
+        if (gear.Any(i => i.Owned == null || i.Owned == false && (i.EstimatedPrice <= 0 || i.Source != null && i.Source.ShopPrice != i.EstimatedPrice)))
             return null;
         var cost = gear.Count == 0 ? 0 : breakdown.MissingItemsCost;
         if (cost == null)

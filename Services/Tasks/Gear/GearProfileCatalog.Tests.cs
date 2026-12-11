@@ -34,7 +34,9 @@ public class GearProfileCatalogTests
         var setup = SetupOf(Shipped("M7"), "endgame");
         setup.Items.Single(i => i.Slot == "weapon").ItemTag.Should().Be("TERMINATOR");
         setup.Items.Single(i => i.Slot == "chestplate").ItemTag.Should().Be("POWER_WITHER_CHESTPLATE");
-        setup.Items.Single(i => i.Slot == "helmet").ItemTag.Should().Be("DIAMOND_NECRON_HEAD");
+        var helmet = setup.Items.Single(i => i.Slot == "helmet");
+        helmet.ItemTag.Should().Be("DIAMOND_NECRON_HEAD");
+        helmet.Tradeable.Should().BeFalse("Diamond Heads are co-op soulbound");
         setup.Items.Single(i => i.Slot == "support_weapon").ItemTag.Should().Be("HYPERION");
     }
 

@@ -163,6 +163,7 @@
         {
           "slot": "helmet",
           "tag": "DIAMOND_NECRON_HEAD",
+          "tradeable": false,
           "name": "Diamond Necron Head",
           "reason": "Archer helmet with doubled stats on Floor VII and M7"
         },
@@ -199,19 +200,19 @@
         {
           "slot": "scroll_1",
           "tag": "IMPLOSION_SCROLL",
-          "name": "Implosion Scroll",
+          "name": "Implosion",
           "reason": "Hyperion ability scroll"
         },
         {
           "slot": "scroll_2",
           "tag": "SHADOW_WARP_SCROLL",
-          "name": "Shadow Warp Scroll",
+          "name": "Shadow Warp",
           "reason": "Hyperion ability scroll"
         },
         {
           "slot": "scroll_3",
           "tag": "WITHER_SHIELD_SCROLL",
-          "name": "Wither Shield Scroll",
+          "name": "Wither Shield",
           "reason": "Hyperion ability scroll"
         }
       ],

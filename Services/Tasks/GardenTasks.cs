@@ -119,7 +119,7 @@ public class PestTask : MethodTask
         + "Left-click with a vacuum to locate pests on your plots, then hold right-click near them to kill them. Pests can only be damaged by vacuums.";
     protected override List<TaskRequirement> Requirements => [TaskRequirement.GardenLevel(5)];
     protected override List<RequiredItem> RequiredItems => [
-        new() { ItemTag = "SKYMART_VACUUM", Name = "SkyMart Vacuum", Reason = "A vacuum is required to damage pests; upgrades work too" }
+        HuntingGear.SkyMartVacuum("A vacuum is required to damage pests; upgrades work too")
     ];
     protected override List<DropEffect> Effects => [
         new() { Name = "Farming Fortune", Description = "Increases the quantity of crop drops from pest kills", EstimatedMultiplier = 1.3 },

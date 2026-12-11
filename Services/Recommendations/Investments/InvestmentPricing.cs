@@ -43,9 +43,8 @@ public sealed class InvestmentPricing
         return (parameters?.OwnedItemTags ?? []).Concat(worn).Concat(tools);
     }
 
-    /// <summary>Owned, or covered by an owned equivalent or better item (<see cref="GearOwnership.IsOwned"/>: ladders, groups).</summary>
-    public bool Owns(string tag)
-        => owned.Contains(tag) || GearOwnership.IsOwned(new RequiredItem { ItemTag = tag }, owned) == true;
+    /// <summary>Named equipment or an upgrade already counted as its base by the task snapshot.</summary>
+    public bool Owns(string tag) => owned.Contains(tag);
 
     /// <summary>The clean price of one item, null when unknown or not positive.</summary>
     public double? Price(string tag) => tag != null && prices.TryGetValue(tag, out var price) && price > 0 ? price : null;

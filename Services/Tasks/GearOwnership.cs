@@ -20,15 +20,13 @@ public static class GearOwnership
     private static readonly HashSet<string> MeleeWeapons = new(StringComparer.Ordinal)
     {
         "ASPECT_OF_THE_DRAGON", "MIDAS_SWORD", "LIVID_DAGGER", "SHADOW_FURY", "GIANTS_SWORD", "REAPER_SCYTHE",
-        "FLOWER_OF_TRUTH", "HYPERION", "SCYLLA", "ASTRAEA", "VALKYRIE", "TERMINATOR"
+        "FLOWER_OF_TRUTH", "HYPERION", "SCYLLA", "ASTRAEA", "VALKYRIE"
     };
 
     /// <summary>Tags that name a concrete item but are satisfied by any of the group's members.</summary>
     private static readonly string[][] EquivalentGroups =
     [
         ["HYPERION", "SCYLLA", "ASTRAEA", "VALKYRIE"],
-        // the Voidgloom entries list VOID_SWORD as the alternative to TERMINATOR
-        ["TERMINATOR", "VOID_SWORD"],
         // the spade tiers only make longer chains
         ["ANCESTRAL_SPADE", "ARCHAIC_SPADE", "DEIFIC_SPADE"],
         // any of the three baited traps hosts a Lunar Moth, the Mouse and Vermin Trap are made from the lower ones
@@ -73,7 +71,8 @@ public static class GearOwnership
     /// <summary>Example entries: when none is owned this stays unknown (an unlisted equivalent may exist).</summary>
     private static readonly HashSet<string> ExampleOnly = new(StringComparer.Ordinal) { "ASPECT_OF_THE_DRAGON" };
     /// <summary>Worn armor is not part of the stored state (inventory is the 36 main slots only).</summary>
-    private static readonly HashSet<string> WornGear = new(StringComparer.Ordinal) { "WITHER_CHESTPLATE", "POWER_WITHER_CHESTPLATE", "TERROR_CHESTPLATE", "AURORA_CHESTPLATE" };
+    private static readonly HashSet<string> WornGear = new(StringComparer.Ordinal) { "WITHER_CHESTPLATE", "POWER_WITHER_CHESTPLATE", "TERROR_CHESTPLATE", "AURORA_CHESTPLATE",
+        "FINAL_DESTINATION_HELMET", "FINAL_DESTINATION_CHESTPLATE", "FINAL_DESTINATION_LEGGINGS", "FINAL_DESTINATION_BOOTS" };
     /// <summary>Bought per run, owning one says nothing about whether the method is unlocked.</summary>
     private static readonly HashSet<string> Consumables = new(StringComparer.Ordinal) { "KISMET_FEATHER", "SHARD_VIPER" };
 

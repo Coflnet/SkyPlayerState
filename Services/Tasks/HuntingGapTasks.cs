@@ -482,7 +482,7 @@ public class SepialotGoldolotHuntingTask : CritterHuntingTask
 public class AntHuntingTask : CritterHuntingTask
 {
     protected override List<RequiredItem> RequiredItems =>
-        [new() { ItemTag = "SKYMART_VACUUM", Reason = "A Vacuum is required to damage Ants" }];
+        [HuntingGear.SkyMartVacuum("A vacuum is required to damage Ants")];
     protected override string MethodName => "Ant (Hunting)";
     protected override HashSet<string> Locations => ["Ant's Cave"];
     protected override HashSet<string> DetectionItems => ["SHARD_ANT", "SHARD_QUEEN_ANT"];

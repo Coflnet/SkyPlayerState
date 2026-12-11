@@ -61,7 +61,12 @@ public class GatheringTaskAuditTests
     public void PestGuidance_UsesARealVacuumAndExplainsItsControls()
     {
         var task = new PestTask();
-        task.RequiredItemsForTest.Single().ItemTag.Should().Be("SKYMART_VACUUM");
+        var vacuum = task.RequiredItemsForTest.Single();
+        vacuum.ItemTag.Should().Be("SKYMART_VACUUM");
+        vacuum.Source.ShopPrice.Should().Be(5_000);
+        var step = task.StepsForTest.First(s => s.FromRequiredItem);
+        step.OnClick.Should().Be("/warp garden");
+        step.Text.Should().Contain("Pesthunter Phillip");
         task.WikiUrlForTest.Should().EndWith("/Pests");
         Text("Pest").Should().Contain("hold right-click").And.Contain("only be damaged by vacuums").And.NotContain("Pesterminator vacuum");
     }

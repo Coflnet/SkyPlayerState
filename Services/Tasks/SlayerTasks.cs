@@ -304,9 +304,9 @@ public class T4VoidgloomsTask : MethodTask
 {
     // the boss's RNG meter drops
     protected override HashSet<string> RareDrops => DeclaredLoot.Slayer("Voidgloom Seraph");
-    // Terminator (the listed weapon) needs Enderman Slayer 7; recommended, not needed to fight the boss
+    // The recommended Atomsplit Katana unlocks at Enderman Slayer VI.
     protected override List<TaskRequirement> Requirements =>
-        [.. SlayerRequirements.ForTier("enderman", 4), TaskRequirement.SlayerLevel("enderman", 7, hard: false)];
+        [.. SlayerRequirements.ForTier("enderman", 4), TaskRequirement.SlayerLevel("enderman", 6, hard: false)];
     protected override LateRewardSpec LateReward => SlayerBossDrops.NullSphere;
     protected override string MethodName => "T4 Voidglooms";
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Voidgloom_Seraph";
@@ -335,11 +335,7 @@ public class T4VoidgloomsTask : MethodTask
     // (2026-11-17) Magic Find acts like Fortune on 100% drops, so a boss gives many Null Spheres.
     protected override List<MethodDrop> FormulaDrops => [new("NULL_SPHERE", 2_500), new("SUMMONING_EYE", 2)];
     protected override string Category => "Slayer";
-    protected override string HowTo => "Go to The End and spawn T4 Voidgloom Seraphs, most often in the Void Sepulture; the Zealot Bruiser Hideout and Dragon's Nest work too. Use Terminator or Juju bow for high DPS. Enderman Slayer 7 is recommended.";
-    protected override List<RequiredItem> RequiredItems => [
-        new() { ItemTag = "TERMINATOR", Reason = "High DPS weapon for Voidgloom kills" },
-        new() { ItemTag = "ATOMSPLIT_KATANA", Reason = "Slayer katana alternative for Voidgloom kills" }
-    ];
+    protected override string HowTo => "Go to The End and spawn T4 Voidgloom Seraphs, most often in the Void Sepulture; the Zealot Bruiser Hideout and Dragon's Nest work too. Break the hitshield with repeated hits. The Atomsplit Katana (Enderman Slayer VI) gives bonus damage against Endermen.";
     protected override List<DropEffect> Effects => [
         new() { Name = "Magic Find", Description = "Increases rare drop chance from slayer bosses", EstimatedMultiplier = 1.2 },
         new() { Name = "Ender Slayer", Description = "Increased damage against Endermen", EstimatedMultiplier = 1.3 }
@@ -513,9 +509,9 @@ public class T4VoidgloomsFdTask : MethodTask
 {
     // the boss's RNG meter drops
     protected override HashSet<string> RareDrops => DeclaredLoot.Slayer("Voidgloom Seraph");
-    // Terminator (the listed weapon) needs Enderman Slayer 7; recommended, not needed to fight the boss
+    // The recommended Atomsplit Katana unlocks at Enderman Slayer VI.
     protected override List<TaskRequirement> Requirements =>
-        [.. SlayerRequirements.ForTier("enderman", 4), TaskRequirement.SlayerLevel("enderman", 7, hard: false)];
+        [.. SlayerRequirements.ForTier("enderman", 4), TaskRequirement.SlayerLevel("enderman", 6, hard: false)];
     protected override LateRewardSpec LateReward => SlayerBossDrops.NullSphere;
     protected override string MethodName => "T4 Voidglooms (FD)";
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Voidgloom_Seraph";
@@ -524,9 +520,12 @@ public class T4VoidgloomsFdTask : MethodTask
     protected override HashSet<string> DetectionItems => ["NULL_SPHERE", .. T4VoidgloomsTask.BossDrops];
     protected override List<MethodDrop> FormulaDrops => [new("NULL_SPHERE", 20), new("SUMMONING_EYE", 3)];
     protected override string Category => "Slayer";
-    protected override string HowTo => "Start a Tier IV Enderman Slayer quest at Maddox, then kill Endermen in the Void Sepulture or Dragon's Nest to spawn the boss. Final Destination armor helps survival. Break the hitshield, touch thrown beacons within 5 seconds and look at floating heads to clear them.";
+    protected override string HowTo => "Start a Tier IV Enderman Slayer quest at Maddox, then kill Endermen in the Void Sepulture or Dragon's Nest to spawn the boss. Wear Final Destination armor for survival. An Atomsplit Katana (Enderman Slayer VI) gives bonus damage against Endermen. Break the hitshield, touch thrown beacons within 5 seconds and look at floating heads to clear them.";
     protected override List<RequiredItem> RequiredItems => [
-        new() { ItemTag = "TERMINATOR", Reason = "High DPS weapon for Voidgloom kills" }
+        new() { ItemTag = "FINAL_DESTINATION_HELMET", Name = "Final Destination Helmet", Reason = "Wear the full Final Destination set" },
+        new() { ItemTag = "FINAL_DESTINATION_CHESTPLATE", Name = "Final Destination Chestplate", Reason = "Wear the full Final Destination set" },
+        new() { ItemTag = "FINAL_DESTINATION_LEGGINGS", Name = "Final Destination Leggings", Reason = "Wear the full Final Destination set" },
+        new() { ItemTag = "FINAL_DESTINATION_BOOTS", Name = "Final Destination Boots", Reason = "Wear the full Final Destination set" }
     ];
     protected override List<DropEffect> Effects => [
         new() { Name = "Magic Find", Description = "Increases rare drop chance from slayer bosses", EstimatedMultiplier = 1.2 },

@@ -64,7 +64,13 @@ internal static class HuntingGear
     {
         ItemTag = "SKYMART_VACUUM",
         Name = "SkyMart Vacuum",
-        Reason = reason
+        Reason = reason,
+        Source = new ItemSource
+        {
+            Text = "Claim the free quest vacuum from Pesthunter Phillip at Garden level V, or buy one at SkyMart for 5,000 coins",
+            Click = "/warp garden",
+            ShopPrice = 5_000
+        }
     };
 
     public static List<RequiredItem> LassoOnly() => [Lasso()];

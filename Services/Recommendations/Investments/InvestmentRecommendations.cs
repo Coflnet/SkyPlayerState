@@ -69,6 +69,8 @@ public static class InvestmentRecommendations
 
     private static GuideStep BuyStep(Tasks.RequiredItem item, int count, IReadOnlySet<string> bazaarTags)
     {
+        if (item.Source is { } source)
+            return new GuideStep { Text = $"Get {item.Name}: {source.Text}", OnClick = source.Click, Status = GuideStepStatus.Todo };
         var onBazaar = bazaarTags.Contains(item.ItemTag);
         var price = item.EstimatedPrice > 0 ? $" (~{PassiveBudget.Coins(item.EstimatedPrice * count)})" : "";
         return new GuideStep

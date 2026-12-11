@@ -164,11 +164,11 @@ public class GearOwnershipTests
     }
 
     [Test]
-    public void AlternativeVoidgloomWeapon_SatisfiesTerminatorEntry()
+    public void VoidSwordAndTerminatorDoNotSatisfyEachOthersRequirements()
     {
-        var result = Result(Req("TERMINATOR", 1), Req("VOID_SWORD", 1));
-        GearOwnership.Annotate(result, Params(new StateObject { Inventory = [Tag("VOID_SWORD")] }));
-        result.Breakdown.GearOwned.Should().BeTrue();
+        GearOwnership.IsOwned(Req("TERMINATOR"), ["VOID_SWORD"]).Should().BeFalse();
+        GearOwnership.IsOwned(Req("VOID_SWORD"), ["TERMINATOR"]).Should().BeFalse();
+        GearOwnership.IsOwned(Req("ASPECT_OF_THE_DRAGON"), ["TERMINATOR"]).Should().BeNull();
     }
 
     [Test]

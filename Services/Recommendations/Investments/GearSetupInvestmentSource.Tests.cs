@@ -118,6 +118,46 @@ public class GearSetupInvestmentSourceTests
     }
 
     [Test]
+    public async Task ADrillWithMatchingBreakingPowerDoesNotCoverTheModeledTool()
+    {
+        var profile = GearFixtures.Mutable(GearFixtures.Mining);
+        profile["setups"]![1]!["items"]![1]!["tag"] = "TITANIUM_DRILL_2";
+        var tasks = TaskSource(PersonalEstimate());
+        tasks.Params.OwnedItemTags = ["GEMSTONE_GAUNTLET"];
+
+        var options = (await Source(profile.ToJsonString()).Evaluate(At(Stats(1000), tasks), default)).Options;
+        options.Single(o => o.Id.EndsWith(":mid")).Items.Should().Contain(i => i.ItemTag == "TITANIUM_DRILL_2");
+    }
+
+    [TestCase(99, "LEGENDARY", false)]
+    [TestCase(100, "RARE", false)]
+    [TestCase(100, "MYTHIC", true)]
+    public async Task AFilteredPetNeedsTheModeledLevelAndRarity(int level, string tier, bool qualifies)
+    {
+        var profile = GearFixtures.Mutable(GearFixtures.Mining);
+        var pet = profile["setups"]![1]!["items"]![1]!;
+        pet["tag"] = "PET_ELEPHANT";
+        pet["name"] = "Elephant";
+        pet["priceFilters"] = new System.Text.Json.Nodes.JsonObject { ["PetLevel"] = "100", ["Rarity"] = "LEGENDARY" };
+        var tasks = TaskSource(PersonalEstimate());
+        tasks.Params.OwnedItemTags = ["PET_ELEPHANT"];
+        var ctx = At(Stats(1000), tasks);
+        ctx.Info.Pets = [new() { Type = "ELEPHANT", Tier = tier, Level = level, LastUpdated = ctx.Now }];
+
+        var recs = await new StatUpgradeProvider(Source(profile.ToJsonString())).Evaluate(ctx, default);
+        var mid = recs.Single(o => o.Id.EndsWith(":mid"));
+        var elephant = mid.RequiredItems.SingleOrDefault(i => i.ItemTag == "PET_ELEPHANT");
+        if (qualifies)
+            elephant.Should().BeNull();
+        else
+        {
+            elephant.Source.Text.Should().Contain("Level 100").And.Contain("LEGENDARY");
+            mid.Steps.Single(s => s.Text.Contains("Elephant")).Purchase.Should().BeNull();
+            mid.Value.UpfrontCost.Should().BeNull();
+        }
+    }
+
+    [Test]
     public async Task ASetupThePlayerOwns_IsNoInvestment()
     {
         var tasks = TaskSource(PersonalEstimate());

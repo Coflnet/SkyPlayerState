@@ -363,6 +363,7 @@ public class TaskRequirementTests
         result.Breakdown.RequirementsMet.Should().BeTrue("only hard requirements count");
         var recommended = result.Breakdown.Requirements.Single(r => !r.Hard && r.Kind == RequirementKinds.SlayerLevel);
         recommended.Met.Should().BeFalse();
+        recommended.Target.Should().Be(6);
         recommended.CurrentText.Should().Be("5");
     }
 

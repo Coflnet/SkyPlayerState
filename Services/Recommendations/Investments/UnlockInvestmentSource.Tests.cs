@@ -17,14 +17,16 @@ public class UnlockInvestmentSourceTests
         requirement.Met = false;
         requirement.Deficit = 120;
         requirement.DeficitUnit = "garden xp";
+        var vacuum = new PestTask().RequiredItemsForTest.Single();
+        vacuum.Owned = false;
+        vacuum.EstimatedPrice = vacuum.Source.ShopPrice.Value;
         return new TaskResult
         {
             Name = "Pests", ProfitPerHour = 3000, IsAccessible = false,
             Breakdown = new MethodBreakdown
             {
                 RequirementsMet = false, Requirements = [requirement],
-                RequiredItems = [new() { Name = "Vacuum", ItemTag = "VACUUM", Owned = false, EstimatedPrice = 4000 }],
-                MissingItemsCost = 4000
+                RequiredItems = [vacuum], MissingItemsCost = vacuum.EstimatedPrice
             }
         };
     }
@@ -44,12 +46,15 @@ public class UnlockInvestmentSourceTests
     public async Task ComparesWithBestAvailableIncomeAndSeparatesTimeFromCash()
     {
         var item = (await Evaluate(Locked())).Single();
-        item.Value.UpfrontCost.Should().Be(4000);
+        item.Value.UpfrontCost.Should().Be(5000);
         item.Value.ActiveMinutes.Should().Be(120);
         item.Value.CoinsPerHour.Should().Be(2000);
-        item.Value.PaybackHours.Should().Be(3); // (4000 + 2 * 1000) / (3000 - 1000)
+        item.Value.PaybackHours.Should().Be(3.5); // (5000 + 2 * 1000) / (3000 - 1000)
         item.Steps.First().Text.Should().Contain("Garden level 5").And.Contain("120 garden xp");
-        item.Steps.Last().OnClick.Should().Be("/ahs Vacuum");
+        var gearStep = item.Steps.Last();
+        gearStep.Text.Should().Contain("Pesthunter Phillip").And.Contain("5,000");
+        gearStep.OnClick.Should().Be("/warp garden");
+        gearStep.Purchase.Should().BeNull();
     }
 
     [Test]
@@ -88,7 +93,7 @@ public class UnlockInvestmentSourceTests
     }
 
     [TestCase("unknown requirement"), TestCase("unknown rate"), TestCase("unknown ownership"), TestCase("unpriced gear")]
-    [TestCase("other gate"), TestCase("no gain"), TestCase("passive")]
+    [TestCase("unpriced source"), TestCase("other gate"), TestCase("no gain"), TestCase("passive")]
     public async Task OmitsAnUnlockThatCannotBeValued(string reason)
     {
         var task = Locked();
@@ -98,6 +103,7 @@ public class UnlockInvestmentSourceTests
             case "unknown rate": task.Breakdown.Requirements[0].Kind = RequirementKinds.CollectionTier; break;
             case "unknown ownership": task.Breakdown.RequiredItems[0].Owned = null; break;
             case "unpriced gear": task.Breakdown.RequiredItems[0].EstimatedPrice = 0; break;
+            case "unpriced source": task.Breakdown.RequiredItems[0].Source.ShopPrice = null; break;
             case "other gate": task.BlockedBeforeRequirements = true; break;
             case "no gain": task.ProfitPerHour = 1000; break;
             case "passive": task.MostlyPassive = true; break;

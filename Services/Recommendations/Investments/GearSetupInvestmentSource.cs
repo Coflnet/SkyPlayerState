@@ -4,6 +4,8 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Coflnet.Sky.PlayerState.Services.Gear;
+using Coflnet.Sky.PlayerState.Tasks;
 using Coflnet.Sky.PlayerState.Tasks.Gear;
 
 namespace Coflnet.Sky.PlayerState.Recommendations;
@@ -76,7 +78,7 @@ public class GearSetupInvestmentSource : IInvestmentSource
             return;
         }
         var evaluation = new StatEvaluation(target, model, reading, current, pricing);
-        var setups = (model.Profile.Setups ?? []).Select(s => SetupOption(evaluation, s)).OfType<InvestmentOption>();
+        var setups = (model.Profile.Setups ?? []).Select(s => SetupOption(evaluation, s, ctx)).OfType<InvestmentOption>();
         result.Options.AddRange(InvestmentRanking.Order(setups).Take(MaxPerTask));
         // the breakpoint has no cost, so it would always rank last: it gets its own place
         if (BreakpointOption(evaluation) is { } breakpoint)
@@ -101,9 +103,9 @@ public class GearSetupInvestmentSource : IInvestmentSource
 
     // ── setups ──
 
-    private static InvestmentOption? SetupOption(StatEvaluation e, GearSetup setup)
+    private static InvestmentOption? SetupOption(StatEvaluation e, GearSetup setup, RecommendationContext ctx)
     {
-        var missing = (setup.Items ?? []).Where(i => !e.Pricing.Owns(i.ItemTag)).ToList();
+        var missing = (setup.Items ?? []).Where(i => !OwnsSetupItem(i, e.Pricing, ctx)).ToList();
         // nothing to buy is no investment; an untradeable piece (crafted, upgraded) cannot be bought, and leaving it out
         // while keeping the setup's stats would credit its stats to the pieces that can
         if (missing.Count == 0 || missing.Any(i => !i.Tradeable))
@@ -120,7 +122,7 @@ public class GearSetupInvestmentSource : IInvestmentSource
             TaskName = e.Target.TaskName,
             Title = $"{setup.Name} for {e.Target.TaskName}",
             Summary = SetupSummary(e, after, missing, unknownStats),
-            Items = missing.Select((item, i) => e.Pricing.Item(item.ItemTag, item.Reason, prices[i], item.Name)).ToList(),
+            Items = missing.Select((item, i) => SetupItem(item, prices[i], e.Pricing)).ToList(),
             StatDelta = StatDelta(e.Current, after),
             Cost = InvestmentPricing.Total(prices),
             DeltaCoinsPerHour = gain,
@@ -129,6 +131,40 @@ public class GearSetupInvestmentSource : IInvestmentSource
             Basis = e.Basis,
             DataSeenAt = e.Reading.SeenAt
         };
+    }
+
+    private static bool OwnsSetupItem(GearItem item, InvestmentPricing pricing, RecommendationContext ctx)
+    {
+        if (item.PriceFilters is not { Count: > 0 } filters)
+            return pricing.Owns(item.ItemTag);
+        if (!item.ItemTag.StartsWith("PET_", StringComparison.Ordinal))
+            return false;
+
+        bool Matches(string? tier, int level) => filters.All(f => f.Key switch
+        {
+            "PetLevel" => int.TryParse(f.Value, out var minimum) && level >= minimum,
+            "Rarity" => GearRarities.Rank(f.Value) is var rank && rank >= 0 && GearRarities.Rank(tier) >= rank,
+            _ => false
+        });
+        if (ctx.Info?.Pets?.Any(p => !ctx.IsStale(p.LastUpdated)
+            && (p.Tag == item.ItemTag || "PET_" + p.Type == item.ItemTag) && Matches(p.Tier, p.Level)) == true)
+            return true;
+        var live = ctx.Info?.LivePet;
+        return live != null && ctx.Info?.CurrentGear?.PetAt is { } seen && !ctx.IsStale(seen)
+            && ctx.Now - seen <= GearObservationBuilder.PetMaxAge && "PET_" + live.Type == item.ItemTag && Matches(live.Tier, live.Level);
+    }
+
+    private static RequiredItem SetupItem(GearItem item, double? price, InvestmentPricing pricing)
+    {
+        var required = pricing.Item(item.ItemTag, item.Reason, price, item.Name);
+        if (item.PriceFilters is { Count: > 0 } filters)
+        {
+            // A plain tag in storage or an auction search cannot confirm a pet's level and rarity.
+            var criteria = string.Join(", ", filters.Select(f => $"{(f.Key == "PetLevel" ? "Level" : f.Key)} {f.Value}"));
+            required.Owned = null;
+            required.Source = new ItemSource { Text = $"Check your gear for {criteria} before shopping for this variant" };
+        }
+        return required;
     }
 
     /// <summary>The gain of going to <paramref name="after"/>, the multiplier clamped to the profile's ceiling.</summary>
@@ -161,7 +197,7 @@ public class GearSetupInvestmentSource : IInvestmentSource
         var changes = after.Where(a => a.Value != e.Current.GetValueOrDefault(a.Key))
             .Select(a => $"{a.Key} {Number(e.Current[a.Key])} → {Number(a.Value)}");
         var text = $"Stat model ({e.Model.Kind}) at your {SourceText(e.Reading)}: {string.Join(", ", changes)}. "
-            + $"Buy {string.Join(", ", missing.Select(i => i.Name))}.";
+            + $"Gear needed: {string.Join(", ", missing.Select(i => i.Name))}.";
         if (unknownStats.Count > 0)
             text += $" Your {string.Join(", ", unknownStats)} is unknown and left out.";
         return text;
