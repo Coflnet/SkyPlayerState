@@ -232,12 +232,12 @@ public class TaskExecutionService
     /// (non blocking). A timed out download keeps running inside <see cref="ProfileSnapshotService"/> and is
     /// picked up by the next request.
     /// </summary>
-    private async Task<PlayerProfileSnapshot> LoadProfileSnapshot(string uuid, CancellationToken cancellationToken)
+    private async Task<PlayerProfileSnapshot> LoadProfileSnapshot(string uuid, Guid profileId, CancellationToken cancellationToken)
     {
         var service = serviceProvider?.GetService(typeof(ProfileSnapshotService)) as ProfileSnapshotService;
         if (service == null || !Guid.TryParse(uuid, out _))
             return null;
-        return await LoadOptional(() => service.Get(uuid), (PlayerProfileSnapshot)null,
+        return await LoadOptional(() => service.Get(uuid, profileId), (PlayerProfileSnapshot)null,
             "profile snapshot", uuid, OptionalReadTimeout, cancellationToken);
     }
 
@@ -264,7 +264,7 @@ public class TaskExecutionService
     {
         var historyTask = LoadHistory(resolvedId, cancellationToken);
         var ownedTask = LoadOwnedTags(state, cancellationToken);
-        var snapshotTask = LoadProfileSnapshot(resolvedId, cancellationToken);
+        var snapshotTask = LoadProfileSnapshot(resolvedId, state?.ExtractedInfo?.CurrentProfileId ?? Guid.Empty, cancellationToken);
         await Task.WhenAll(historyTask, ownedTask, snapshotTask);
         var (owned, incomplete) = await ownedTask;
         return new PlayerReads(await historyTask, owned, incomplete, await snapshotTask);

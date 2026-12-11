@@ -51,7 +51,7 @@ internal static class RecommendationPlanBuilder
 
     /// <summary>
     /// Shortest payback in calendar time first, so wall-clock investments (minion setups, greenhouse) and active-hour ones
-    /// (upgrades) compare in one unit: a free investment with a gain (upfront cost 0) is first, then <c>PaybackDays</c>,
+    /// (upgrades) compare in one unit: a free investment with a gain (no upfront cost or grind payback) is first, then <c>PaybackDays</c>,
     /// or <c>PaybackHours / 24</c> when the rate is not per active hour. An active-hour item without <c>PaybackDays</c>
     /// (no tracked weekly hours) has no calendar time and sorts as unknown, last, like one without any payback.
     /// Ties go to the bigger <c>CoinsPerHour</c> (not converted to calendar time: it needs weekly hours that are not
@@ -76,7 +76,7 @@ internal static class RecommendationPlanBuilder
     }
 
     private static bool IsFreeWithGain(ValueEstimate? value)
-        => value is { UpfrontCost: 0, CoinsPerHour: > 0 };
+        => value is { UpfrontCost: 0, CoinsPerHour: > 0 } && value.PaybackHours is not > 0;
 
     /// <summary>The earliest future due time of the checklist, scans and active tasks (a task waiting for a buy order is due later).</summary>
     internal static DateTime? NextEventAt(RecommendationPlan plan, DateTime now)

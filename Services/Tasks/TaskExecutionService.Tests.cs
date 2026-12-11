@@ -320,7 +320,7 @@ public class TaskExecutionServicePlayerReadsTests
 
     private sealed class SlowSnapshotService(Func<Task<PlayerProfileSnapshot>> get) : ProfileSnapshotService
     {
-        public override Task<PlayerProfileSnapshot> Get(string uuid) => get();
+        public override Task<PlayerProfileSnapshot> Get(string uuid, Guid profileId = default) => get();
     }
 
     private static TaskExecutionService Service(Mock<TrackedProfitService> profit, ProfileSnapshotService snapshots)

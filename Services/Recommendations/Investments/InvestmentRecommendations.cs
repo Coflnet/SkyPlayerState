@@ -21,8 +21,10 @@ public static class InvestmentRecommendations
 
     private static Recommendation ToRecommendation(InvestmentOption option, string kind, RecommendationContext ctx, IReadOnlySet<string> bazaarTags)
     {
-        var payback = PaybackCalculator.Of(option.Cost, option.ResaleValue, option.DeltaCoinsPerHour, option.ActiveHoursPerWeek);
+        var payback = PaybackCalculator.Of(option);
         var steps = Steps(option.Items ?? [], bazaarTags);
+        if (option.UnlockSteps != null)
+            steps.InsertRange(0, option.UnlockSteps);
         return new Recommendation
         {
             Kind = kind,
@@ -45,6 +47,7 @@ public static class InvestmentRecommendations
     {
         CoinsPerHour = option.DeltaCoinsPerHour,
         RateBasis = "active_hour",
+        ActiveMinutes = option.HoursToAcquire * 60,
         UpfrontCost = NothingToBuy(option) ? 0 : option.Cost,
         ResaleValue = option.ResaleValue,
         PaybackHours = payback.Hours,
@@ -92,9 +95,9 @@ public static class InvestmentRecommendations
     {
         if (option.Cost == null)
             return option.Items is { Count: > 0 } ? "Cost unknown (no current price for every item)." : "";
-        if (option.Cost <= 0)
+        if (option.Cost <= 0 && option.OpportunityCost == 0)
             return "You already have what it needs.";
-        var text = $"Costs ~{PassiveBudget.Coins(option.Cost.Value)}";
+        var text = option.Cost == 0 ? "No coin purchase needed" : $"Costs ~{PassiveBudget.Coins(option.Cost.Value)}";
         if (payback.Hours is not { } hours)
             return text + ".";
         text += $", pays back after {Hours(hours)} of {option.TaskName}";
@@ -103,7 +106,7 @@ public static class InvestmentRecommendations
         return text + ".";
     }
 
-    private static string Hours(double hours) => hours < 1
+    internal static string Hours(double hours) => hours < 1
         ? $"{Math.Max(1, Math.Round(hours * 60))} min"
         : $"{hours.ToString(hours < 10 ? "0.#" : "0", CultureInfo.InvariantCulture)} h";
 

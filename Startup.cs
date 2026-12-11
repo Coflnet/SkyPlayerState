@@ -184,7 +184,10 @@ public class Startup
         services.AddSingleton<Mayor.Client.Api.IMayorApi>(sp => new Mayor.Client.Api.MayorApi(Configuration["MAYOR_BASE_URL"]));
         services.AddSingleton<Mayor.Client.Api.IElectionPeriodsApi>(sp => new Mayor.Client.Api.ElectionPeriodsApi(Configuration["MAYOR_BASE_URL"]));
         services.AddSingleton<Tasks.ProfileForgeClient>();
-        services.AddSingleton<Tasks.IGardenDataSource, Tasks.NoGardenDataSource>(); // swap for the SkyPlayerInfo client adapter once Coflnet.Sky.PlayerInfo.Client is published
+        services.AddHttpClient("GardenProfile", client =>
+            client.BaseAddress = new Uri(Configuration["PROFILE_BASE_URL"] ?? "http://localhost:5014"))
+            .AddTypedClient<Tasks.IGardenProfileApi>(Tasks.ProfileGardenDataSource.CreateClient);
+        services.AddSingleton<Tasks.IGardenDataSource, Tasks.ProfileGardenDataSource>();
         services.AddSingleton<Tasks.ProfileSnapshotService>();
         services.AddSingleton<Tasks.ForgeFlipService>();
         services.AddSingleton<Tasks.IForgeFlipService>(p => p.GetRequiredService<Tasks.ForgeFlipService>());

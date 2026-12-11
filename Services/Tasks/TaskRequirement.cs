@@ -359,6 +359,7 @@ public static class RequirementEvaluator
         }
         if (firstUnmet == null)
             return;
+        result.BlockedBeforeRequirements = !result.IsAccessible;
         result.IsAccessible = false;
         result.InaccessibleReason = string.IsNullOrEmpty(firstUnmet.CurrentText)
             ? $"Needs {firstUnmet.Label}"

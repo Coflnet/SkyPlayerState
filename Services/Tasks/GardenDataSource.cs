@@ -1,5 +1,9 @@
+using System;
+using System.Net.Http;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using Refit;
 
 namespace Coflnet.Sky.PlayerState.Tasks;
 
@@ -11,14 +15,30 @@ namespace Coflnet.Sky.PlayerState.Tasks;
 public interface IGardenDataSource
 {
     /// <summary>Garden experience of the player's current profile, null when unknown.</summary>
-    Task<double?> GetExperience(string playerUuid, CancellationToken cancellationToken = default);
+    Task<double?> GetExperience(string playerUuid, string profileId, CancellationToken cancellationToken = default);
 }
 
-/// <summary>
-/// Registered until <c>Coflnet.Sky.PlayerInfo.Client</c> is published and the adapter exists: Garden level stays unknown,
-/// which never blocks a task.
-/// </summary>
-public class NoGardenDataSource : IGardenDataSource
+/// <summary>The Garden slice of SkyProfiles' profile API, implemented by the Refit source generator.</summary>
+public interface IGardenProfileApi
 {
-    public Task<double?> GetExperience(string playerUuid, CancellationToken cancellationToken = default) => Task.FromResult<double?>(null);
+    [Get("/api/profile/{playerUuid}/{profileId}/data/garden")]
+    Task<GardenProfileData> GetGarden(string playerUuid, string profileId, CancellationToken cancellationToken);
+}
+
+public sealed record GardenProfileData(double? Experience);
+
+[JsonSerializable(typeof(GardenProfileData))]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+internal partial class GardenJsonContext : JsonSerializerContext;
+
+public sealed class ProfileGardenDataSource(IGardenProfileApi api) : IGardenDataSource
+{
+    internal static IGardenProfileApi CreateClient(HttpClient client) =>
+        RestService.ForGenerated<IGardenProfileApi>(client, RefitSettings.ForJsonContext(GardenJsonContext.Default));
+
+    public async Task<double?> GetExperience(string playerUuid, string profileId, CancellationToken cancellationToken = default)
+    {
+        var data = await api.GetGarden(playerUuid, profileId, cancellationToken);
+        return data?.Experience is double xp && double.IsFinite(xp) && xp >= 0 ? xp : null;
+    }
 }

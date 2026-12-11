@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Coflnet.Sky.PlayerState.Models;
+using Moq;
 using NUnit.Framework;
 
 namespace Coflnet.Sky.PlayerState.Tasks;
@@ -248,7 +249,7 @@ public class RequirementDataTests
     private sealed class CountingGarden(Func<double?> value) : IGardenDataSource
     {
         public int Calls;
-        public Task<double?> GetExperience(string playerUuid, CancellationToken cancellationToken = default)
+        public Task<double?> GetExperience(string playerUuid, string profileId, CancellationToken cancellationToken = default)
         {
             Calls++;
             return Task.FromResult(value());
@@ -263,7 +264,7 @@ public class RequirementDataTests
     {
         var downloads = 0;
         var garden = new CountingGarden(() => 600);
-        var service = new ProfileSnapshotService(_ => { downloads++; return Task.FromResult(MemberJson); }, garden);
+        var service = new ProfileSnapshotService((_, _) => { downloads++; return Task.FromResult(MemberJson); }, garden);
 
         var first = await service.Get(Uuid);
         var second = await service.Get(Uuid.ToUpperInvariant());
@@ -277,7 +278,7 @@ public class RequirementDataTests
     public async Task SnapshotService_FailingGardenSource_KeepsSnapshot()
     {
         var garden = new CountingGarden(() => throw new InvalidOperationException("down"));
-        var service = new ProfileSnapshotService(_ => Task.FromResult(MemberJson), garden);
+        var service = new ProfileSnapshotService((_, _) => Task.FromResult(MemberJson), garden);
 
         var snapshot = await service.Get(Uuid);
 
@@ -288,14 +289,31 @@ public class RequirementDataTests
     [Test]
     public async Task SnapshotService_UnreadableMember_YieldsNull()
     {
-        var service = new ProfileSnapshotService(_ => Task.FromResult<string>(null), new CountingGarden(() => 1));
+        var service = new ProfileSnapshotService((_, _) => Task.FromResult<string>(null), new CountingGarden(() => 1));
 
         (await service.Get(Uuid)).Should().BeNull();
     }
 
     [Test]
-    public async Task NoGardenDataSource_IsUnknown() =>
-        (await new NoGardenDataSource().GetExperience(Uuid)).Should().BeNull();
+    public async Task GardenAndMemberRequestsFollowTheActiveProfileAndCacheSeparately()
+    {
+        var firstProfile = Guid.NewGuid();
+        var secondProfile = Guid.NewGuid();
+        var profiles = new List<string>();
+        var garden = new Mock<IGardenDataSource>();
+        garden.Setup(g => g.GetExperience(Guid.Parse(Uuid).ToString("N"), firstProfile.ToString("N"), It.IsAny<CancellationToken>())).ReturnsAsync(600);
+        var service = new ProfileSnapshotService((uuid, profile) =>
+        {
+            profiles.Add(profile);
+            return Task.FromResult(MemberJson);
+        }, garden.Object);
+        var first = await service.Get(Uuid, firstProfile);
+        var second = await service.Get(Uuid, secondProfile);
+        first.GardenExperience.Should().Be(600);
+        second.GardenExperience.Should().BeNull();
+        (await service.Get(Uuid, firstProfile)).Should().BeSameAs(first);
+        profiles.Should().Equal(firstProfile.ToString("N"), secondProfile.ToString("N"));
+    }
 
     // ── review fixes ──
 
@@ -372,13 +390,13 @@ public class RequirementDataTests
 
     private sealed class SlowGarden : IGardenDataSource
     {
-        public Task<double?> GetExperience(string playerUuid, CancellationToken cancellationToken = default) => new TaskCompletionSource<double?>().Task;
+        public Task<double?> GetExperience(string playerUuid, string profileId, CancellationToken cancellationToken = default) => new TaskCompletionSource<double?>().Task;
     }
 
     [Test]
     public async Task SnapshotService_SlowGardenSource_TimesOutAndKeepsSnapshot()
     {
-        var service = new ProfileSnapshotService(_ => Task.FromResult(MemberJson), new SlowGarden(), TimeSpan.FromMilliseconds(50));
+        var service = new ProfileSnapshotService((_, _) => Task.FromResult(MemberJson), new SlowGarden(), TimeSpan.FromMilliseconds(50));
 
         var snapshot = await service.Get(Uuid);
 
@@ -388,7 +406,7 @@ public class RequirementDataTests
 
     private sealed class RecordingGarden(Action onCall) : IGardenDataSource
     {
-        public Task<double?> GetExperience(string playerUuid, CancellationToken cancellationToken = default)
+        public Task<double?> GetExperience(string playerUuid, string profileId, CancellationToken cancellationToken = default)
         {
             onCall();
             return Task.FromResult<double?>(1);
@@ -400,7 +418,7 @@ public class RequirementDataTests
     {
         var gardenStarted = false;
         var release = new TaskCompletionSource<string>();
-        var service = new ProfileSnapshotService(_ => release.Task, new RecordingGarden(() => gardenStarted = true));
+        var service = new ProfileSnapshotService((_, _) => release.Task, new RecordingGarden(() => gardenStarted = true));
 
         var pending = service.Get(Uuid);
 
@@ -425,7 +443,7 @@ public class RequirementDataTests
     private sealed class TokenRecordingGarden : IGardenDataSource
     {
         public bool Cancellable;
-        public Task<double?> GetExperience(string playerUuid, CancellationToken cancellationToken = default)
+        public Task<double?> GetExperience(string playerUuid, string profileId, CancellationToken cancellationToken = default)
         {
             Cancellable = cancellationToken.CanBeCanceled;
             return Task.FromResult<double?>(1);
@@ -437,7 +455,7 @@ public class RequirementDataTests
     {
         var garden = new TokenRecordingGarden();
 
-        await new ProfileSnapshotService(_ => Task.FromResult(MemberJson), garden).Get(Uuid);
+        await new ProfileSnapshotService((_, _) => Task.FromResult(MemberJson), garden).Get(Uuid);
 
         garden.Cancellable.Should().BeTrue();
     }

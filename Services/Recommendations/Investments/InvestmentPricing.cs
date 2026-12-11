@@ -85,7 +85,7 @@ public sealed class InvestmentPricing
 public static class InvestmentRanking
 {
     public static IEnumerable<InvestmentOption> Order(IEnumerable<InvestmentOption> options)
-        => options.OrderBy(o => PaybackCalculator.Of(o.Cost, o.ResaleValue, o.DeltaCoinsPerHour, null).Hours ?? double.MaxValue)
+        => options.OrderBy(o => PaybackCalculator.Of(o).Hours ?? double.MaxValue)
             .ThenByDescending(o => o.DeltaCoinsPerHour ?? double.MinValue)
             .ThenBy(o => o.Id, StringComparer.Ordinal);
 }

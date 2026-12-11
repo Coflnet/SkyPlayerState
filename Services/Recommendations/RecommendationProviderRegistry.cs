@@ -29,6 +29,7 @@ public static class RecommendationProviderRegistry
         typeof(GreenhouseProvider),
         typeof(StatUpgradeProvider),
         typeof(ModifierUpgradeProvider),
+        typeof(UnlockInvestmentProvider),
     ];
 
     /// <summary>Registers the providers as singletons, the engine, the focus service and their stores.</summary>
@@ -40,6 +41,7 @@ public static class RecommendationProviderRegistry
         services.TryAddSingleton<IMeasuredGearEffects>(p => new GearModelMeasuredEffects(p.GetService<Services.Gear.GearModelService>()));
         services.TryAddSingleton<GearSetupInvestmentSource>();
         services.TryAddSingleton<ModifierInvestmentSource>();
+        services.TryAddSingleton(p => new UnlockInvestmentSource(p.GetService<IConfiguration>()));
         foreach (var type in ProviderTypes)
         {
             services.AddSingleton(type);

@@ -57,6 +57,8 @@ public class TaskResult
     /// Human-readable reason why the task is not accessible (null if accessible)
     /// </summary>
     public string InaccessibleReason { get; set; }
+    /// <summary>A separate gate (e.g. mayor) would still block the task after the progression grind.</summary>
+    internal bool BlockedBeforeRequirements { get; set; }
     /// <summary>
     /// For limited tasks: when this task can next be done (null if always available)
     /// </summary>

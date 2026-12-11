@@ -38,6 +38,9 @@ public class InvestmentOption
     public double? ActiveHoursPerWeek { get; set; }
     /// <summary>Grind time for unlocks.</summary>
     public double? HoursToAcquire { get; set; }
+    /// <summary>Income foregone while meeting the unlock requirements. Separate from coins the player must spend.</summary>
+    public double OpportunityCost { get; set; }
+    public List<GuideStep>? UnlockSteps { get; set; }
     public string Confidence { get; set; }
     public string Basis { get; set; }
     /// <summary>When the player data the option is based on was read (stats, gear); null when undated.</summary>

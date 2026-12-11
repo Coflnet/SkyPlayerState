@@ -200,7 +200,7 @@ REST only, through the generated client `Coflnet.Sky.PlayerState.Client`:
 
 SkyUserState itself calls SkyApi through `Coflnet.Sky.Api.Client` (pet leveling, minions, Kat, forge, copper
 flips) and SkyCrafts, SkyBazaar and SkyItems through their clients. The profile service is called with
-hand-written HTTP (`ProfileSnapshotService` for the member JSON, `ProfileForgeClient`) until they move to the generated `Coflnet.Sky.PlayerInfo.Client`; the Garden XP read (`IGardenDataSource`) is client-only and waits for the first publish.
+hand-written HTTP (`ProfileSnapshotService` for the member JSON, `ProfileForgeClient`) until they move to the generated `Coflnet.Sky.PlayerInfo.Client`; the Garden XP read (`IGardenDataSource`) uses a Refit-generated client for the profile service’s Garden route.
 
 ### Server to mod
 

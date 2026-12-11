@@ -13,8 +13,8 @@ namespace Coflnet.Sky.PlayerState.Recommendations;
 /// </summary>
 public class RecommendationProviderRegistryTests
 {
-    private static readonly string[] ExpectedProviders = ["PassiveSlotProvider", "ActiveTaskProvider", "MinionProvider", "MinionCollectProvider", "MinionPlaceProvider", "MinionSetupProvider", "BazaarSlotProvider", "AuctionSlotsProvider", "PetCompanionProvider", "BankProvider", "GardenVisitorsProvider", "GreenhouseProvider", "StatUpgradeProvider", "ModifierUpgradeProvider"];
-    private static readonly string[] ExpectedKinds = ["kat", "forge", "composter", "risky_picks", "active_task", "minion_scan", "minion_collect", "minion_place", "minion_setup", "bazaar_slots", "auction_slots", "pet_companion", "bank", "garden_visitors", "greenhouse", "upgrade_stat", "upgrade_modifier"];
+    private static readonly string[] ExpectedProviders = ["PassiveSlotProvider", "ActiveTaskProvider", "MinionProvider", "MinionCollectProvider", "MinionPlaceProvider", "MinionSetupProvider", "BazaarSlotProvider", "AuctionSlotsProvider", "PetCompanionProvider", "BankProvider", "GardenVisitorsProvider", "GreenhouseProvider", "StatUpgradeProvider", "ModifierUpgradeProvider", "UnlockInvestmentProvider"];
+    private static readonly string[] ExpectedKinds = ["kat", "forge", "composter", "risky_picks", "active_task", "minion_scan", "minion_collect", "minion_place", "minion_setup", "bazaar_slots", "auction_slots", "pet_companion", "bank", "garden_visitors", "greenhouse", "upgrade_stat", "upgrade_modifier", "task_unlock"];
 
     private static IRecommendationProvider Create(Type type)
     {
@@ -42,7 +42,7 @@ public class RecommendationProviderRegistryTests
     {
         var kinds = RecommendationProviderRegistry.ProviderTypes.SelectMany(t => Create(t).Kinds);
 
-        kinds.Where(k => k.NeedsTaskList).Select(k => k.Kind).Should().Equal(ActiveTaskProvider.Kind, PetCompanionProvider.Kind, StatUpgradeProvider.Kind, ModifierUpgradeProvider.Kind);
+        kinds.Where(k => k.NeedsTaskList).Select(k => k.Kind).Should().Equal(ActiveTaskProvider.Kind, PetCompanionProvider.Kind, StatUpgradeProvider.Kind, ModifierUpgradeProvider.Kind, UnlockInvestmentProvider.Kind);
     }
 
     [Test]

@@ -20,6 +20,9 @@ public sealed record Payback(double? Hours, double? HoursFull, double? CalendarD
 /// </summary>
 public static class PaybackCalculator
 {
+    public static Payback Of(InvestmentOption option) =>
+        Of(option.Cost + option.OpportunityCost, option.ResaleValue, option.DeltaCoinsPerHour, option.ActiveHoursPerWeek);
+
     public static Payback Of(double? cost, double? resaleValue, double? gainPerActiveHour, double? activeHoursPerWeek)
     {
         if (cost is not { } c || !double.IsFinite(c) || c < 0)
