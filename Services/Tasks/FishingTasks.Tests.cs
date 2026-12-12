@@ -143,13 +143,13 @@ public class FishingTasksTests
         // Spot check a couple of the 72 generated SPECIES_TIER tags to guard the generation logic itself.
         FishingEvidence.Lava.Should().Contain("VOLCANIC_STONEFISH_DIAMOND");
         FishingEvidence.Lava.Should().Contain("SLUGFISH_SILVER");
-        FishingEvidence.Lava.Should().HaveCount(12 + 18 * 4, "12 base lava drops + 18 species * 4 tiers of Trophy Fish");
+        FishingEvidence.Lava.Should().HaveCount(12 + 7 + 18 * 4, "12 base lava drops + 7 sea creature shards + 18 species * 4 tiers of Trophy Fish");
     }
 
     [Test]
     public void LoneMagmaLordFragmentAtStronghold_ClassifiesToCrimsonFishing()
     {
-        // Lord Jawbus drop; the non-hunting variant (ExcludeShardItems) is right for a fragment without shards
+        // Lord Jawbus drop
         Classifier.Classify("Stronghold", new() { { "MAGMA_LORD_FRAGMENT", 1 } }, 10)!.TaskName.Should().Be("Crimson Fishing");
     }
 
@@ -227,7 +227,7 @@ public class FishingTasksTests
         var items = new Dictionary<string, int> { ["MAGMA_FISH_SILVER"] = 100 };
         Classifier.Classify("Stronghold", items, 10)!.TaskName.Should().Be("Crimson Fishing");
         items["SHARD_THUNDER"] = 1;
-        Classifier.Classify("Stronghold", items, 10)!.TaskName.Should().Be("Crimson Fishing (Hunting)");
+        Classifier.Classify("Stronghold", items, 10)!.TaskName.Should().Be("Crimson Fishing");
         items[drop] = 1;
         Classifier.Classify("Stronghold", items, 10)!.TaskName.Should().Be("Crimson Hotspot Fishing");
         (Classifier.Classify("Village", items, 10)?.TaskName).Should().NotBe("Crimson Hotspot Fishing");
@@ -258,7 +258,7 @@ public class FishingTasksTests
         items["SHARD_ALLIGATOR"] = 1;
         Classifier.Classify("Backwater Bayou", items, 10)?.TaskName.Should().Be("Bayou Hotspot Fishing");
         items["WEREWOLF_SKIN"] = 1;
-        Classifier.Classify("Backwater Bayou", items, 10)?.TaskName.Should().Be("Spooky Fishing");
+        Classifier.Classify("Backwater Bayou", items, 10)?.TaskName.Should().Be("Spooky Fishing (Backwater Bayou)");
     }
 
     /// <summary>
@@ -440,6 +440,53 @@ public class FishingTasksTests
         prices["HOTSPOT_BAIT"] += 100;
         TaskEstimator.FormulaRate(task, prices).Should().BeApproximately(rate - 20_000, 1);
         task.EffectiveWarpCommandForTest.Should().Be("/warp isle");
+    }
+
+    // Bazaar/AH prices of 2026-12-07 (sky.coflnet.com/api/item/price/<tag>/current, sell side).
+    private static Dictionary<string, double> LavaPrices() => new()
+    {
+        ["MAGMA_LORD_FRAGMENT"] = 3_242_150, ["THUNDER_SHARDS"] = 31_340, ["RADIOACTIVE_VIAL"] = 12_748_981, ["ENCHANTMENT_ULTIMATE_FLASH_1"] = 2_631_743,
+        ["BOBBIN_SCRIPTURES"] = 216_051, ["MAGMA_FISH"] = 23, ["MAGMA_FISH_SILVER"] = 3_323, ["MOOGMA_PELT"] = 4,
+        ["LUMP_OF_MAGMA"] = 2, ["CUP_OF_BLOOD"] = 83, ["PYROCLASTIC_SCALE"] = 8, ["FLAMING_HEART"] = 66,
+        ["HORN_OF_TAURUS"] = 271, ["ORB_OF_ENERGY"] = 2_289, ["TAURUS_HELMET"] = 284_200, ["BLADE_OF_THE_VOLCANO"] = 117_600,
+        ["STAFF_OF_THE_VOLCANO"] = 196_000, ["FLAMING_CHESTPLATE"] = 127_400, ["SLUG_BOOTS"] = 9_799,
+        ["MOOGMA_LEGGINGS"] = 87_220, ["PITCHIN_KOI"] = 12_000, ["ENCHANTMENT_CHARM_1"] = 8_013
+    };
+
+    [Test]
+    public void CrimsonFishing_FormulaContainsJawbusAndThunderLoot()
+    {
+        var drops = new CrimsonFishingTask().FormulaDropsForTest.ToDictionary(d => d.ItemTag, d => d.RatePerHour);
+
+        drops.Keys.Should().Contain(["MAGMA_FISH", "MAGMA_LORD_FRAGMENT", "RADIOACTIVE_VIAL", "ENCHANTMENT_ULTIMATE_FLASH_1", "THUNDER_SHARDS"]);
+        drops.Keys.Should().NotContain("THUNDER_FRAGMENT");
+        drops["THUNDER_SHARDS"].Should().BeApproximately(900 * 40d / 4648 * 0.5, 1e-9);
+        // 900 creatures/h, Jawbus is 8 of 4648 weight and drops a fragment half of the time
+        drops["MAGMA_LORD_FRAGMENT"].Should().BeApproximately(900 * 8d / 4648 * 0.5, 1e-9);
+        drops["ENCHANTMENT_ULTIMATE_FLASH_1"].Should().BeApproximately(900 * 40d / 4648 * 0.04, 1e-9);
+    }
+
+    [Test]
+    public void CrimsonFishing_FormulaIsInTheMillionsNotJustMagmafish()
+    {
+        var task = new CrimsonFishingTask();
+        var prices = LavaPrices();
+        var rate = TaskEstimator.FormulaRate(task, prices);
+
+        rate.Should().BeInRange(5_000_000, 9_000_000);
+        var magmafishOnly = prices["MAGMA_FISH"] * 150;
+        rate.Should().BeGreaterThan(magmafishOnly * 1000);
+        prices["MAGMA_LORD_FRAGMENT"] += 1_000_000;
+        TaskEstimator.FormulaRate(task, prices).Should().BeGreaterThan(rate + 700_000);
+    }
+
+    [Test]
+    public void CrimsonFishing_FishingLevelRequirementsAreSoftSoLowLevelPlayersKeepTheEstimate()
+    {
+        var requirements = new CrimsonFishingTask().AllRequirements.Where(r => r.Label.StartsWith("Fishing")).ToList();
+
+        requirements.Select(r => r.Label).Should().Contain("Fishing 45");
+        requirements.Should().OnlyContain(r => !r.Hard);
     }
 
     [Test]

@@ -57,7 +57,7 @@ namespace Coflnet.Sky.PlayerState.Controllers
         public async Task<List<Bazaar.Offer>> TrackFlip(string playerId)
         {
             var data = await service.GetStateObject(playerId);
-            return data.BazaarOffers;
+            return Bazaar.BazaarListener.AccountOrders(data).ToList();
         }
         [HttpGet]
         [Route("{playerId}")]

@@ -1,7 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using Coflnet.Sky.PlayerState.Models;
-using Microsoft.Extensions.Logging;
+using System.Collections.Generic;
 
 namespace Coflnet.Sky.PlayerState.Services;
 
@@ -21,21 +21,20 @@ public class CoinCounterListener : UpdateListener
 
     public override async Task Process(UpdateArgs args)
     {
-        foreach (var chatMsg in args.msg.ChatBatch)
+        if (args.msg.ChatBatch is not { } lines)
+            return;
+        // A single chat upload can contain many sales for the same counter.
+        Dictionary<CoinCounterType, long>? totals = null;
+        foreach (var line in lines)
         {
-            if (parser.TryParse(chatMsg, out var type, out var amount))
-            {
-                if (type.HasValue)
-                {
-                    await coinCounterService.IncrementCounter(
-                        args.msg.PlayerId,
-                        args.msg.ReceivedAt,
-                        type.Value,
-                        amount);
-
-                    Logger.LogDebug("[CoinCounter] {playerId}: {type} +{amount} coins", args.msg.PlayerId, type.Value, amount);
-                }
-            }
+            if (!parser.TryParse(line, out var type, out var amount) || !type.HasValue)
+                continue;
+            totals ??= new();
+            totals[type.Value] = unchecked(totals.GetValueOrDefault(type.Value) + amount);
         }
+        if (totals == null)
+            return;
+        foreach (var (type, amount) in totals)
+            await coinCounterService.IncrementCounter(args.msg.PlayerId, args.msg.ReceivedAt, type, amount);
     }
 }

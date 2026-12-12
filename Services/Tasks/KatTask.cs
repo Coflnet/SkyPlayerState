@@ -113,9 +113,73 @@ public class KatTask : ProfitTask
             Message = $"Upgrade {coreData.Name} with kat starting with {coreData.BaseRarity}, click to get cheapest purchase, if its already sold try again in a minute.",
             Details = explanation,
             OnClick = $"/viewauction {best.katData.OriginAuction}",
+            BuyCommand = BuyPetCommand(coreData.ItemTag, coreData.BaseRarity.ToString(), best.katData.OriginAuction),
+            KatPick = ToPick(best.katData, hours, parameters, profit * feeAndRiskFactor),
             Breakdown = NewGuidanceBreakdown("Pets", "formula")
         };
     }
+
+    /// <summary>
+    /// The advisor command opening the auction of the pet: <c>/cofl op buy TAG RARITY [auctionUuid]</c>. The mod opens the
+    /// given auction first and falls back to the cheapest ones. Null when tag or rarity would make the line unusable;
+    /// an auction that is not a uuid is left out.
+    /// </summary>
+    public static string BuyPetCommand(string itemTag, string rarity, string originAuction = null)
+    {
+        if (!IsToken(itemTag) || !IsToken(rarity))
+            return null;
+        var command = $"/cofl op buy {itemTag} {rarity}";
+        var auction = AuctionToken(originAuction);
+        if (auction != null)
+            command += " " + auction;
+        return command.Length <= MaxClickLength ? command : null;
+    }
+
+    /// <summary>The auction uuid without dashes in lower case, null when it is not a 32 digit hex uuid.</summary>
+    private static string AuctionToken(string auction)
+    {
+        var plain = auction?.Replace("-", "");
+        if (plain == null || plain.Length != 32 || !plain.All(Uri.IsHexDigit))
+            return null;
+        return plain.ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// <paramref name="profit"/> is the profit the task values the upgrade with (capped by the median price, after fee and
+    /// risk factor), so hover and risk check are not more optimistic than the shown value; SkyCrafts' own when not given.
+    /// Each material gets its own Bazaar price (the result only has the total).
+    /// </summary>
+    internal static KatPick ToPick(KatUpgradeResult result, double hours, TaskParams parameters, double? profit = null)
+    {
+        var core = result.CoreData;
+        return new KatPick
+        {
+            ItemTag = core.ItemTag,
+            Rarity = core.BaseRarity.ToString(),
+            OriginAuction = result.OriginAuction,
+            PurchaseCost = result.PurchaseCost,
+            MaterialCost = result.MaterialCost,
+            UpgradeCost = result.UpgradeCost,
+            Profit = profit ?? result.Profit,
+            Hours = hours,
+            Materials = new[] { (core.Material, core.Amount), (core.Material2, core.Amount2), (core.Material3, core.Amount3), (core.Material4, core.Amount4) }
+                .Where(m => !string.IsNullOrEmpty(m.Item1) && m.Item2 > 0)
+                .Select(m => new MaterialNeed { ItemId = m.Item1, Count = (int)m.Item2, Cost = MaterialPrice(m.Item1, parameters) * (int)m.Item2, Name = ForgeTask.NameOf(m.Item1, parameters) }).ToList()
+        };
+    }
+
+    /// <summary>One unit at the Bazaar buy price, else the clean price; 0 when unknown.</summary>
+    private static double MaterialPrice(string tag, TaskParams parameters)
+    {
+        var bazaar = parameters?.BazaarPrices?.FirstOrDefault(p => p.ProductId == tag)?.BuyPrice ?? 0;
+        if (bazaar > 0)
+            return bazaar;
+        return parameters?.CleanPrices != null && parameters.CleanPrices.TryGetValue(tag, out var clean) ? clean : 0;
+    }
+
+    private const int MaxClickLength = 256;
+
+    private static bool IsToken(string value) => !string.IsNullOrEmpty(value) && value.All(c => char.IsLetterOrDigit(c) || c == '_');
 
     public override string Description => "Buy a cheap pet on the Auction House, have Kat at Pet Care in the Hub (/warp hub) upgrade it to the next rarity for coins and materials, then sell the upgraded pet. The upgrade takes hours or days, so it is mostly passive.";
 }

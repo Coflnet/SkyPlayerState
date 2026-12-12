@@ -567,6 +567,43 @@ public class DungeonChatTests
         state.ItemsCollectedRecently[PseudoItems.DUNGEON_RUN].Should().Be(1);
     }
 
+    [Test]
+    public async Task PaidChestOpened_CountsOnePaidChest()
+    {
+        var state = new StateObject();
+        Pend(state, "Bedrock Chest", 2_000_000, 10_000_000);
+
+        await new DungeonRewardListener().Process(Chat(state, "BEDROCK CHEST REWARDS"));
+
+        state.ItemsCollectedRecently[PseudoItems.DUNGEON_CHEST_COST].Should().Be(-2_000_000);
+        state.ItemsCollectedRecently[PseudoItems.DUNGEON_PAID_CHEST].Should().Be(-1);
+    }
+
+    [Test]
+    public async Task FreeChestOpened_CountsNoPaidChest()
+    {
+        var state = new StateObject();
+        Pend(state, "Wood Chest", 0, 10_000_000);
+
+        await new DungeonRewardListener().Process(Chat(state, "WOOD CHEST REWARDS"));
+
+        state.ItemsCollectedRecently.Should().NotContainKey(PseudoItems.DUNGEON_PAID_CHEST);
+    }
+
+    [Test]
+    public async Task KuudraPaidChest_IsNoDungeonPaidChest()
+    {
+        var state = new StateObject();
+        Pend(state, "Paid Chest", 1_000_000, 10_000_000);
+        state.ExtractedInfo.PendingDungeonChestCharge.MaxCostCoins = 1_200_000;
+        state.ExtractedInfo.PendingDungeonChestCharge.Floor = "Kuudra T5";
+
+        await new DungeonRewardListener().Process(Scoreboard(state, 9_000_000));
+
+        state.ItemsCollectedRecently[PseudoItems.KUUDRA_PAID_CHEST].Should().Be(-1);
+        state.ItemsCollectedRecently.Should().NotContainKey(PseudoItems.DUNGEON_PAID_CHEST);
+    }
+
     private static StateObject FloorStay(TimeSpan since, TimeSpan? completedAgo)
     {
         var state = new StateObject();

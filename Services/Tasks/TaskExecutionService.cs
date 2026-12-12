@@ -33,7 +33,7 @@ public class TaskExecutionService
     private readonly ILogger<TaskExecutionService> logger;
 
     private static readonly TimeSpan NamesCacheDuration = TimeSpan.FromMinutes(10);
-    private static readonly TimeSpan OptionalReadTimeout = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan OptionalReadTimeout = TimeSpan.FromSeconds(2);
     /// <summary>
     /// Guard for the player-specific reads in <see cref="LoadStateAndHistory"/> and
     /// <see cref="BuildParameters"/> (state, history, mayor) - mirrors the ~1s guard
@@ -133,7 +133,31 @@ public class TaskExecutionService
         }
     }
 
+    /// <summary>
+    /// Loads only the player state and defers everything slow (history, estimates, owned items, profile, prices,
+    /// mayor) to <see cref="PlayerTaskContext.Parameters"/>, which builds the <see cref="TaskParams"/> on first use
+    /// and memoises it. Callers that can answer from state alone (the recommendation focus scope) never pay for it.
+    /// </summary>
+    public async Task<PlayerTaskContext> BuildContext(string playerId, CancellationToken cancellationToken = default)
+        => ContextFor(playerId, await LoadState(playerId, cancellationToken), cancellationToken);
+
+    /// <summary>Like <see cref="BuildContext"/> for a state the caller already read; reads nothing itself.</summary>
+    public PlayerTaskContext ContextFor(string playerId, StateObject state, CancellationToken cancellationToken = default)
+        => new(playerId, state, () => BuildParameters(playerId, state, StartSharedReads(playerId, cancellationToken), cancellationToken));
+
     private async Task<TaskParams> BuildParameters(string playerId, CancellationToken cancellationToken)
+    {
+        // the shared reads start before the state read so they run in parallel with it, as before
+        var shared = StartSharedReads(playerId, cancellationToken);
+        var state = await LoadState(playerId, cancellationToken);
+        return await BuildParameters(playerId, state, shared, cancellationToken);
+    }
+
+    /// <summary>Reads that do not depend on the player: prices, bazaar prices, item names and the mayor.</summary>
+    private sealed record SharedReads(Task<Dictionary<string, double>> Prices, Task<List<Coflnet.Sky.Bazaar.Client.Model.ItemPrice>> BazaarPrices,
+        Task<Dictionary<string, string>> Names, Task<MayorSnapshot> Mayor);
+
+    private SharedReads StartSharedReads(string playerId, CancellationToken cancellationToken)
     {
         var pricesTask = priceService.GetPrices(cancellationToken);
         var bazaarPricesTask = priceService.GetBazaarPrices(cancellationToken);
@@ -144,19 +168,22 @@ public class TaskExecutionService
         // hang the whole request.
         var mayorTask = LoadOptional(() => mayorService.GetCurrentMayorSnapshot(), (MayorSnapshot)null,
             "current mayor", playerId, PlayerDataReadTimeout, cancellationToken);
+        return new SharedReads(pricesTask, bazaarPricesTask, namesTask, mayorTask);
+    }
 
+    private async Task<TaskParams> BuildParameters(string playerId, StateObject state, SharedReads shared,
+        CancellationToken cancellationToken)
+    {
         // State is keyed by name and history by uuid (see LoadStateAndHistory), so history can only
         // be requested once the state (and thus the uuid to resolve it from) has loaded - it cannot
-        // be kicked off eagerly alongside the tasks above the way it used to be.
-        var (state, history, resolvedId) = await LoadStateAndHistory(playerId, cancellationToken);
+        // be kicked off eagerly alongside the shared reads.
+        var resolvedId = ResolveId(state, playerId);
+        var (history, ownedTags, ownedIncomplete, snapshot) = await LoadPlayerReads(state, resolvedId, cancellationToken);
 
-        var (ownedTags, ownedIncomplete) = await LoadOwnedTags(state, cancellationToken);
-        var snapshot = await LoadProfileSnapshot(resolvedId, cancellationToken);
-
-        var prices = await pricesTask;
-        var bazaarPrices = await bazaarPricesTask;
-        var names = await namesTask;
-        var mayor = await mayorTask;
+        var prices = await shared.Prices;
+        var bazaarPrices = await shared.BazaarPrices;
+        var names = await shared.Names;
+        var mayor = await shared.Mayor;
 
         var locationProfit = history
             .Where(p => p.EndTime - p.StartTime < TimeSpan.FromHours(1))
@@ -182,7 +209,7 @@ public class TaskExecutionService
             BazaarPrices = bazaarPrices,
             Names = names,
             LocationProfit = locationProfit,
-            MaxAvailableCoins = state?.ExtractedInfo?.Purse > 0 ? state.ExtractedInfo.Purse : 1_000_000_000,
+            MaxAvailableCoins = PlayerTaskContext.PurseOf(state) ?? 1_000_000_000,
             CurrentMayor = mayor?.Name,
             Mayor = mayor,
             // Superseded by ServerEstimates: unlike SkyModCommands' in-memory-only global averages
@@ -205,46 +232,66 @@ public class TaskExecutionService
     /// (non blocking). A timed out download keeps running inside <see cref="ProfileSnapshotService"/> and is
     /// picked up by the next request.
     /// </summary>
-    private async Task<PlayerProfileSnapshot> LoadProfileSnapshot(string uuid, CancellationToken cancellationToken)
+    private async Task<PlayerProfileSnapshot> LoadProfileSnapshot(string uuid, Guid profileId, CancellationToken cancellationToken)
     {
         var service = serviceProvider?.GetService(typeof(ProfileSnapshotService)) as ProfileSnapshotService;
         if (service == null || !Guid.TryParse(uuid, out _))
             return null;
-        return await LoadOptional(() => service.Get(uuid), (PlayerProfileSnapshot)null,
+        return await LoadOptional(() => service.Get(uuid, profileId), (PlayerProfileSnapshot)null,
             "profile snapshot", uuid, OptionalReadTimeout, cancellationToken);
     }
 
+    internal sealed record PlayerReads(List<TrackedProfitService.Period> History, HashSet<string> OwnedTags, bool OwnedIncomplete,
+        PlayerProfileSnapshot Snapshot);
+
     /// <summary>
-    /// Builds the owned item tag set once per request (see <see cref="GearOwnership.BuildOwnedTags"/>).
-    /// Null when there is no player state. The persisted storage containers (ender chest, backpacks)
-    /// live in <see cref="StorageService"/> keyed by (player, active profile); when they cannot be read
-    /// the set is flagged incomplete so absent items stay unknown instead of "missing".
+    /// The player's history, owned tags and profile snapshot, read at the same time: they are independent, so the request waits
+    /// for the slowest one instead of the sum. Each read keeps its own timeout and fallback.
     /// </summary>
+    internal async Task<PlayerReads> LoadPlayerReads(StateObject state, string resolvedId, CancellationToken cancellationToken)
+    {
+        var historyTask = LoadHistory(resolvedId, cancellationToken);
+        var ownedTask = LoadOwnedTags(state, cancellationToken);
+        var snapshotTask = LoadProfileSnapshot(resolvedId, state?.ExtractedInfo?.CurrentProfileId ?? Guid.Empty, cancellationToken);
+        await Task.WhenAll(historyTask, ownedTask, snapshotTask);
+        var (owned, incomplete) = await ownedTask;
+        return new PlayerReads(await historyTask, owned, incomplete, await snapshotTask);
+    }
+
     private async Task<(HashSet<string> Owned, bool Incomplete)> LoadOwnedTags(StateObject state, CancellationToken cancellationToken)
     {
         if (state == null)
             return (null, false);
         var storage = serviceProvider?.GetService(typeof(StorageService)) as StorageService;
         var uuid = state.McInfo?.Uuid ?? Guid.Empty;
-        var profile = state.Profiles?.FirstOrDefault()?.Uuid ?? Guid.Empty;
-        List<IEnumerable<Models.Item>> containers = null;
-        var incomplete = true;
-        if (storage != null && uuid != Guid.Empty && profile != Guid.Empty)
-        {
-            var items = await LoadOptional(() => storage.GetStorageItems(uuid, profile), (List<StorageService.StorageItem>)null,
-                "player storage", state.PlayerId, PlayerDataReadTimeout, cancellationToken);
-            if (items != null)
-            {
-                containers = items.Select(i => (IEnumerable<Models.Item>)i.Items).ToList();
-                incomplete = false;
-            }
-        }
-        // upgraded gear (Storm's Chestplate) counts as its base; without the map ownership works as before
+        var profile = state.ExtractedInfo?.CurrentProfileId ?? Guid.Empty;
+        // storage and the upgrade map are independent: both reads run at the same time
+        var upgradeTask = LoadUpgradeBases(state, cancellationToken);
+        var containers = await LoadContainers(state, storage, uuid, profile, cancellationToken);
+        var upgradeBases = await upgradeTask;
+        // The mod reports individual containers, never a complete storage scan. A seen
+        // item proves ownership, but an unseen item can still be in another backpack.
+        return (GearOwnership.BuildOwnedTags(state, containers, upgradeBases), Incomplete: true);
+    }
+
+    private async Task<List<IEnumerable<Models.Item>>> LoadContainers(StateObject state, StorageService storage, Guid uuid, Guid profile,
+        CancellationToken cancellationToken)
+    {
+        if (storage == null || uuid == Guid.Empty || profile == Guid.Empty)
+            return null;
+        var items = await LoadOptional(() => storage.GetStorageItems(uuid, profile), (List<StorageService.StorageItem>)null,
+            "player storage", state.PlayerId, PlayerDataReadTimeout, cancellationToken);
+        return items?.Select(i => (IEnumerable<Models.Item>)i.Items).ToList();
+    }
+
+    /// <summary>Upgraded gear (Storm's Chestplate) counts as its base; without the map ownership works as before.</summary>
+    private async Task<IReadOnlyDictionary<string, HashSet<string>>> LoadUpgradeBases(StateObject state, CancellationToken cancellationToken)
+    {
         var upgrades = serviceProvider?.GetService(typeof(ItemUpgradeService)) as ItemUpgradeService;
-        var upgradeBases = upgrades == null ? null
-            : await LoadOptional(() => upgrades.GetBases(cancellationToken), (IReadOnlyDictionary<string, HashSet<string>>)null,
-                "item upgrade map", state.PlayerId, OptionalReadTimeout, cancellationToken);
-        return (GearOwnership.BuildOwnedTags(state, containers, upgradeBases), incomplete);
+        if (upgrades == null)
+            return null;
+        return await LoadOptional(() => upgrades.GetBases(cancellationToken), (IReadOnlyDictionary<string, HashSet<string>>)null,
+            "item upgrade map", state.PlayerId, OptionalReadTimeout, cancellationToken);
     }
 
     /// <summary>
@@ -273,14 +320,24 @@ public class TaskExecutionService
         // LocationProfit (history) instead. The call itself (not just the await) has to happen
         // inside LoadOptional's try, so a mock (or a real dependency) that throws synchronously is
         // caught the same as one that returns a faulted/never-completing task.
-        var state = await LoadOptional(() => persistence.GetStateObject(playerId), (StateObject)null,
-            "player state", playerId, PlayerDataReadTimeout, cancellationToken);
-        var resolvedId = state?.McInfo?.Uuid != null && state.McInfo.Uuid != Guid.Empty
-            ? state.McInfo.Uuid.ToString("N") : playerId;
-        var history = await LoadOptional(() => profitService.GetHistoryForPlayer(resolvedId, DateTime.UtcNow, 300),
-            new List<TrackedProfitService.Period>(), "task history", resolvedId, PlayerDataReadTimeout, cancellationToken);
+        var state = await LoadState(playerId, cancellationToken);
+        var resolvedId = ResolveId(state, playerId);
+        var history = await LoadHistory(resolvedId, cancellationToken);
         return (state, history, resolvedId);
     }
+
+    private Task<StateObject> LoadState(string playerId, CancellationToken cancellationToken)
+        => LoadOptional(() => persistence.GetStateObject(playerId), (StateObject)null,
+            "player state", playerId, PlayerDataReadTimeout, cancellationToken);
+
+    private Task<List<TrackedProfitService.Period>> LoadHistory(string resolvedId, CancellationToken cancellationToken)
+        => LoadOptional(() => profitService.GetHistoryForPlayer(resolvedId, DateTime.UtcNow, 300),
+            new List<TrackedProfitService.Period>(), "task history", resolvedId, PlayerDataReadTimeout, cancellationToken);
+
+    /// <summary>The state's own uuid (dashless) when it has one, otherwise the id it was requested under.</summary>
+    private static string ResolveId(StateObject state, string playerId)
+        => state?.McInfo?.Uuid != null && state.McInfo.Uuid != Guid.Empty
+            ? state.McInfo.Uuid.ToString("N") : playerId;
 
     /// <summary>
     /// Runs <paramref name="operation"/> with a bounded timeout, falling back to
@@ -294,9 +351,11 @@ public class TaskExecutionService
     private async Task<T> LoadOptional<T>(Func<Task<T>> operation, T fallback, string name, string playerId,
         TimeSpan timeout, CancellationToken cancellationToken)
     {
+        Task<T> running = null;
         try
         {
-            return await operation().WaitAsync(timeout, cancellationToken);
+            running = operation();
+            return await running.WaitAsync(timeout, cancellationToken);
         }
         catch (TimeoutException e)
         {
@@ -306,7 +365,22 @@ public class TaskExecutionService
         {
             logger.LogWarning(e, "{name} unavailable for {player}; continuing without it", name, playerId);
         }
+        finally
+        {
+            ObserveIfRunning(running);
+        }
         return fallback;
+    }
+
+    /// <summary>
+    /// A read left running (timeout, or the request was cancelled) keeps going, e.g. as a cache fill; a later failure of
+    /// it must not become an unobserved task exception. Anything not completed successfully is observed: a read that
+    /// failed just after the check would otherwise slip through.
+    /// </summary>
+    internal static void ObserveIfRunning(Task running)
+    {
+        if (running is { IsCompletedSuccessfully: false })
+            _ = running.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
     }
 
     private async Task<Dictionary<string, string>> GetNames(CancellationToken cancellationToken)

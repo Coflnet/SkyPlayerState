@@ -1,0 +1,333 @@
+[
+ {
+  "title": "Composter",
+  "sampledAt": "2026-12-07T14:27:43.4000111Z",
+  "totalSlots": 90,
+  "items": [
+   {
+    "slot": 0,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 1,
+    "tag": null,
+    "name": "Organic Matter",
+    "description": "\u00a72\u00a7l\u00a7m                    \u00a7e39,998.5\u00a76/\u00a7e40k"
+   },
+   {
+    "slot": 2,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 3,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 4,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 5,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 6,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 7,
+    "tag": null,
+    "name": "Fuel",
+    "description": "\u00a72\u00a7l\u00a7m           \u00a7f\u00a7l\u00a7m         \u00a7e54,100\u00a76/\u00a7e100k"
+   },
+   {
+    "slot": 8,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 9,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 10,
+    "tag": null,
+    "name": "Organic Matter",
+    "description": "\u00a72\u00a7l\u00a7m                    \u00a7e39,998.5\u00a76/\u00a7e40k"
+   },
+   {
+    "slot": 11,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 12,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 13,
+    "tag": "COMPOST",
+    "name": "Collect Compost",
+    "description": "\u00a77Compost Available: \u00a7a7\n\u00a77Next Compost: \u00a7a00:10:00\n\nClick to pickup!"
+   },
+   {
+    "slot": 14,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 15,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 16,
+    "tag": null,
+    "name": "Fuel",
+    "description": "\u00a72\u00a7l\u00a7m           \u00a7f\u00a7l\u00a7m         \u00a7e54,100\u00a76/\u00a7e100k"
+   },
+   {
+    "slot": 17,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 18,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 19,
+    "tag": null,
+    "name": "Organic Matter",
+    "description": "\u00a72\u00a7l\u00a7m                    \u00a7e39,998.5\u00a76/\u00a7e40k"
+   },
+   {
+    "slot": 20,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 21,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 22,
+    "tag": null,
+    "name": "Composter Upgrades",
+    "description": "Upgrade your composter to increase\nyour compost production.\n\nClick to view upgrades!"
+   },
+   {
+    "slot": 23,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 24,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 25,
+    "tag": null,
+    "name": "Fuel",
+    "description": "\u00a72\u00a7l\u00a7m           \u00a7f\u00a7l\u00a7m         \u00a7e54,100\u00a76/\u00a7e100k"
+   },
+   {
+    "slot": 26,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 27,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 28,
+    "tag": null,
+    "name": "Organic Matter",
+    "description": "\u00a72\u00a7l\u00a7m                    \u00a7e39,998.5\u00a76/\u00a7e40k"
+   },
+   {
+    "slot": 29,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 30,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 31,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 32,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 33,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 34,
+    "tag": null,
+    "name": "Fuel",
+    "description": "\u00a72\u00a7l\u00a7m           \u00a7f\u00a7l\u00a7m         \u00a7e54,100\u00a76/\u00a7e100k"
+   },
+   {
+    "slot": 35,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 36,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 37,
+    "tag": null,
+    "name": "Organic Matter",
+    "description": "\u00a72\u00a7l\u00a7m                    \u00a7e39,998.5\u00a76/\u00a7e40k"
+   },
+   {
+    "slot": 38,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 39,
+    "tag": null,
+    "name": "Insert Crops from Sacks",
+    "description": "Grab as many crops that will fit into\nthe composter from your sacks.\n\n\u00a77In your sacks: \u00a7e22.4M Organic Matter\u00a77\n\nLeft-click to grab from sacks!"
+   },
+   {
+    "slot": 40,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 41,
+    "tag": null,
+    "name": "Insert Fuel from Sacks",
+    "description": "Grab as much fuel that will fit into\nthe composter from your sacks.\n\nIn your sacks:\n  \u00a7a11\u00a77x \u00a7aOil Barrel \u00a77worth \u00a72110k Fuel\n\n\u00a77Totalling \u00a72110k Fuel\u00a77.\n\nLeft-click to grab from sacks!"
+   },
+   {
+    "slot": 42,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 43,
+    "tag": null,
+    "name": "Fuel",
+    "description": "\u00a72\u00a7l\u00a7m           \u00a7f\u00a7l\u00a7m         \u00a7e54,100\u00a76/\u00a7e100k"
+   },
+   {
+    "slot": 44,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 45,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 46,
+    "tag": "POTATO_ITEM",
+    "name": "Crop Meter",
+    "description": "\u00a72\u00a7l\u00a7m                    \u00a7e39,998.5\u00a76/\u00a7e40k\n\n\u00a77Fill your composter with \u00a7acrops\u00a77, like\n\u00a7fWheat \u00a77or \u00a7aEnchanted Potato\u00a77, to turn\n\u00a77them into \u00a7eOrganic Matter\u00a77. Organic\n\u00a77Matter is used to make \u00a76Compost\u00a77.\n\n\u00a77The composter must have \u00a7b4,000\norganic matter stored to start\nmaking compost."
+   },
+   {
+    "slot": 47,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 48,
+    "tag": "LARGE_AGRONOMY_SACK",
+    "name": "Insert Crops from Inventory",
+    "description": "Grab as many crops that will fit into\nthe composter from your inventory.\n\nIn your inventory:\n  \u00a7a40\u00a77x \u00a7aEnchanted Paper \u00a77worth \u00a7e3.8k Organic Matter\n\n\u00a77Totalling \u00a7e3.8k Organic Matter\u00a77.\n\nLeft-click to grab from inventory!"
+   },
+   {
+    "slot": 49,
+    "tag": null,
+    "name": "Close",
+    "description": ""
+   },
+   {
+    "slot": 50,
+    "tag": "BIOFUEL",
+    "name": "Insert Fuel from Inventory",
+    "description": "Grab as much fuel that will fit into\nthe composter from your inventory.\n\n\u00a77In your inventory: \u00a7cNo Fuel\u00a7c\n\nNo fuel in your inventory!"
+   },
+   {
+    "slot": 51,
+    "tag": null,
+    "name": "",
+    "description": ""
+   },
+   {
+    "slot": 52,
+    "tag": "OIL_BARREL",
+    "name": "Fuel Meter",
+    "description": "\u00a72\u00a7l\u00a7m           \u00a7f\u00a7l\u00a7m         \u00a7e54,100\u00a76/\u00a7e100k\n\n\u00a77Fill your composter with \u00a72machine fuel\u00a77,\n\u00a77like \u00a79Biofuel\u00a77 to power the composter\n\u00a77to turn Organic Matter into \u00a76Compost\u00a77.\n\n\u00a77The composter must have \u00a722,000\ue00e\n\u00a72Fuel \u00a77stored to start making compost."
+   },
+   {
+    "slot": 53,
+    "tag": null,
+    "name": "",
+    "description": ""
+   }
+  ]
+ }
+]

@@ -61,7 +61,7 @@ public class DeclaredRareDropsTests
     [TestCase("Blaze Slayer", "ENCHANTMENT_SMOLDERING_6")]
     [TestCase("Crimson Fishing", "RADIOACTIVE_VIAL")]
     [TestCase("Crimson Fishing", "MAGMA_LORD_FRAGMENT")]
-    [TestCase("Water Fishing", "GREAT_WHITE_SHARK_TOOTH")]
+    [TestCase("Festival Fishing", "GREAT_WHITE_SHARK_TOOTH")]
     [TestCase("Winter Fishing", "PET_BABY_YETI")]
     [TestCase("Spooky Fishing", "DEEP_SEA_ORB")]
     [TestCase("Ender Dragon", "PET_ENDER_DRAGON")]
@@ -90,7 +90,7 @@ public class DeclaredRareDropsTests
     [TestCase("Kuudra T3", "MANDRAA")]
     [TestCase("Revenant Slayer", "SHARD_PARAGON")]
     [TestCase("Blaze Slayer", "SUBZERO_INVERTER")]
-    [TestCase("Crimson Fishing (Hunting)", "SINGED_POWDER")]
+    [TestCase("Crimson Fishing", "SINGED_POWDER")]
     [TestCase("Crimson Fishing", "ENCHANTMENT_MAGMARIZER_6")]
     [TestCase("Bayou Fishing (Hunting)", "TITANOBOA_SHED")]
     [TestCase("Bayou Fishing", "MOBY_DUCK")]
@@ -104,8 +104,10 @@ public class DeclaredRareDropsTests
     [TestCase("Crystal Nucleus", "PRECIOUS_PEARL")]
     [TestCase("Experimentation Table", "ENCHANTMENT_GROWTH_6")]
     [TestCase("Garden Visitors", "POTION_harvest_harbinger")]
-    // RequireShardItems: the fishing "(Hunting)" variants keep any sea creature shard (Thunder, Jawbus, ...)
-    [TestCase("Crimson Fishing (Hunting)", "SHARD_THUNDER")]
+    // Crimson Fishing lists its lava sea creature shards (FishingEvidence.LavaSeaCreatureShards)
+    [TestCase("Crimson Fishing", "SHARD_THUNDER")]
+    [TestCase("Crimson Fishing", "SHARD_LORD_JAWBUS")]
+    // RequireShardItems: the fishing "(Hunting)" variants keep any sea creature shard
     [TestCase("Winter Fishing (Hunting)", "SHARD_REINDRAKE")]
     public void KnownRareDrop_ReachesTheRarePool(string task, string tag)
         => ReachesRarePool(Task(task), tag).Should().BeTrue($"{tag} is a legit rare drop of {task}");
@@ -125,6 +127,7 @@ public class DeclaredRareDropsTests
     [TestCase("Crystal Hollows Powder Mining", "JADERALD")]
     [TestCase("Precursor City Powder Mining", "JADERALD")]
     [TestCase("Topaz Mining", "PRECIOUS_PEARL")]
+    [TestCase("Glacite Mineshafts", "GLOSSY_GEMSTONE")]
     [TestCase("Ender Dragon", "SUMMONING_EYE")]
     [TestCase("Water Fishing", "SHARD_THUNDER")]
     public void ForeignExpensiveItem_NeverReachesTheRarePool(string task, string tag)
@@ -142,6 +145,7 @@ public class DeclaredRareDropsTests
             .SelectMany(task => task.DeclaredDrops()
                 .Where(tag => !task.IsSupplyTag(tag, task.KeepableCostTags()))
                 .Where(tag => !TaskPeriodFolder.IsForeignForgeOutput(tag, task))
+                .Where(tag => !EventOnlyLoot.IsForeign(tag, task)) // an event drop is deliberately no loot of a task outside its event
                 .Where(tag => !ReachesRarePool(task, tag))
                 .Select(tag => $"{task.GetDetectionSignature().MethodName}: {tag}"))
             .ToList();

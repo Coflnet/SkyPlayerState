@@ -110,6 +110,26 @@ public class Startup
         services.AddSingleton<ItemDetails>();
         services.AddSingleton<StorageService>();
         services.AddSingleton<AccessoryBagService>();
+        services.AddSingleton<IPlacedMinionStore, CassandraPlacedMinionStore>();
+        // minion collect advice (kind minion_collect): row cache, pet leveling flips and the item experience of minion drops
+        services.AddSingleton<IPlacedMinionCache>(p => new PlacedMinionCache(p.GetRequiredService<IPlacedMinionStore>(), p.GetRequiredService<TimeProvider>()));
+        // minion setup advice (kind minion_setup): SkyApi's batch evaluation through the generated client (API_BASE_URL, like IFlipApi)
+        services.AddSingleton<Coflnet.Sky.Api.Client.Api.IMinionApiAsync>(context => new Coflnet.Sky.Api.Client.Api.MinionApi(Configuration["API_BASE_URL"]));
+        services.AddSingleton<ITasksApiAsync>(_ => new TasksApi(Configuration["API_BASE_URL"]));
+        services.AddSingleton<Recommendations.GearResalePricing>();
+        services.AddSingleton<IMinionPlacementRanking, ApiMinionPlacementRanking>();
+        services.AddSingleton<IMinionSetupEvaluator, ApiMinionSetupEvaluator>();
+        services.AddSingleton<IMinionSetupCache>(p => new MinionSetupCache(p.GetRequiredService<IMinionSetupEvaluator>(), p.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<Coflnet.Sky.Api.Client.Api.IFlipApi>(context => new Coflnet.Sky.Api.Client.Api.FlipApi(Configuration["API_BASE_URL"]));
+        services.AddSingleton<IPetLevelingSource, PetLevelingSource>();
+        services.AddHttpClient<Coflnet.Sky.Core.Services.HypixelItemService>();
+        services.AddSingleton(p => new MinionExperience(() => p.GetRequiredService<Coflnet.Sky.Core.Services.HypixelItemService>(),
+            p.GetRequiredService<ILogger<MinionExperience>>()));
+        services.AddSingleton<IMinionExperience>(p => p.GetRequiredService<MinionExperience>());
+        // the item data comes from api.hypixel.net (production egress allows it since fleet b6eee154); HypixelItemService retries
+        // without end once started, so the warm-up only runs when MINION_ITEM_EXP=true (without it, pet advice has no exp figures)
+        if (Configuration["MINION_ITEM_EXP"] == "true")
+            services.AddHostedService<MinionExperienceWarmup>();
         services.AddSingleton<NBT>();
         services.AddSingleton<ICassandraService>(di => di.GetRequiredService<ITransactionService>() as ICassandraService
                     ?? throw new Exception("ITransactionService is not a ICassandraService"));
@@ -117,7 +137,14 @@ public class Startup
         services.AddSingleton<IMessageApi>(sp => new MessageApi(Configuration["EVENTS_BASE_URL"]));
         services.AddSingleton<IScheduleApi>(sp => new ScheduleApi(Configuration["EVENTS_BASE_URL"]));
         services.AddSingleton<IPlayerNameApi>(sp => new PlayerNameApi(Configuration["PLAYERNAME_BASE_URL"]));
+        // checks that logged in senders verified the minecraft account they write to, see StateWriteGuard:VerifiedSenders
+        if (!string.IsNullOrEmpty(Configuration["MCCONNECT_BASE_URL"]))
+        {
+            services.AddSingleton<McConnect.Api.IConnectApi>(sp => new McConnect.Api.ConnectApi(Configuration["MCCONNECT_BASE_URL"]));
+            services.AddSingleton<VerifiedSenderCheck>();
+        }
         services.AddSingleton<IBaseApi>(sp => new BaseApi(Configuration["PROXY_BASE_URL"]));
+        services.AddSingleton<IProxyApi>(sp => new ProxyApi(Configuration["PROXY_BASE_URL"]));
         services.AddHttpClient<Bazaar.BazaarOrderSync>(client =>
             client.BaseAddress = new Uri(Configuration["BAZAAR_BASE_URL"]!.TrimEnd('/') + "/"));
         services.AddSingleton<IOrderBookApi>(sp => new OrderBookApi(Configuration["BAZAAR_BASE_URL"]));
@@ -160,10 +187,16 @@ public class Startup
         services.AddSingleton<Mayor.Client.Api.IMayorApi>(sp => new Mayor.Client.Api.MayorApi(Configuration["MAYOR_BASE_URL"]));
         services.AddSingleton<Mayor.Client.Api.IElectionPeriodsApi>(sp => new Mayor.Client.Api.ElectionPeriodsApi(Configuration["MAYOR_BASE_URL"]));
         services.AddSingleton<Tasks.ProfileForgeClient>();
+        services.AddHttpClient("GardenProfile", client =>
+            client.BaseAddress = new Uri(Configuration["PROFILE_BASE_URL"] ?? "http://localhost:5014"))
+            .AddTypedClient<Tasks.IGardenProfileApi>(Tasks.ProfileGardenDataSource.CreateClient);
+        services.AddSingleton<Tasks.IGardenDataSource, Tasks.ProfileGardenDataSource>();
         services.AddSingleton<Tasks.ProfileSnapshotService>();
         services.AddSingleton<Tasks.ForgeFlipService>();
         services.AddSingleton<Tasks.IForgeFlipService>(p => p.GetRequiredService<Tasks.ForgeFlipService>());
         services.AddSingleton<Tasks.CurrentMayorService>();
+        services.AddSingleton<Tasks.SkyblockEventClock>();
+        services.AddSingleton<IDerpySchedule, DerpySchedule>();
         services.AddSingleton<Tasks.ComposterService>();
         services.AddSingleton<Tasks.CoinValueRegistry>();
         services.AddSingleton<Tasks.TaskRegistry>();
@@ -175,9 +208,14 @@ public class Startup
         Tasks.TaskRateOptions.FullValueRates = Configuration.GetValue<bool>("TASKS:FULL_VALUE_RATES");
         services.AddSingleton<Tasks.TaskPeriodFolder>();
         services.AddSingleton<Tasks.TaskEstimator>();
+        // task prices: 7-day median sell offers (hourly) and the vanilla blacklist's NPC prices (6 hourly), refreshed in the background
+        services.AddSingleton<Tasks.BazaarWeeklyMedians>();
+        services.AddSingleton<Tasks.NpcSellPrices>();
         services.AddSingleton<Tasks.TaskPriceService>();
         services.AddSingleton<Tasks.TaskBackfillService>();
         services.AddSingleton<Tasks.TaskExecutionService>();
+        // recommendation engine, providers (Recommendations/RecommendationProviderRegistry.cs), preferences and focus
+        Recommendations.RecommendationProviderRegistry.AddRecommendations(services);
         services.AddSingleton<Tasks.Gear.GearSetupService>();
         // measured gear model derived hourly from the observations (GET /Task/gear-model/{task})
         services.AddSingleton<Services.Gear.GearModelService>();
@@ -189,7 +227,7 @@ public class Startup
         services.AddHostedService<Services.SkyblockStatusMonitor>();
         // export the fold/estimate spans (and the existing consumer spans) to jaeger.
         // AddOpenTelemetry().WithTracing is additive to the config AddJaeger set up.
-        services.AddOpenTelemetry().WithTracing(b => b.AddSource(Tasks.TaskTelemetry.SourceName).AddSource(BazaarOrderSync.SourceName));
+        services.AddOpenTelemetry().WithTracing(b => b.AddSource(Tasks.TaskTelemetry.SourceName).AddSource(BazaarOrderSync.SourceName).AddSource(Recommendations.RecommendationTelemetry.SourceName));
         Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions
             .TryAddSingleton(services, Tasks.TaskTelemetry.Source);
         RegisterScyllaSession(services);

@@ -32,7 +32,8 @@ public static class TabStatsParser
         "Farming Fortune", "Bonus Pest Chance", "Overbloom",
         "Foraging Fortune", "Fig Fortune", "Mangrove Fortune", "Helix Fortune", "Sweep", "Timber",
         "Fishing Speed", "Sea Creature Chance", "Double Hook Chance", "Trophy Chance", "Treasure Chance",
-        "Hunting Fortune", "Magic Find", "Pet Luck", "Speed"
+        // SkyBlock 0.28 renamed Pet Luck to Pet Growth; the old name stays for readings from before the update
+        "Hunting Fortune", "Magic Find", "Pet Luck", "Pet Growth", "Speed"
     };
 
     private static readonly Regex StatLine = new(

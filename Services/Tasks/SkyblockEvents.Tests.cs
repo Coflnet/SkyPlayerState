@@ -149,7 +149,9 @@ public class SkyblockEventsTests
         {
             ["Diana"] = SkyblockEvents.MythologicalRitual,
             ["Spooky Fishing"] = SkyblockEvents.SpookyFestival,
+            ["Spooky Fishing (Backwater Bayou)"] = SkyblockEvents.SpookyFestival,
             ["Spooky Festival Candy Farming"] = SkyblockEvents.SpookyCandy,
+            ["Festival Fishing"] = SkyblockEvents.FishingFestival,
             ["Winter Fishing"] = SkyblockEvents.JerrysWorkshop,
             ["Glacial Cave"] = SkyblockEvents.JerrysWorkshop,
             ["Defend Jerry's Workshop"] = SkyblockEvents.SeasonOfJerry,
@@ -169,6 +171,19 @@ public class SkyblockEventsTests
     private static IEnumerable<MethodTask> AllMethodTasks() => typeof(MethodTask).Assembly.GetTypes()
         .Where(t => !t.IsAbstract && t.IsSubclassOf(typeof(MethodTask)) && t.GetConstructor(Type.EmptyTypes) != null)
         .Select(t => (MethodTask)Activator.CreateInstance(t));
+
+    [Test]
+    public void MiningFiesta_RunsWhileColesPerkIsActive_AsMayorOrMinister()
+    {
+        var perk = new MayorPerk(MiningFiestaEvent.PerkName, "");
+        var now = At(10);
+
+        SkyblockEvents.MiningFiesta.Check(now, new MayorSnapshot("cole", [perk])).Should().Be(TaskAvailability.Always);
+        SkyblockEvents.MiningFiesta.Check(now, new MayorSnapshot("diaz", [new("Shopping Spree", "")], new MinisterSnapshot("cole", perk)))
+            .Should().Be(TaskAvailability.Always);
+        SkyblockEvents.MiningFiesta.Check(now, Diaz).Available.Should().BeFalse();
+        SkyblockEvents.MiningFiesta.Check(now, null).Available.Should().BeTrue("an unknown mayor never hides");
+    }
 
     [Test]
     public void FishingFestival_RunsTheFirstThreeDaysOfAMonth_WithMarinasPerk()

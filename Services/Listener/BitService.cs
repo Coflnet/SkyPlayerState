@@ -13,10 +13,12 @@ namespace Coflnet.Sky.PlayerState.Services;
 /// </summary>
 public class BitService : IBitService
 {
+    private readonly ISession session;
     private readonly Table<BitTagMappingDbEntry> _bitTagMappingTable;
 
     public BitService(ISession session)
     {
+        this.session = session;
         var mapping = new MappingConfiguration().Define(
             new Map<BitTagMappingDbEntry>()
                 .TableName("bit_tag_mappings")
@@ -31,16 +33,20 @@ public class BitService : IBitService
         _bitTagMappingTable.CreateIfNotExists();
     }
 
-    public async Task StoreTagToBitMapping(BitTagMapping mapping)
+    public async Task StoreBitPrices(string shopName, IReadOnlyDictionary<string, long> prices)
     {
-        var dbEntry = new BitTagMappingDbEntry
+        // shop_name is the partition key. Keep each batch small and in one partition.
+        var now = DateTime.UtcNow;
+        foreach (var chunk in prices.Chunk(16))
         {
-            ShopType = mapping.ShopName,
-            ItemTag = mapping.ItemTag,
-            BitValue = mapping.BitValue,
-            LastUpdated = DateTime.UtcNow
-        };
-        await _bitTagMappingTable.Insert(dbEntry).ExecuteAsync();
+            var batch = session.CreateBatch(BatchType.Unlogged);
+            foreach (var (tag, price) in chunk)
+                batch.Append(_bitTagMappingTable.Insert(new BitTagMappingDbEntry
+                {
+                    ShopType = shopName, ItemTag = tag, BitValue = price, LastUpdated = now
+                }));
+            await batch.ExecuteAsync();
+        }
     }
 
     public async Task<BitTagMapping[]> GetTagToBitMappings(string shopType)
@@ -105,7 +111,7 @@ public class BitTagMapping
 /// </summary>
 public interface IBitService
 {
-    Task StoreTagToBitMapping(BitTagMapping mapping);
+    Task StoreBitPrices(string shopName, IReadOnlyDictionary<string, long> prices);
     Task<BitTagMapping[]> GetTagToBitMappings(string shopType);
     Task<BitTagMapping[]> GetAllTagToBitMappings();
 }

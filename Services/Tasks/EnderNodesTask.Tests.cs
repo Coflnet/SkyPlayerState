@@ -120,6 +120,21 @@ public class EnderNodesTaskTests
         EmptyChumBucketsTaskTests.ClassifyAsSession(Classifier, zone, items, Prices).Should().Be("Ender Nodes");
     }
 
+    /// <summary>Production 2026-12-08: Ender Nodes grew from 21 to 135 contributors and fell to 131 Mite Gel/h (dedicated ~480).</summary>
+    [Test]
+    public void CasualEndPeriodWithAFewNodeDrops_IsNotEnderNodes()
+    {
+        Classify("The End", new() { { "MITE_GEL", 2 }, { "ENCHANTED_ENDSTONE", 3 }, { "GRAND_EXP_BOTTLE", 1 } }, 30).Should().NotBe("Ender Nodes");
+        Classify("The End", new() { { "MITE_GEL", 3 }, { "ENDER_PEARL", 20 } }, 30).Should().NotBe("Ender Nodes");
+    }
+
+    [Test]
+    public void DedicatedNodePeriod_IsStillEnderNodes()
+    {
+        Classify("The End", NodePeriod()).Should().Be("Ender Nodes");
+        Classify("The End", new() { { "MITE_GEL", 450 }, { "ENCHANTED_ENDSTONE", 480 } }, 60).Should().Be("Ender Nodes");
+    }
+
     [Test]
     public void PearlGrindingSession_IsNotEnderNodes()
         => EmptyChumBucketsTaskTests.ClassifyAsSession(Classifier, "Void Sepulture",

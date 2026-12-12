@@ -11,19 +11,18 @@ public class AttributeMenuListener : UpdateListener
         var chestView = args.msg.Chest;
         if (chestView.Name != "Attribute Menu")
             return;
-        var shards = chestView.Items.Take(54).Where(i => i?.Description?.Contains("Enabled:") ?? false).ToList();
-        var count = shards.Select(s =>
+        if (!ReceivedAtGuard.TryClaim(args, ReceivedAtGuard.Attributes))
+            return;
+        foreach (var shard in chestView.Items.Take(54))
         {
-            var fullName = s.ItemName;
-            var levelRomanString = fullName!.Split(' ').Last();
-            var name = fullName.Substring(2, fullName.Length - levelRomanString.Length - 3).Trim();
-            var known = RomanLevel.TryParse(levelRomanString, out var parsed);
-            return (name, parsed, known);
-        }).Where(s => s.known);
-        foreach (var item in count)
-        {
+            if (shard?.Description?.Contains("Enabled:") != true || shard.ItemName is not { } fullName)
+                continue;
+            var separator = fullName.LastIndexOf(' ');
+            if (separator <= 2 || !RomanLevel.TryParse(fullName[(separator + 1)..], out var level))
+                continue;
+            var name = fullName[2..separator].Trim();
             args.currentState.ExtractedInfo.AttributeLevel ??= [];
-            args.currentState.ExtractedInfo.AttributeLevel[item.name] = item.parsed;
+            args.currentState.ExtractedInfo.AttributeLevel[name] = level;
         }
     }
 }

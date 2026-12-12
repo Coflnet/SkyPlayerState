@@ -111,7 +111,8 @@ public sealed class BazaarHistoryWriter : IBazaarOrderHistoryWriter, IDisposable
             if (uuid == Guid.Empty)
                 return;
             var hash = BazaarAccountHasher.Hash(options.Salt!, uuid);
-            var offers = (state.BazaarOffers ?? new()).Concat(state.ClosedBazaarOffers ?? new())
+            var offers = BazaarListener.AccountOrders(state).Concat(state.ClosedBazaarOffers ?? [])
+                .Concat(state.InactiveBazaarOrders?.Values.SelectMany(v => v.Closed) ?? [])
                 .Where(o => o != null && !string.IsNullOrWhiteSpace(o.ItemTag) && o.Created != default)
                 .Take(MaxBackfillOffers);
             foreach (var o in offers)

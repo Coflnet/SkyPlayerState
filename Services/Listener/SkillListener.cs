@@ -10,6 +10,8 @@ public class SkillListener : UpdateListener
     {
         if (args.msg.Chest.Name == null || args.msg.Chest.Name != "Your Skills")
             return;
+        if (!ReceivedAtGuard.TryClaim(args, ReceivedAtGuard.Skills))
+            return;
         var items = args.msg.Chest.Items;
         System.Collections.Generic.List<SkillService.Skill> skills = ParseSkills(items);
         foreach (var skill in skills)
@@ -26,9 +28,7 @@ public class SkillListener : UpdateListener
     private SkillService.Skill ParseSkill(Models.Item item)
     {
         var parts = item.ItemName.Split(' ');
-        if (parts.Length < 2)
-            return new SkillService.Skill() { Name = item.ItemName.Replace("§a", ""), Level = 0 };
-        if (!RomanLevel.TryParse(parts.Last(), out var level))
+        if (parts.Length < 2 || !RomanLevel.TryParse(parts.Last(), out var level))
             return new SkillService.Skill() { Name = item.ItemName.Replace("§a", ""), Level = 0 };
         var name = string.Join(' ', parts.Take(parts.Length - 1)).Replace("§a", "");
         return new() { Name = name, Level = level };

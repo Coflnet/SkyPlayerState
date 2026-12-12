@@ -12,6 +12,8 @@ public abstract class BaseKuudraTask : MethodTask
     protected override string WarpCommand => "/warp kuudra";
     /// <summary>Kuudra tier this task covers, 1 (Basic) to 5 (Infernal); 0 for tasks not tied to one tier.</summary>
     protected virtual int KuudraTier => 0;
+    protected override IEnumerable<TaskBreakdownLine> BreakdownLinesFor(TaskEstimate estimate, MayorSnapshot mayor)
+        => KuudraTier > 0 ? [BreakdownLines.PerRunHour(estimate)] : [];
     /// <summary>Reputation with either Crimson Isle faction needed to start a tier (Basic needs none).</summary>
     private static readonly int[] ReputationPerTier = [0, 1_000, 3_000, 7_000, 12_000];
 
@@ -308,7 +310,7 @@ public class KuudraChestClaimsTask : BaseKuudraTask
     protected override double ActionsPerHour => 8;
     // one run per claim: the claim period counts as the time one run takes (7.5 minutes)
     protected override TimeSpan MinimumPeriodDuration => TimeSpan.FromHours(1 / ActionsPerHour);
-    protected override string HowTo => "Claim your Kuudra chest rewards after a run. Loot whose Kuudra tier is unknown shows up here; claims for a known tier are counted at that tier.";
+    protected override string HowTo => "Claim your Kuudra chest rewards after a run.";
     public override string Description =>
         "Claiming Kuudra chest loot (teeth, tentacles, mandibles, Kuudra armor) outside the instance when the run's tier is unknown.";
 }

@@ -58,6 +58,21 @@ public class CurrentMayorServiceTests
     }
 
     [Test]
+    public async Task RequestRefresh_ReloadsBeforeTheHourIsUp_WithoutBlocking()
+    {
+        answers.Enqueue(Mayor("Diaz"));
+        await service.GetCurrentMayorSnapshot();
+        answers.Enqueue(Mayor("Derpy"));
+        clock.Now += TimeSpan.FromMinutes(5);
+        (await service.GetCurrentMayorSnapshot()).Name.Should().Be("diaz", "the hourly refresh is not due");
+
+        service.RequestRefresh();
+        await service.GetCurrentMayorSnapshot();
+
+        (await service.GetCurrentMayorSnapshot()).Name.Should().Be("derpy");
+    }
+
+    [Test]
     public async Task KeepsTheKnownMayor_WhenARefreshFails_AndRetriesLater()
     {
         answers.Enqueue(Mayor("Diaz"));

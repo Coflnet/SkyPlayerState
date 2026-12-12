@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Coflnet.Sky.Commands.MC;
 using Period = Coflnet.Sky.PlayerState.Services.TrackedProfitService.Period;
@@ -36,6 +37,16 @@ public abstract class MethodTask : ProfitTask
     protected virtual bool Hidden => false;
     /// <summary>Public accessor for the registry/tests - see <see cref="Hidden"/>.</summary>
     public bool IsHidden => Hidden;
+    /// <summary>
+    /// False keeps a formula-only rate (<see cref="FormulaDrops"/> priced without any tracked hours) out of the published
+    /// rates: <see cref="TaskEstimator.EstimateAll"/> drops an estimate whose <c>Source</c> is <c>"formula"</c>, gives the
+    /// formula no prior weight against tracked hours, and <see cref="Execute"/> reports "no data tracked yet" instead of the
+    /// formula breakdown. The task itself stays listed (<c>/Task/methods</c>). For tasks whose formula is too uncertain to
+    /// recommend before real sessions exist; once players track hours the measured rate is published.
+    /// </summary>
+    protected virtual bool PublishFormulaOnly => true;
+    /// <summary>Public accessor for the estimator/tests - see <see cref="PublishFormulaOnly"/>.</summary>
+    public bool PublishesFormulaOnly => PublishFormulaOnly;
     protected virtual HashSet<string> Locations => [];
     /// <summary>Zones never matched even though <see cref="Locations"/> covers them (e.g. via their island).</summary>
     protected virtual HashSet<string> ExcludedZones => [];
@@ -347,6 +358,18 @@ public abstract class MethodTask : ProfitTask
     /// </summary>
     protected virtual string ActionUnit => "actions";
     /// <summary>
+    /// Positive pseudo tag counted once per completed run (<see cref="PseudoItems.DUNGEON_RUN"/>), null for a task without
+    /// one. The estimator publishes its measured rate as <see cref="TaskEstimate.RunsPerHour"/>.
+    /// </summary>
+    protected virtual string RunCounterTag => null;
+    /// <summary>
+    /// Negative pseudo tag counted once per reward chest opened for coins (<see cref="PseudoItems.DUNGEON_PAID_CHEST"/>),
+    /// null for a task without one. Published as <see cref="TaskEstimate.PaidChestsPerHour"/>.
+    /// </summary>
+    protected virtual string PaidChestCounterTag => null;
+    internal string RunCounterTagForEstimate => RunCounterTag;
+    internal string PaidChestCounterTagForEstimate => PaidChestCounterTag;
+    /// <summary>
     /// Equipment/effects that can improve drop rates or speed
     /// </summary>
     protected virtual List<DropEffect> Effects => [];
@@ -428,7 +451,11 @@ public abstract class MethodTask : ProfitTask
             {
                 var label = RequiredItemLabel(req);
                 var reasonPart = string.IsNullOrEmpty(req.Reason) ? "" : $" ({req.Reason})";
-                Add($"Get {label} first{reasonPart}.");
+                if (req.Source?.Click is { } sourceClick)
+                    Add($"Get {label}: {req.Source.Text}", sourceClick);
+                else
+                    Add($"Get {label} first{reasonPart}.");
+                steps[^1].FromRequiredItem = true;
             }
         }
 
@@ -438,7 +465,8 @@ public abstract class MethodTask : ProfitTask
 
         if (Where != null)
         {
-            var islandLabel = Island != null && Island != Where ? $" in {Island}" : "";
+            var island = SkyblockZones.IslandDisplayName(Island);
+            var islandLabel = island != null && island != Where && Island != Where ? $" in {island}" : "";
             Add($"Go to {Where}{islandLabel}.", WhereWikiUrl);
         }
 
@@ -449,7 +477,7 @@ public abstract class MethodTask : ProfitTask
         if (tracked.Count > 0)
             Add($"You're doing it right when you start collecting: {TaskItemNames.ReadableList(tracked)}. That's what we track for your coins/hour.");
 
-        if (FormulaDrops.Count > 0)
+        if (FormulaDrops.Count > 0 && !HowToTellsToSell(HowTo))
         {
             var sellItems = TaskItemNames.ReadableList(FormulaDrops.OrderByDescending(d => d.RatePerHour).Take(3).Select(d => d.ItemTag));
             Add($"Sell {sellItems} on the Bazaar or Auction House.");
@@ -467,17 +495,44 @@ public abstract class MethodTask : ProfitTask
         return source.Distinct().Take(4).ToList();
     }
 
-    private static IEnumerable<string> SplitIntoSentences(string howTo)
+    /// <summary>
+    /// The how-to's sentences, one step each. A full stop ends a sentence only when whitespace or the end follows and
+    /// no parenthesis is open, so "(Pickonimbus, ...)" or "1.5" stay in one piece.
+    /// </summary>
+    internal static IEnumerable<string> SplitIntoSentences(string howTo)
     {
         if (string.IsNullOrWhiteSpace(howTo))
             yield break;
-        foreach (var raw in howTo.Split('.'))
+        var depth = 0;
+        var start = 0;
+        for (var i = 0; i < howTo.Length; i++)
         {
-            var sentence = raw.Trim();
-            if (sentence.Length > 0)
-                yield return sentence + ".";
+            depth = Math.Max(0, depth + ParenthesisChange(howTo[i]));
+            if (depth > 0 || !EndsSentence(howTo, i))
+                continue;
+            var sentence = howTo[start..(i + 1)].Trim();
+            start = i + 1;
+            if (sentence.Length > 1)
+                yield return sentence;
         }
+        var rest = howTo[start..].Trim();
+        if (rest.Length > 0)
+            yield return rest + ".";
     }
+
+    private static int ParenthesisChange(char c) => c == '(' ? 1 : c == ')' ? -1 : 0;
+
+    private static bool EndsSentence(string text, int index)
+    {
+        if (text[index] != '.' || (index > 0 && text[index - 1] == '.'))
+            return false;
+        return index + 1 == text.Length || char.IsWhiteSpace(text[index + 1]);
+    }
+
+    private static readonly Regex SellWord = new(@"\bsell", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>True when the how-to already tells the player to sell, so the generic sell step would say it twice.</summary>
+    private static bool HowToTellsToSell(string howTo) => !string.IsNullOrEmpty(howTo) && SellWord.IsMatch(howTo);
 
     /// <summary>
     /// Public accessor for tests to check if this task has formula drops
@@ -510,6 +565,13 @@ public abstract class MethodTask : ProfitTask
     /// price (a Kuudra key) prices it here, so the cost line shows and nets like the rate does.
     /// </summary>
     protected virtual double CostPriceOf(string tag, Dictionary<string, float> prices) => prices.GetValueOrDefault(tag, 0);
+
+    /// <summary>
+    /// True when this task pays the cost pseudo tag <paramref name="tag"/>: every task pays chest costs, only slayer tasks pay
+    /// <see cref="PseudoItems.SLAYER_QUEST_COST"/> (a quest started at Maddox lands in the Tavern period).
+    /// </summary>
+    internal bool CarriesCost(string tag)
+        => !string.Equals(tag, PseudoItems.SLAYER_QUEST_COST, StringComparison.OrdinalIgnoreCase) || Category == "Slayer";
 
     /// <summary>
     /// True when <paramref name="count"/> of <paramref name="tag"/> is a consumed item this task pays for: a negative count
@@ -751,7 +813,8 @@ public abstract class MethodTask : ProfitTask
         // Looked up once (MethodName, falling back to the class-derived Name - see
         // InfernoDemonlordUsesLegacyBurningsoulServerEstimate) so both the server-estimate branch
         // and the formula fallback below can see it: TaskEstimator.EstimateAll returns an estimate
-        // for every task, including Source == "formula" ones whenever their FormulaDrops have
+        // for every task (except a formula-only one of a task that opted out, see PublishFormulaOnly),
+        // including Source == "formula" ones whenever their FormulaDrops have
         // prices, so a plain CoinsPerHour > 0 check used to route those into
         // ComputeFromServerEstimate too - which has no per-drop/per-cost breakdown and mislabels a
         // pure formula number as "community_estimate"/"(estimated)". A formula-sourced estimate must
@@ -766,14 +829,14 @@ public abstract class MethodTask : ProfitTask
         TaskResult result;
         if (matchedPeriods.Count > 0)
             result = await ComputeFromPlayerData(parameters, matchedPeriods);
-        else if (serverEstimate != null && serverEstimate.CoinsPerHour > 0 && serverEstimate.Source != "formula")
+        else if (serverEstimate != null && (serverEstimate.CoinsPerHour > 0 || serverEstimate.Lines?.Any(l => l.ExplainsLoss) == true) && serverEstimate.Source != "formula")
             result = await ComputeFromServerEstimate(parameters, serverEstimate);
         else if (parameters.GlobalAverageDrops != null
                  && (parameters.GlobalAverageDrops.TryGetValue(MethodName, out var avgDrops)
                      || parameters.GlobalAverageDrops.TryGetValue(Name, out avgDrops))
                  && avgDrops.Count > 0)
             result = await ComputeFromGlobalAverage(parameters, avgDrops);
-        else if (FormulaDrops.Count > 0)
+        else if (FormulaDrops.Count > 0 && PublishFormulaOnly)
             result = await ComputeFromFormula(parameters, serverEstimate?.Source == "formula" ? serverEstimate : null);
         else
             result = new TaskResult
@@ -862,8 +925,19 @@ public abstract class MethodTask : ProfitTask
             matched.AddRange(parameters.LocationProfit.Values.SelectMany(v => v)
                 .Where(p => IsAttributedLateReward(p) && known.Add(p)));
         }
-        return matched;
+        return OwnParts(matched, parameters);
     }
+
+    /// <summary>
+    /// The periods one flushed, classified period folds as, each with its own DetectedTask: the period itself by default.
+    /// A task whose periods belong to several tasks at once splits them here (a Critter Safari loot share run is split by
+    /// the biome each shard comes from, see <see cref="CritterSafariLootShare"/>); <see cref="OwnParts"/> must agree, so
+    /// the personal view counts the same part. <paramref name="unitValue"/> values an item, for the parts' value shares.
+    /// </summary>
+    internal virtual IReadOnlyList<Period> FoldParts(Period period, Func<string, double> unitValue) => [period];
+
+    /// <summary>The part of each matched period this task's personal view counts, see <see cref="FoldParts"/>: all of it by default.</summary>
+    protected virtual List<Period> OwnParts(List<Period> matched, TaskParams parameters) => matched;
 
     protected Task<TaskResult> ComputeFromPlayerData(TaskParams parameters, List<Period> periods)
     {
@@ -1164,9 +1238,16 @@ public abstract class MethodTask : ProfitTask
             PriceEach = first.PriceEach,
             ContributionPerHour = entries.Sum(d => d.ContributionPerHour),
             Kind = entries.Count == 1 ? first.Kind : null,
-            Label = entries.Count == 1 && first.Kind == TaskDropRate.RareKind ? TaskDropRate.RareLabel : null
+            Label = entries.Count == 1 ? KindLabel(first.Kind) : null
         };
     }
+
+    private static string KindLabel(string kind) => kind switch
+    {
+        TaskDropRate.RareKind => TaskDropRate.RareLabel,
+        TaskDropRate.EventKind => TaskDropRate.EventLabel,
+        _ => null
+    };
 
     /// <summary>
     /// The estimate's published cost rows (negative rate) as display costs (positive rate, negative contribution like
@@ -1221,6 +1302,8 @@ public abstract class MethodTask : ProfitTask
                 $"{McColorCodes.YELLOW}{c.Name} {McColorCodes.GRAY}x{c.RatePerHour:F1}/h = {McColorCodes.RED}{fmt.FormatPrice((long)c.ContributionPerHour)}"))}\n"
             : "";
 
+        var lines = estimate.Lines?.Count > 0 ? estimate.Lines
+            : LinesOf(estimate, parameters.Mayor ?? MayorSnapshot.FromName(parameters.CurrentMayor));
         var serverResult = new TaskResult
         {
             ProfitPerHour = (int)netCoinsPerHour,
@@ -1229,6 +1312,10 @@ public abstract class MethodTask : ProfitTask
                 + (estimate.PersonalTrackedMinutes > 0 ? $"Your tracked time: {fmt.FormatTime(TimeSpan.FromMinutes(estimate.PersonalTrackedMinutes))}\n" : "")
                 + (estimate.Contributors > 0 ? $"{McColorCodes.DARK_GRAY}{estimate.Contributors} players contributed data\n" : "")
                 + costNote
+                + EventNotes(estimate)
+                + LineNotes(lines)
+                + (estimate.MarketNote != null ? $"{McColorCodes.GRAY}{estimate.MarketNote}\n" : "")
+                + ResetNote()
                 + (estimate.TraceId != null ? $"{McColorCodes.DARK_GRAY}ref {estimate.TraceId}" : ""),
             Name = MethodName,
             OnClick = WarpCommand,
@@ -1243,6 +1330,11 @@ public abstract class MethodTask : ProfitTask
                 Effects = Effects,
                 Source = estimate.Source == "personal" ? "player_data" : "community_estimate",
                 TrackedHours = estimate.CommunityTrackedHours,
+                TopPlayersCoinsPerHour = estimate.TopPlayersCoinsPerHour,
+                TopPlayersSampleSize = estimate.TopPlayersSampleSize,
+                EventBonuses = estimate.EventBonuses ?? [],
+                EventBonusPerHour = estimate.EventBonuses?.Count > 0 ? estimate.EventBonusCoinsPerHour : null,
+                Lines = lines,
                 Category = Category,
                 Type = TaskType
             }
@@ -1251,6 +1343,34 @@ public abstract class MethodTask : ProfitTask
         PopulateGuidanceFields(serverResult.Breakdown);
         return Task.FromResult(serverResult);
     }
+
+    /// <summary>The details line of a data reset for a game update (see <see cref="TaskDataResets.NoteFor"/>), empty without one.</summary>
+    private string ResetNote()
+        => TaskDataResets.NoteFor(MethodName, ScheduledChanges.Now) is { } note ? $"{McColorCodes.GRAY}{note}\n" : "";
+
+    /// <summary>One details line per event bonus of the estimate (see <see cref="TaskEstimate.EventBonuses"/>), empty without any.</summary>
+    private static string EventNotes(TaskEstimate estimate)
+        => string.Concat((estimate.EventBonuses ?? []).Select(b => $"{McColorCodes.GOLD}{b.Note}\n"));
+
+    /// <summary>
+    /// Extra breakdown lines of this task (pest loot, keys, per fight loss, ...) from its published estimate; null entries are
+    /// skipped. Informative only, they never change the rate. None by default.
+    /// </summary>
+    protected virtual IEnumerable<TaskBreakdownLine> BreakdownLinesFor(TaskEstimate estimate, MayorSnapshot mayor) => [];
+
+    /// <summary>
+    /// Last per task adjustment of a published estimate, before the sell analysis is derived from it (so the instant-sell
+    /// rate and sell time follow). Used for community data whose per hour rates changed meaning. Identity by default.
+    /// </summary>
+    internal virtual TaskEstimate NormalizeEstimate(TaskEstimate estimate) => estimate;
+
+    /// <summary>The non null <see cref="BreakdownLinesFor"/> of <paramref name="estimate"/> (used by the estimator and for hand built estimates).</summary>
+    internal List<TaskBreakdownLine> LinesOf(TaskEstimate estimate, MayorSnapshot mayor)
+        => BreakdownLinesFor(estimate, mayor).Where(l => l != null).ToList();
+
+    /// <summary>One details line per <see cref="TaskBreakdownLine"/>.</summary>
+    private static string LineNotes(IEnumerable<TaskBreakdownLine> lines)
+        => string.Concat(lines.Select(l => $"{McColorCodes.GOLD}{l.Note}\n"));
 
     /// <summary>
     /// This task's <see cref="FormulaCosts"/> scaled to <paramref name="itemRatesPerHour"/> - the
@@ -1328,7 +1448,9 @@ public abstract class MethodTask : ProfitTask
             Name = RequiredItemLabel(r),
             Reason = r.Reason,
             Category = r.Category,
-            EstimatedPrice = (long)prices.GetValueOrDefault(r.ItemTag, 0)
+            Source = r.Source,
+            Placeable = r.Placeable,
+            EstimatedPrice = r.Source?.ShopPrice ?? (long)prices.GetValueOrDefault(r.ItemTag, 0)
         }).ToList();
     }
 }

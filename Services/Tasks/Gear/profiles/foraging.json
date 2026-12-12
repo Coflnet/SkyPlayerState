@@ -5,6 +5,8 @@
   "researchedAt": "2026-11-07",
   "sources": [
     "https://hypixelskyblock.minecraft.wiki/w/Foraging_Fortune",
+    "https://hypixelskyblock.minecraft.wiki/w/Tutorial:Foraging_Guide",
+    "https://hypixelskyblock.minecraft.wiki/w/David%27s_Cloak",
     "https://hypixelskyblock.minecraft.wiki/w/Axe",
     "https://hypixelskyblock.minecraft.wiki/w/Fig_Armor",
     "https://hypixelskyblock.minecraft.wiki/w/Helix_Armor",
@@ -128,7 +130,8 @@
         "Sweep is not modeled because the logs per swing formula is not verified",
         "Account foraging fortune comes from levels only and is the same in every setup",
         "Tree specific fortune from Galatea items, shards and upgrades is not modeled",
-        "Pet and axe enchantments and reforges are not modeled"
+        "Pet and axe enchantments and reforges are not modeled",
+        "For an optional cloak, claim David's Cloak after David Hunterborough's Fusion House training. Forest Hunts milestones increase its Foraging Fortune, and unique Attribute milestones increase its Sweep. The estimate excludes these progress bonuses."
       ]
     },
     {
@@ -209,7 +212,8 @@
         "Sweep is not modeled because the logs per swing formula is not verified",
         "Account foraging fortune comes from levels only and is the same in every setup",
         "Tree specific fortune from Galatea items, shards and upgrades is not modeled",
-        "Pet and axe enchantments and reforges are not modeled"
+        "Pet and axe enchantments and reforges are not modeled",
+        "For an optional cloak, claim David's Cloak after David Hunterborough's Fusion House training. Forest Hunts milestones increase its Foraging Fortune, and unique Attribute milestones increase its Sweep. The estimate excludes these progress bonuses."
       ]
     },
     {
@@ -292,7 +296,8 @@
         "Account foraging fortune comes from levels only and is the same in every setup",
         "Tree specific fortune from Galatea items, shards and upgrades is not modeled",
         "Pet and axe enchantments and reforges are not modeled",
-        "Soulbound milestone gear and the Jade Dragon are left out because their bonuses depend on progress"
+        "For an optional cloak, claim David's Cloak after David Hunterborough's Fusion House training. Forest Hunts milestones increase its Foraging Fortune, and unique Attribute milestones increase its Sweep. The estimate excludes these progress bonuses.",
+        "The Jade Dragon bonus depends on progress and is outside this estimate"
       ]
     }
   ],

@@ -59,6 +59,24 @@ public class GearModifierEffectsTests
         key.Parts["pet"].Should().Be("ELEPHANT:LEGENDARY:100+");
     }
 
+    [Test]
+    public void PairedDeltas_InstalledGemChangesAreMeasured()
+    {
+        var before = TestGear();
+        var after = TestGear();
+        before.Slots[GearSnapshot.Helmet].Gems["COMBAT_0"] = "FINE_JASPER_GEM";
+        after.Slots[GearSnapshot.Helmet].Gems["COMBAT_0"] = "PERFECT_JASPER_GEM";
+        var effect = GearModifierEffects.Derive([
+            Obs(1, before, 1, 1000, at: Now.AddDays(-2)), Obs(1, after, 1, 1200, at: Now.AddDays(-1))
+        ], OnePlayer).Single();
+
+        effect.Changes.Should().ContainSingle().Which.Should().BeEquivalentTo(new GearKeyChange
+        {
+            Component = "helmet.gems.COMBAT_0", From = "FINE_JASPER_GEM", To = "PERFECT_JASPER_GEM"
+        });
+        effect.Ratio.Should().BeApproximately(1.2, 1e-9);
+    }
+
     /// <summary>Regression: raw 1-2-5 counter buckets were part of the key, so a growing counter split one setup.</summary>
     [Test]
     public void Counters_AreNotPartOfTheKey_NorAModifierChange()

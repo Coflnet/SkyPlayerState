@@ -216,7 +216,7 @@ public class CollectionListenerInventoryTests
             currentState = state,
             msg = new UpdateMessage
             {
-                Kind = UpdateMessage.UpdateKind.INVENTORY, PlayerId = "p1",
+                Kind = UpdateMessage.UpdateKind.INVENTORY, PlayerId = "p1", ReceivedAt = state.ExtractedInfo.LastLocationChange.AddSeconds(-1),
                 Chest = new ChestView { Name = "Master Catacombs - Floor V", Items = new() { new Item { ItemName = "Chest Modifiers" } } }
             }
         };
@@ -825,6 +825,90 @@ public class CollectionListenerInventoryTests
             state.ExtractedInfo.LastDungeonFloorAt, state.ExtractedInfo.LastLocationChange).Should().Be("The Catacombs (F7)");
     }
 
+    [TestCase("Catacombs - Floor VII", -1)]
+    [TestCase("Catacombs - Floor VII", 0)]
+    [TestCase("Kuudra - Basic", -1)]
+    [TestCase("Kuudra - Basic", 0)]
+    public async Task LateCroesusView_KeepsTheRunningClaimAttribution(string title, int secondsFromStart)
+    {
+        var state = new StateObject();
+        var info = state.ExtractedInfo;
+        var start = DateTime.UtcNow.AddMinutes(-1);
+        var claimAt = start.AddSeconds(-2);
+        info.CurrentLocation = "Dungeon Hub";
+        info.LastLocationChange = start;
+        info.LastDungeonFloor = "The Catacombs (M3)";
+        info.LastDungeonFloorAt = claimAt;
+        info.LastKuudraTier = "Kuudra's Hollow (T5)";
+        info.LastKuudraTierAt = claimAt;
+        state.ItemsCollectedRecently["FUMING_POTATO_BOOK"] = 1;
+
+        await ProcessView(state, CroesusMenu(title), start.AddSeconds(secondsFromStart));
+
+        info.LastDungeonFloor.Should().Be("The Catacombs (M3)");
+        info.LastDungeonFloorAt.Should().Be(claimAt);
+        info.LastKuudraTier.Should().Be("Kuudra's Hollow (T5)");
+        info.LastKuudraTierAt.Should().Be(claimAt);
+        info.LastLocationChange.Should().Be(start);
+        state.ItemsCollectedRecently["FUMING_POTATO_BOOK"].Should().Be(1);
+    }
+
+    /// <summary>
+    /// Regression (batch 4 audit): a bulk claim at Croesus goes through runs of several floors in one Dungeon Hub period
+    /// (production 2026-12-08: M1 and M3 back to back). The period resolved to the last floor whose menu was opened, so the
+    /// earlier floor's loot was credited to it. Opening another floor's menu now ends the claim period first.
+    /// </summary>
+    [Test]
+    public async Task CroesusBulkClaim_CreditsEachFloorItsOwnLoot()
+    {
+        var (state, stored, Process) = PeriodHarness(new() { { "FUMING_POTATO_BOOK", 1_500_000 }, { "ENCHANTED_COBBLESTONE", 1_000 } });
+        state.ExtractedInfo.CurrentLocation = "Dungeon Hub";
+        var cobble = StackableItem("ENCHANTED_COBBLESTONE", 64);
+        await Process(View("Master Catacombs - Floor I", CroesusMenu("").Items, cobble));
+        // the M1 chest's loot lands in the inventory
+        await Process(View("", new(), cobble, StackableItem("FUMING_POTATO_BOOK", 1)));
+        stored.Should().BeEmpty();
+
+        await Process(View("Master Catacombs - Floor III", CroesusMenu("").Items, cobble, StackableItem("FUMING_POTATO_BOOK", 1)));
+
+        stored.Should().ContainSingle();
+        stored[0].Location.Should().Be("The Catacombs (M1)");
+        stored[0].ItemsCollected.Should().BeEquivalentTo(new Dictionary<string, int> { { "FUMING_POTATO_BOOK", 1 } });
+        state.ExtractedInfo.LastDungeonFloor.Should().Be("The Catacombs (M3)");
+        Tasks.DungeonRewardAttribution.ResolveLocation("Dungeon Hub", state.ExtractedInfo.LastDungeonFloor,
+            state.ExtractedInfo.LastDungeonFloorAt, state.ExtractedInfo.LastLocationChange).Should().Be("The Catacombs (M3)");
+    }
+
+    [Test]
+    public async Task CroesusMenuOfTheSameFloor_KeepsTheClaimPeriod()
+    {
+        var (state, stored, Process) = PeriodHarness(new() { { "FUMING_POTATO_BOOK", 1_500_000 }, { "ENCHANTED_COBBLESTONE", 1_000 } });
+        state.ExtractedInfo.CurrentLocation = "Dungeon Hub";
+        var cobble = StackableItem("ENCHANTED_COBBLESTONE", 64);
+        await Process(View("Master Catacombs - Floor I", CroesusMenu("").Items, cobble));
+        await Process(View("", new(), cobble, StackableItem("FUMING_POTATO_BOOK", 1)));
+
+        await Process(View("Master Catacombs - Floor I", CroesusMenu("").Items, cobble, StackableItem("FUMING_POTATO_BOOK", 1)));
+
+        stored.Should().BeEmpty();
+        state.ItemsCollectedRecently.Should().ContainKey("FUMING_POTATO_BOOK");
+    }
+
+    [Test]
+    public void ClaimOfAnotherFloor_NeedsTheHubAPreviousFloorAndPendingLoot()
+    {
+        var loot = new Dictionary<string, int> { ["FUMING_POTATO_BOOK"] = 1 };
+        var info = new ExtractedInfo { CurrentLocation = "Dungeon Hub", LastDungeonFloor = "The Catacombs (M1)" };
+
+        CollectionListener.IsClaimOfAnotherFloor(info, "The Catacombs (M3)", loot).Should().BeTrue();
+        CollectionListener.IsClaimOfAnotherFloor(info, "The Catacombs (M1)", loot).Should().BeFalse("same floor");
+        CollectionListener.IsClaimOfAnotherFloor(info, "The Catacombs (M3)", new()).Should().BeFalse("nothing claimed yet");
+        CollectionListener.IsClaimOfAnotherFloor(new ExtractedInfo { CurrentLocation = "Dungeon Hub" }, "The Catacombs (M3)", loot)
+            .Should().BeFalse("no earlier floor");
+        CollectionListener.IsClaimOfAnotherFloor(new ExtractedInfo { CurrentLocation = "The Garden", LastDungeonFloor = "The Catacombs (M1)" },
+            "The Catacombs (M3)", loot).Should().BeFalse("not at Croesus");
+    }
+
     [Test]
     public async Task CroesusMenuOutsideDungeonHub_KeepsTheNowStamp()
     {
@@ -1057,6 +1141,65 @@ public class CollectionListenerInventoryTests
         await SackNotification(state, Now, line);
 
         state.ItemsCollectedRecently.Should().BeEquivalentTo(new Dictionary<string, int> { ["FLAWED_PERIDOT_GEM"] = -1280 });
+    }
+
+    [Test]
+    public async Task SackNotificationFillsTheSackLedgerAlsoRightAfterATransferView()
+    {
+        var state = new StateObject { PlayerId = "abc" };
+        await ProcessView(state, View("Wheat Sack", new(), StackableItem("ENCHANTED_WHEAT", 10)), Now);
+
+        await SackNotification(state, Now.AddSeconds(5));
+        await SackNotification(state, Now.AddSeconds(6), "Removed items:\n -20,000 Enchanted Wheat (Sack)\nfiller\nfiller");
+
+        state.ItemsCollectedRecently.Should().BeEmpty("the transfer view still explains the loot");
+        state.ExtractedInfo.SackCounts["ENCHANTED_WHEAT"].Should().Be(50_000);
+    }
+
+    [Test]
+    public async Task RedeliveredSackNotificationIsAppliedToTheLedgerOnce()
+    {
+        var state = new StateObject { PlayerId = "abc" };
+
+        await SackNotification(state, Now);
+        await SackNotification(state, Now.AddSeconds(1));
+
+        state.ExtractedInfo.SackCounts["ENCHANTED_WHEAT"].Should().Be(70_000);
+    }
+
+    [Test]
+    public async Task RedeliveredSackNotificationIsBookedAsLootOnce_AndLogged()
+    {
+        var state = new StateObject { PlayerId = "abc" };
+
+        await SackNotification(state, Now);
+        var (_, logger) = await SackNotification(state, Now.AddSeconds(9));
+
+        state.ItemsCollectedRecently.Should().BeEquivalentTo(new Dictionary<string, int> { ["ENCHANTED_WHEAT"] = 70_000 });
+        logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Information
+            && e.Message == "Ignored redelivered sack notification for abc: 1 items");
+    }
+
+    [Test]
+    public async Task SameSackNotificationAfterTheWindowIsBookedAgain()
+    {
+        var state = new StateObject { PlayerId = "abc" };
+
+        await SackNotification(state, Now);
+        await SackNotification(state, Now.AddSeconds(11));
+
+        state.ItemsCollectedRecently.Should().BeEquivalentTo(new Dictionary<string, int> { ["ENCHANTED_WHEAT"] = 140_000 });
+    }
+
+    [Test]
+    public async Task AnonymousSackNotificationsAreStillBooked()
+    {
+        var state = new StateObject();
+
+        await SackNotification(state, Now);
+        await SackNotification(state, Now.AddSeconds(1));
+
+        state.ItemsCollectedRecently.Should().BeEquivalentTo(new Dictionary<string, int> { ["ENCHANTED_WHEAT"] = 140_000 });
     }
 
     /// <summary>A supercraft of Fine gems takes the Flawed ones from the sack: still a conversion once the gem is found.</summary>
@@ -1988,6 +2131,24 @@ public class CollectionListenerInventoryTests
         await ProcessView(state, View("", new(), StackableItem("ENDER_PEARL", 16), StackableItem("SUMMONING_EYE", 3)));
 
         state.ItemsCollectedRecently.Should().BeEquivalentTo(new Dictionary<string, int> { { "SUMMONING_EYE", 2 } });
+    }
+
+    /// <summary>
+    /// A withdrawn Sleeping Eye reverts to a Summoning Eye (wiki Sleeping Eye): the inventory diff is -1 SLEEPING_EYE and
+    /// +1 SUMMONING_EYE, which booked a positive eye that Zealots (FD) claimed. Nets to zero eyes now.
+    /// </summary>
+    [Test]
+    public async Task WithdrawnSleepingEye_NetsToZeroEyesAndIsNoZealotPeriod()
+    {
+        var state = StateAt("Dragon's Nest");
+        await ProcessView(state, View("", new(), StackableItem("ENDER_PEARL", 16), StackableItem("SLEEPING_EYE", 1)));
+        await ProcessView(state, View("", new(), StackableItem("ENDER_PEARL", 16), StackableItem("SUMMONING_EYE", 1)));
+
+        state.ItemsCollectedRecently.Should().NotContainKey("SUMMONING_EYE");
+        state.ItemsCollectedRecently.GetValueOrDefault("SLEEPING_EYE").Should().Be(0);
+        new Tasks.TaskClassifier(new Tasks.TaskRegistry())
+            .Classify("Dragon's Nest", state.ItemsCollectedRecently.Count == 0 ? new() { ["ENDER_PEARL"] = 0 } : state.ItemsCollectedRecently, 5)
+            ?.TaskName.Should().NotBe("Zealots (FD)");
     }
 
     // ── Critter Safari: the game swaps the inventory, the real one returns on exit ──

@@ -3,6 +3,7 @@ using System.Linq;
 using System.Collections.Generic;
 using Coflnet.Sky.PlayerState.Services;
 using Coflnet.Sky.PlayerState.Models;
+using Coflnet.Sky.PlayerState.Recommendations;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using System.Text.RegularExpressions;
@@ -21,10 +22,10 @@ public class BazaarListener : UpdateListener
     /// Tracks buy orders that vanish between chest updates.
     /// When chest GUI shows orders have been removed, we store them here
     /// so Order Flip messages can recover the buy price.
-    /// Key: (PlayerUuid, ItemName, Amount)
+    /// Key: (PlayerUuid, ProfileId, ItemName, Amount)
     /// Value: (BuyPrice, VanishTime)
     /// </summary>
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(Guid, string, int), (long, DateTime)> 
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(Guid, Guid, string, int), (long, DateTime)>
         _vanishingOrders = new();
 
     /// <summary>Keep a vanished order's identity so a later claim can still confirm its cumulative withdrawal.</summary>
@@ -43,11 +44,30 @@ public class BazaarListener : UpdateListener
 
     internal const int MaxClosedOrders = 100;
 
+    // Personal order sync and expiration notifications reconcile the whole Minecraft account.
+    internal static IEnumerable<Offer> AccountOrders(StateObject state)
+        => (state.BazaarOffers ?? []).Concat(state.InactiveBazaarOrders?.Values.SelectMany(v => v.Open) ?? []).Where(o => o != null);
+
     public override async Task Process(UpdateArgs args)
     {
-        if (args.currentState.Settings?.DisableBazaarTracking ?? false)
+        if (args.currentState.Settings?.DisableBazaarTracking == true || IsAlphaNetwork(args))
             return;
+        if (MenuTitleNormalizer.StripColors(args.msg.Chest?.Name ?? "").Trim() == "Community Shop")
+        {
+            ObserveCommunityShop(args);
+            return;
+        }
         if (args.msg.Chest?.Name != "Your Bazaar Orders" && args.msg.Chest?.Name != "Co-op Bazaar Orders")
+            return;
+        // The tab line was captured alongside this menu. An earlier join notification can
+        // still be in transit, so a mismatch is never evidence that the old orders closed.
+        var menuProfile = ProfileSwitchListener.ParseTabProfileName(args.msg.Tab ?? []);
+        if (menuProfile != null && !string.Equals(menuProfile, args.currentState.ExtractedInfo.CurrentProfileName, StringComparison.OrdinalIgnoreCase))
+            return;
+        // An unidentified profile may own a parked ledger. Wait for its ID before assigning menu order identities.
+        if (args.currentState.ExtractedInfo.CurrentProfileId == Guid.Empty && args.currentState.InactiveBazaarOrders?.Count > 0)
+            return;
+        if (args.msg.ReceivedAt < ReceivedAtGuard.LastProfileSwitch(args.currentState))
             return;
         if (args.msg.ReceivedAt < args.currentState.BazaarUpdatedAt)
         {
@@ -91,6 +111,7 @@ public class BazaarListener : UpdateListener
                     if (offer.IsExpired && !existing.IsExpired)
                         lifecycle.Add((offer, BazaarOrderLifecycleEvent.StateExpired));
                     offer.Created = existing.Created;
+                    offer.ProfileConfirmed = existing.ProfileConfirmed;
                     offer.ClaimedAmount ??= existing.ClaimedAmount;
                     offer.PendingObservedClaims = existing.PendingObservedClaims;
                     if (offer.ClaimedAmount is long claimed && existing.ClaimedAmount is long previousClaimed)
@@ -116,6 +137,7 @@ public class BazaarListener : UpdateListener
                 }
                 if (!string.IsNullOrEmpty(args.msg.UserId) && string.IsNullOrWhiteSpace(offer.ItemTag))
                     offer.ItemTag = await BazaarOrderListener.GetTagForName(args, offer.ItemName);
+                offer.ProfileConfirmed |= menuProfile != null && args.currentState.ExtractedInfo.CurrentProfileId != Guid.Empty;
                 offers.Add(offer);
             }
             catch (Exception e)
@@ -147,6 +169,7 @@ public class BazaarListener : UpdateListener
         args.currentState.BazaarOffers = offers;
         args.currentState.BazaarUpdatedAt = args.msg.ReceivedAt;
         args.currentState.BazaarObservedAt = args.msg.ReceivedAt;
+        args.currentState.BazaarObservedProfileId = args.currentState.ExtractedInfo.CurrentProfileId;
         if (!string.IsNullOrEmpty(args.msg.UserId) && !string.IsNullOrEmpty(args.currentState.McInfo.Name))
             await args.GetService<BazaarOrderSync>().Observe(args);
 
@@ -156,7 +179,7 @@ public class BazaarListener : UpdateListener
         try
         {
             var service = args.GetService<IScheduleApi>();
-            var currentLookup = offers.ToLookup(OrderKey, o => o);
+            var currentLookup = AccountOrders(args.currentState).ToLookup(OrderKey);
             if (args.msg.UserId == null)
                 return; // not logged in, no notifications
             var notifications = await service.ScheduleUserIdGetAsync(args.msg.UserId);
@@ -177,6 +200,63 @@ public class BazaarListener : UpdateListener
         }
     }
 
+    private static void ObserveCommunityShop(UpdateArgs args)
+    {
+        var receivedAt = args.msg.ReceivedAt;
+        var state = args.currentState;
+        var items = args.msg.Chest?.Items;
+        if (items == null || string.IsNullOrWhiteSpace(args.msg.UserId) || StateObject.IsAnonymous(args.msg.PlayerId)
+            || receivedAt == default || receivedAt < state.AuthenticatedSince)
+            return;
+
+        var limit = 0;
+        var pendingLimit = 0;
+        var idle = false;
+        foreach (var item in items.Take(CollectionListener.AccessibleInventoryStart(items)))
+        {
+            var name = MenuTitleNormalizer.StripColors(item?.ItemName ?? "").Trim();
+            if (name is not ("Bazaar Flipper I" or "Bazaar Flipper II" or "Account & Profile Upgrades") || item?.Description == null)
+                continue;
+            var lore = MenuTitleNormalizer.StripColors(item.Description);
+            if (name == "Account & Profile Upgrades")
+            {
+                idle = Regex.IsMatch(lore, @"(?m)^Account: Nothing going on![ \t]*\r?$");
+                var pending = Regex.Match(lore, @"(?m)^Account: Bazaar Flipper (I{1,2}) \([^\r\n]+\)[ \t]*\r?$");
+                if (pending.Success)
+                {
+                    var firstTier = pending.Groups[1].Value == "I";
+                    pendingLimit = firstTier ? BazaarSlots.UpgradedOrderLimit : BazaarSlots.MaxOrderLimit;
+                    limit = Math.Max(limit, firstTier ? BazaarSlots.BaseOrderLimit : BazaarSlots.UpgradedOrderLimit);
+                }
+                continue;
+            }
+            var current = Regex.Match(lore, @"(?m)^Your Limit: 14(?: \+ (7|14))?(?: orders)?[ \t]*\r?$");
+            if (current.Success)
+                limit = Math.Max(limit, current.Groups[1].Value switch
+                {
+                    "7" => BazaarSlots.UpgradedOrderLimit,
+                    "14" => BazaarSlots.MaxOrderLimit,
+                    _ => BazaarSlots.BaseOrderLimit
+                });
+        }
+
+        var info = state.ExtractedInfo;
+        if ((limit == 0 && !idle) || !ReceivedAtGuard.TryClaim(args, ReceivedAtGuard.BazaarOrderLimit))
+            return;
+        if (idle && info.BazaarOrderLimitPending != null)
+        {
+            // Idle ends the wait, but only the tier item confirms the new order limit.
+            info.BazaarOrderLimitPending = null;
+            info.ObservedBazaarOrderLimit = null;
+        }
+        if (limit == 0)
+            return;
+        // Account upgrades are permanent. A menu with no upgrade status cannot clear an in-progress upgrade.
+        info.ObservedBazaarOrderLimit = Math.Max(limit, info.ObservedBazaarOrderLimit ?? 0);
+        pendingLimit = Math.Max(pendingLimit, info.BazaarOrderLimitPending ?? 0);
+        info.BazaarOrderLimitPending = pendingLimit > info.ObservedBazaarOrderLimit ? pendingLimit : null;
+    }
+
     /// <summary>
     /// Tracks buy orders that are vanishing (present in old state but not in new offers)
     /// </summary>
@@ -192,11 +272,11 @@ public class BazaarListener : UpdateListener
 
         foreach (var order in vanishingBuyOrders)
         {
-            var key = (playerUuid.Value, order.ItemName, (int)order.Amount);
+            var key = (playerUuid.Value, args.currentState.ExtractedInfo.CurrentProfileId, order.ItemName, (int)order.Amount);
             // Store total buy price in tenths of coins (price per unit * amount * 10)
             // This matches the format used in RecordOrderFlip and normal order processing
             var totalBuyPriceInTenths = (long)(order.PricePerUnit * order.Amount * 10);
-            _vanishingOrders[key] = (totalBuyPriceInTenths, DateTime.UtcNow);
+            _vanishingOrders[key] = (totalBuyPriceInTenths, ReceivedAtGuard.BaseTime(args));
         }
 
         // Cleanup old entries (older than 2 minutes)
@@ -216,18 +296,19 @@ public class BazaarListener : UpdateListener
     /// <summary>
     /// Gets a vanishing buy order from the cache
     /// </summary>
-    /// <param name="playerUuid">The player's UUID</param>
+    /// <param name="state">The current player and profile</param>
     /// <param name="itemName">The item name</param>
     /// <param name="amount">The amount of items</param>
+    /// <param name="switched">Start of the current profile session</param>
     /// <param name="buyPrice">Total buy price in tenths of coins (price * amount * 10)</param>
     /// <returns>True if order found and not expired</returns>
-    public static bool TryGetVanishingOrder(Guid playerUuid, string itemName, int amount, out long buyPrice)
+    public static bool TryGetVanishingOrder(StateObject state, string itemName, int amount, DateTime switched, out long buyPrice)
     {
         buyPrice = 0;
-        if (_vanishingOrders.TryGetValue((playerUuid, itemName, amount), out var cached))
+        if (_vanishingOrders.TryGetValue((state.McInfo?.Uuid ?? Guid.Empty, state.ExtractedInfo.CurrentProfileId, itemName, amount), out var cached))
         {
             // Check if not too old (2 minutes max)
-            if ((DateTime.UtcNow - cached.Item2).TotalMinutes < 2)
+            if (cached.Item2 >= switched && (DateTime.UtcNow - cached.Item2).TotalMinutes < 2)
             {
                 buyPrice = cached.Item1;
                 return true;

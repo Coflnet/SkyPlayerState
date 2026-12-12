@@ -68,7 +68,7 @@ public class MethodTaskPseudoBreakdownTests
     }
 
     [Test]
-    public async Task SafariLootShareEvidence_IsHiddenFromDrops_AndExcludedFromSoloPeriods()
+    public async Task SafariLootShareEvidence_IsHiddenFromTheBiomeDrops()
     {
         var period = MakePeriod("Critter Safari", new()
         {
@@ -76,12 +76,12 @@ public class MethodTaskPseudoBreakdownTests
         });
         var parameters = MakeParams(new() { { "SHARD_HIDEONWALL", 100 }, { PseudoItems.SAFARI_LOOT_SHARE, 1_000_000 } }, period);
 
-        var result = await new CritterSafariPartyTask().Execute(parameters);
+        var result = await new CritterSafariHauntedTask().Execute(parameters);
 
         result.Breakdown.Drops.Should().ContainSingle(d => d.ItemTag == "SHARD_HIDEONWALL");
         result.Breakdown.Costs.Should().BeEmpty();
         result.Details.Should().NotContain(PseudoItems.SAFARI_LOOT_SHARE);
-        foreach (var task in new MethodTask[] { new CritterSafariTask(), new CritterSafariHauntedTask(), new CritterSafariForestTask(), new CritterSafariCavernTask(), new CritterSafariIcyTask() })
+        foreach (var task in new MethodTask[] { new CritterSafariTask(), new CritterSafariForestTask(), new CritterSafariCavernTask(), new CritterSafariIcyTask() })
             task.FindMatchingPeriodsForAggregation(parameters).Should().BeEmpty();
     }
 

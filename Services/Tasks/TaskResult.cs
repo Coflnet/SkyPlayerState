@@ -24,6 +24,15 @@ public class TaskResult
     public string OnClick { get; set; }
     public string PrimaryAction { get; set; }
     /// <summary>
+    /// Advisor command that buys what the task needs (<c>/cofl op buy &lt;ITEM_TAG&gt; &lt;RARITY&gt;</c>), the
+    /// mod opens the cheapest matching auction for it. Null when the task has nothing to buy.
+    /// </summary>
+    public string BuyCommand { get; set; }
+    /// <summary>Forge task: the items to start, best first (see <see cref="ForgePick"/>). Null for other tasks.</summary>
+    public List<ForgePick> ForgePicks { get; set; }
+    /// <summary>Kat task: the pet and materials of the upgrade (see <see cref="KatPick"/>). Null for other tasks.</summary>
+    public KatPick KatPick { get; set; }
+    /// <summary>
     /// Indicates if the task is mostly passive, meaning it can be done in parallel to others (requiring mostly waiting)
     /// </summary>
     public bool MostlyPassive { get; set; }
@@ -48,6 +57,8 @@ public class TaskResult
     /// Human-readable reason why the task is not accessible (null if accessible)
     /// </summary>
     public string InaccessibleReason { get; set; }
+    /// <summary>A separate gate (e.g. mayor) would still block the task after the progression grind.</summary>
+    internal bool BlockedBeforeRequirements { get; set; }
     /// <summary>
     /// For limited tasks: when this task can next be done (null if always available)
     /// </summary>
@@ -97,6 +108,23 @@ public class MethodBreakdown
     /// Hours of player data used for calculation (0 if formula-based)
     /// </summary>
     public double TrackedHours { get; set; }
+    /// <summary>What the top players make per hour, see TaskEstimate.TopPlayersCoinsPerHour; null when not published.</summary>
+    public double? TopPlayersCoinsPerHour { get; set; }
+    /// <summary>Players behind <see cref="TopPlayersCoinsPerHour"/>, null when it is null.</summary>
+    public int? TopPlayersSampleSize { get; set; }
+    /// <summary>
+    /// Drops of SkyBlock events the task does not own, kept apart from its year-round rate, with whether each is part of
+    /// the profit (by default only while the event runs) and a note line; see TaskEstimate.EventBonuses. Empty when none,
+    /// and on results not computed from the server estimate.
+    /// </summary>
+    public List<TaskEventBonus> EventBonuses { get; set; } = [];
+    /// <summary>Part of the profit per hour from the included <see cref="EventBonuses"/>, null when there are none.</summary>
+    public double? EventBonusPerHour { get; set; }
+    /// <summary>
+    /// Extra explanation lines of where part of the profit comes from or goes (pest loot of a crop, mineshaft keys, an Ender
+    /// Dragon fight's loss, the Kuudra per run-hour label). Informative, already part of the profit. Empty when none.
+    /// </summary>
+    public List<TaskBreakdownLine> Lines { get; set; } = [];
     /// <summary>
     /// Category for grouping (Fishing, Mining, Slayer, Dungeon, Farming, etc.)
     /// </summary>
@@ -133,6 +161,11 @@ public class MethodBreakdown
     /// <see cref="Island"/>'s warp (see SkyblockZones.IslandInfo), else null.
     /// </summary>
     public string Warp { get; set; }
+    /// <summary>
+    /// Every zone the task can be done in (its Locations, else <see cref="Where"/>); a travel step is done when the
+    /// player is in any of them.
+    /// </summary>
+    public List<string> Zones { get; set; } = [];
     /// <summary>
     /// Ordered, followable steps a total beginner can click through - see MethodTask.Steps.
     /// </summary>
@@ -178,6 +211,22 @@ public class TaskStep
     /// Null means this step has no action (just read it).
     /// </summary>
     public string OnClick { get; set; }
+    /// <summary>
+    /// True for the static "Get X first" line the default steps build from the required items. It says nothing about
+    /// what the player owns, so the advisor drops it and shows per player prep steps instead (see PrepSteps).
+    /// </summary>
+    public bool FromRequiredItem { get; set; }
+}
+
+/// <summary>Where a player gets an item that is neither on the Bazaar nor a plain Auction House buy.</summary>
+public class ItemSource
+{
+    /// <summary>Repeatable NPC price in coins, when known. A one-time quest claim may cost less.</summary>
+    public long? ShopPrice { get; set; }
+    /// <summary>Short description, e.g. "Pesthunter Phillip in the Garden (50 Pests)".</summary>
+    public string Text { get; set; }
+    /// <summary>Optional click that helps with it (same semantics as <see cref="TaskStep.OnClick"/>), null for none.</summary>
+    public string Click { get; set; }
 }
 
 public class RequiredItem
@@ -203,6 +252,16 @@ public class RequiredItem
     /// item (e.g. "HUNT_WEAPON": any weapon on the hunting weapon ladder satisfies it). Null for plain items.
     /// </summary>
     public string Category { get; set; }
+    /// <summary>
+    /// Where to get it when it is not simply bought: shown as the "Get" step and its click replaces the
+    /// Bazaar/Auction House search. Null for an item that can be bought.
+    /// </summary>
+    public ItemSource Source { get; set; }
+    /// <summary>
+    /// The item is placed in the world (a trap), so it is not in the inventory once set up and
+    /// <see cref="Owned"/> is false for an experienced player. The advisor then trusts the player's own history.
+    /// </summary>
+    public bool Placeable { get; set; }
 }
 
 public class DropInfo

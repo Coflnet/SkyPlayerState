@@ -92,6 +92,8 @@ internal static class PowderMiningEvidence
 public class ThystMiningTask : BaseMiningTask
 {
     protected override string MethodName => "Thyst Mining";
+    /// <summary>Lasso sessions in the Jungle (many Thyst shards per hour) belong to Thyst (Hunting), not to mining.</summary>
+    protected override BulkItemRule BulkYield => ThystHuntingTask.ShardBulk;
     protected override HashSet<string> Locations => ["Crystal Hollows", "Mithril Deposits", "Precursor Remnants", "Magma Fields", "Goblin Holdout"];
     protected override HashSet<string> DetectionItems => ["FINE_AMETHYST_GEM", "FLAWED_AMETHYST_GEM", "ROUGH_AMETHYST_GEM"];
     protected override List<MethodDrop> FormulaDrops => [new("FINE_AMETHYST_GEM", 200), new("FLAWED_AMETHYST_GEM", 400)];
@@ -116,7 +118,8 @@ public class JadeMiningTask : BaseMiningTask
     protected override string MethodName => "Jade Mining";
     protected override HashSet<string> Locations => ["Crystal Hollows", "Mithril Deposits", "Goblin Holdout"];
     protected override HashSet<string> DetectionItems => ["FINE_JADE_GEM", "FLAWED_JADE_GEM", "ROUGH_JADE_GEM"];
-    protected override List<MethodDrop> FormulaDrops => [new("FINE_JADE_GEM", 170), new("FLAWED_JADE_GEM", 340)];
+    // reseeded 2026-12-08 from the live community medians (63 h, 71 contributors), per quality as the items are booked
+    protected override List<MethodDrop> FormulaDrops => [new("FINE_JADE_GEM", 490), new("FLAWED_JADE_GEM", 5_500)];
     protected override string HowTo => "Use a mining tool with sufficient Breaking Power to mine Jade gemstone veins in the Crystal Hollows.";
     protected override double ActionsPerHour => 2900;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Gemstone";
@@ -127,7 +130,8 @@ public class AmberMiningTask : BaseMiningTask
     protected override string MethodName => "Amber Mining";
     protected override HashSet<string> Locations => ["Crystal Hollows", "Goblin Holdout"];
     protected override HashSet<string> DetectionItems => ["FINE_AMBER_GEM", "FLAWED_AMBER_GEM", "ROUGH_AMBER_GEM"];
-    protected override List<MethodDrop> FormulaDrops => [new("FINE_AMBER_GEM", 170), new("FLAWED_AMBER_GEM", 340)];
+    // reseeded 2026-12-08 from the live community medians (52 h, 69 contributors), per quality as the items are booked
+    protected override List<MethodDrop> FormulaDrops => [new("FINE_AMBER_GEM", 560), new("FLAWED_AMBER_GEM", 6_000)];
     protected override string HowTo => "Use a mining tool with sufficient Breaking Power to mine Amber gemstone veins in the Crystal Hollows.";
     protected override double ActionsPerHour => 2900;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Gemstone";
@@ -138,7 +142,8 @@ public class SapphireMiningTask : BaseMiningTask
     protected override string MethodName => "Sapphire Mining";
     protected override HashSet<string> Locations => ["Crystal Hollows", "Precursor Remnants"];
     protected override HashSet<string> DetectionItems => ["FINE_SAPPHIRE_GEM", "FLAWED_SAPPHIRE_GEM", "ROUGH_SAPPHIRE_GEM"];
-    protected override List<MethodDrop> FormulaDrops => [new("FINE_SAPPHIRE_GEM", 160), new("FLAWED_SAPPHIRE_GEM", 320)];
+    // reseeded 2026-12-08 from the live community medians (30 h, 62 contributors), per quality as the items are booked
+    protected override List<MethodDrop> FormulaDrops => [new("FINE_SAPPHIRE_GEM", 900), new("FLAWED_SAPPHIRE_GEM", 11_000)];
     protected override string HowTo => "Use a mining tool with sufficient Breaking Power to mine Sapphire gemstone veins in the Crystal Hollows.";
     protected override double ActionsPerHour => 2800;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Gemstone";
@@ -149,7 +154,8 @@ public class PeridotMiningTask : BaseGlaciteMiningTask
     protected override string MethodName => "Peridot Mining";
     protected override HashSet<string> Locations => ["Glacite Tunnels", "Great Glacite Lake"];
     protected override HashSet<string> DetectionItems => ["FINE_PERIDOT_GEM", "FLAWED_PERIDOT_GEM", "ROUGH_PERIDOT_GEM"];
-    protected override List<MethodDrop> FormulaDrops => [new("FINE_PERIDOT_GEM", 160), new("FLAWED_PERIDOT_GEM", 320)];
+    // reseeded 2026-12-08 from the live community medians (91 h, 223 contributors), per quality as the items are booked
+    protected override List<MethodDrop> FormulaDrops => [new("FINE_PERIDOT_GEM", 260), new("FLAWED_PERIDOT_GEM", 11_000)];
     protected override string HowTo => "Use a mining tool with sufficient Breaking Power to mine Peridot gemstone veins in the Glacite Tunnels.";
     protected override double ActionsPerHour => 2800;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Gemstone";
@@ -161,7 +167,8 @@ public class CoalMiningTask : BaseMiningTask
 {
     protected override string MethodName => "Coal Mining";
     // Crystal Hollows is left out: coal there is lava fishing/powder mining junk. Only the Magma Fields route is back.
-    protected override HashSet<string> Locations => ["Dwarven Mines", "Coal Mine", "Gold Mine", "Magma Fields"];
+    // "Golemforge" (SkyBlock 0.28) replaced the Gold Mine island: coal is one of its resources (wiki Golemforge, 2026-12-08)
+    protected override HashSet<string> Locations => ["Dwarven Mines", "Coal Mine", "Golemforge", "Magma Fields"];
     // coal ore in the Glacite Tunnels is mined along with the tunnel ores: those sessions are tunnel mining
     protected override HashSet<string> ExcludedZones => [.. SkyblockZones.GlaciteTunnelZones];
     protected override HashSet<string> DetectionItems => ["COAL", "ENCHANTED_COAL", "ENCHANTED_COAL_BLOCK"];
@@ -171,7 +178,8 @@ public class CoalMiningTask : BaseMiningTask
     {
         ["Magma Fields"] = [.. MagmaCoreFishingTask.MagmaFieldsLavaCatches, "WORM_MEMBRANE", "YOGGIE", "SHARD_BAL", "PET_BAL"]
     };
-    protected override List<MethodDrop> FormulaDrops => [new("ENCHANTED_COAL", 500), new("ENCHANTED_COAL_BLOCK", 30)];
+    // Enchanted Coal reseeded 2026-12-08 from 500: live median 24,650/h over 73.9 h, 20,000 keeps the seed below the live rate.
+    protected override List<MethodDrop> FormulaDrops => [new("ENCHANTED_COAL", 20_000), new("ENCHANTED_COAL_BLOCK", 30)];
     protected override string Where => "Magma Fields";
     protected override string HowTo =>
         "Mine coal in the Magma Fields in the Crystal Hollows, on a long route of instamined coal and hard stone, "
@@ -191,19 +199,28 @@ public class DiamondMiningTask : BaseMiningTask
 public class RedstoneMiningTask : BaseMiningTask
 {
     protected override string MethodName => "Redstone Mining";
-    protected override HashSet<string> Locations => ["Dwarven Mines", "Deep Caverns", "Pigmen's Den"];
+    // SkyBlock 0.28 renamed the redstone layer to the Redstone Caverns with the Piglin's Den; "Pigmen's Den" is still reported
+    protected override HashSet<string> Locations => ["Dwarven Mines", "Deep Caverns", "Redstone Caverns", "Piglin's Den", "Pigmen's Den"];
     protected override HashSet<string> DetectionItems => ["REDSTONE", "ENCHANTED_REDSTONE", "ENCHANTED_REDSTONE_BLOCK"];
     protected override List<MethodDrop> FormulaDrops => [new("ENCHANTED_REDSTONE", 400), new("ENCHANTED_REDSTONE_BLOCK", 20)];
-    protected override string HowTo => "Mine redstone ore blocks in the Deep Caverns or Pigmen's Den with a pickaxe.";
+    protected override string HowTo => "Mine redstone ore blocks in the Redstone Caverns (with the Piglin's Den) of the Deep Caverns with a pickaxe.";
     protected override double ActionsPerHour => 3800;
 }
 public class CobblestoneMiningTask : BaseMiningTask
 {
     protected override string MethodName => "Cobblestone Mining";
-    protected override HashSet<string> Locations => ["Gold Mine", "Deep Caverns", "Coal Mine"];
+    // the Golemforge island (SkyBlock 0.28) replaced the Gold Mine: live periods of thousands of cobblestone come from its
+    // Golemheart Mine and town (2026-12-08)
+    protected override HashSet<string> Locations => ["Golemforge", "Deep Caverns", "Coal Mine"];
     protected override HashSet<string> DetectionItems => ["COBBLESTONE", "ENCHANTED_COBBLESTONE"];
+    // the Golemforge veins sit in stone: a period with their ore is that ore's task even while the raw ore has no price
+    // (RAW_COPPER/RAW_IRON/RAW_GOLD had none on 2026-12-08) and the cobblestone would out-value it
+    protected override Dictionary<string, HashSet<string>> ZoneExcludedItems => new()
+    {
+        ["Golemforge"] = [.. CopperMiningTask.Ores, .. IronMiningTask.Ores, .. GoldMiningTask.Ores]
+    };
     protected override List<MethodDrop> FormulaDrops => [new("ENCHANTED_COBBLESTONE", 600)];
-    protected override string HowTo => "Mine cobblestone in the Gold Mine or Coal Mine with a pickaxe.";
+    protected override string HowTo => "Mine cobblestone on the Golemforge (/warp golem) or in the Coal Mine of the Hub with a pickaxe.";
     protected override double ActionsPerHour => 5000;
 }
 public class ObsidianMiningTask : BaseMiningTask
@@ -275,8 +292,9 @@ public class EndStoneMiningTask : BaseMiningTask
     protected override Dictionary<string, HashSet<string>> ZoneExcludedItems => new() { ["The End"] = [.. ObsidianMiningTask.EndEnemyDrops] };
     // raw end stone has no bazaar buy orders (sell price 0), so a period of only raw blocks needs the volume to be seen
     protected override BulkItemRule BulkClaim => ObsidianMiningTask.EndStoneBulk;
-    // median ~2,270 Enchanted End Stone per period through a personal compactor
-    protected override List<MethodDrop> FormulaDrops => [new("ENCHANTED_ENDSTONE", 9000)];
+    // median ~2,270 Enchanted End Stone per period through a personal compactor; reseeded 2026-12-08 from the live community
+    // median (3,667/h over 41 contributors, the seed was 9,000)
+    protected override List<MethodDrop> FormulaDrops => [new("ENCHANTED_ENDSTONE", 3_700)];
     // end stone breaks instantly with any decent pickaxe, no gauntlet involved
     protected override List<RequiredItem> RequiredItems => [];
     protected override string HowTo => "Mine End Stone around the Dragon's Nest in The End; a personal compactor turns it into Enchanted End Stone.";
@@ -294,7 +312,7 @@ public class TungstenMiningTask : BaseGlaciteMiningTask
     protected override string HowTo =>
         "Mine tungsten ore in the Glacite Tunnels with a tool that has Breaking Power 9 or higher. "
         + GlaciteAccessNote + " "
-        + "It also occurs inside Glacite Mineshafts, which open from the tunnels and are tracked as their own task.";
+        + "It also occurs inside Glacite Mineshafts, which open from the tunnels.";
     protected override double ActionsPerHour => 2500;
 }
 public class UmberMiningTask : BaseGlaciteMiningTask
@@ -307,7 +325,7 @@ public class UmberMiningTask : BaseGlaciteMiningTask
     protected override string HowTo =>
         "Mine umber ore in the Glacite Tunnels with a tool that has Breaking Power 9 or higher. "
         + GlaciteAccessNote + " "
-        + "It also occurs inside Glacite Mineshafts, which open from the tunnels and are tracked as their own task.";
+        + "It also occurs inside Glacite Mineshafts, which open from the tunnels.";
     protected override double ActionsPerHour => 2500;
 }
 
@@ -638,14 +656,14 @@ public class MithrilMiningTask : BaseMiningTask
     protected override List<RequiredItem> RequiredItems =>
         [new() { ItemTag = "TITANIUM_DRILL_1", Name = "Titanium Drill DR-X355", Reason = "Breaking Power 7 drill - mines Mithril and Titanium fast" }];
     protected override string HowTo =>
-        "Mine Mithril ore (needs Mining XII and Breaking Power 4+ to unlock the Dwarven Mines) in the "
+        "Mine Mithril ore (the Dwarven Mines need the Heart of the Mountain from Deep Caverns Chapter IV, and Breaking Power 4+) in the "
         + "Rampart's Quarry, Royal Mines, Cliffside Veins, Lava Springs or Upper Mines - each ore drops "
         + "1-5 Mithril and Mithril Powder, and Titanium veins spawn alongside the Mithril.";
     protected override double ActionsPerHour => 3000;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Mithril_Ore";
     protected override List<TaskStep> Steps =>
     [
-        new() { Number = 1, Text = "Level Mining to XII - you need it (plus a pickaxe with Breaking Power 4+) to get into the Dwarven Mines." },
+        new() { Number = 1, Text = "Unlock the Heart of the Mountain (Deep Caverns Chapter IV) - you need it (plus a pickaxe with Breaking Power 4+) to get into the Dwarven Mines." },
         new() { Number = 2, Text = "Get a Titanium Drill DR-X355 (Breaking Power 7 drill - mines Mithril and Titanium fast)." },
         new() { Number = 3, Text = "Type /warp mines to get close.", OnClick = "/warp mines" },
         new() { Number = 4, Text = "Go to Rampart's Quarry, Cliffside Veins, Upper Mines or Lava Springs and look for the light-blue/blue Mithril veins.", OnClick = WikiUrl },
@@ -670,7 +688,7 @@ public class GlaciteMiningTask : BaseGlaciteMiningTask
         [new() { ItemTag = "TITANIUM_DRILL_3", Name = "Titanium Drill DR-X555", Reason = "Breaking Power 9 drill - Glacite has 6000 block strength" }];
     protected override string HowTo =>
         "Mine Glacite in the Glacite Tunnels, which need Heart of the Mountain tier VII (Secret Railroad "
-        + "Pass) to enter. Glacite Mineshafts, which open from the tunnels, hold Glacite too and are tracked as their own task. "
+        + "Pass) to enter. Glacite Mineshafts, which open from the tunnels, hold Glacite too. "
         + "Watch the Cold hazard - it reaches 100 and kills you, so warm up regularly.";
     protected override double ActionsPerHour => 3000;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Glacite";
@@ -753,7 +771,7 @@ public class GlaciteMineshaftTask : BaseGlaciteMiningTask
     [
         new("UMBER", 12200), new("TUNGSTEN", 11200), new("HARD_STONE", 54700), new("TITANIUM_ORE", 1050),
         new("ENCHANTED_UMBER", 280), new("ENCHANTED_GLACITE", 254), new("ENCHANTED_TUNGSTEN", 160),
-        new("SUSPICIOUS_SCRAP", 25), new("GLACITE_JEWEL", 16), new("GOBLIN_EGG_YELLOW", 8.3), new("REFINED_MINERAL", 1.7),
+        new("SUSPICIOUS_SCRAP", 25), new("GLACITE_JEWEL", 16), new("GOBLIN_EGG_YELLOW", 8.3),
         new("GLACITE_AMALGAMATION", 1.06), new("BEJEWELED_HANDLE", 1.04), new("REFINED_UMBER", 0.73), new("REFINED_TUNGSTEN", 0.62),
         new("FLAWLESS_AQUAMARINE_GEM", 0.6), new("FLAWLESS_ONYX_GEM", 0.6), new("FLAWLESS_CITRINE_GEM", 0.58),
         new("FLAWLESS_PERIDOT_GEM", 0.55), new("ENCHANTMENT_ICE_COLD_1", 0.49)
@@ -761,6 +779,8 @@ public class GlaciteMineshaftTask : BaseGlaciteMiningTask
     // Opening a corpse consumes its key, so keys show as negative counts.
     // https://hypixelskyblock.minecraft.wiki/w/Frozen_Corpses
     protected override List<MethodDrop> FormulaCosts => [new("UMBER_KEY", 1.24), new("TUNGSTEN_KEY", 1.27)];
+    protected override IEnumerable<TaskBreakdownLine> BreakdownLinesFor(TaskEstimate estimate, MayorSnapshot mayor)
+        => [BreakdownLines.MineshaftKeys(estimate)];
     // A Vanguard corpse consumes a Skeleton Key (forged, ~28M); no measured rate, so it only counts when observed, and only
     // with full value rates, which net observed costs into the rate.
     protected override HashSet<string> FullValueCostItems => ["SKELETON_KEY"];
@@ -828,7 +848,9 @@ public class RubyMiningTask : BaseMiningTask
     protected override string MethodName => "Ruby Mining";
     protected override HashSet<string> Locations => ["Crystal Hollows", "Jungle", "Mithril Deposits", "Precursor Remnants", "Magma Fields", "Goblin Holdout", "Mines of Divan", "Crystal Nucleus"];
     protected override HashSet<string> DetectionItems => ["FINE_RUBY_GEM", "FLAWED_RUBY_GEM", "ROUGH_RUBY_GEM"];
-    protected override List<MethodDrop> FormulaDrops => [new("ROUGH_RUBY_GEM", 600), new("FLAWED_RUBY_GEM", 70)];
+    // reseeded 2026-12-08 from the live community medians (35 h, 60 contributors), per quality as the items are booked; Rough
+    // Ruby (375k/h) is left out, it is nearly worthless and above the plausible drop rate cap
+    protected override List<MethodDrop> FormulaDrops => [new("FLAWED_RUBY_GEM", 80_000), new("FINE_RUBY_GEM", 220)];
     protected override string HowTo => "Use a mining tool with sufficient Breaking Power to mine Ruby gemstone veins in the Crystal Hollows.";
     protected override double ActionsPerHour => 3000;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Gemstone";
@@ -839,7 +861,9 @@ public class TopazMiningTask : BaseMiningTask
     protected override string MethodName => "Topaz Mining";
     protected override HashSet<string> Locations => ["Crystal Hollows", "Magma Fields", "Khazad-dûm"];
     protected override HashSet<string> DetectionItems => ["FINE_TOPAZ_GEM", "FLAWED_TOPAZ_GEM", "ROUGH_TOPAZ_GEM"];
-    protected override List<MethodDrop> FormulaDrops => [new("ROUGH_TOPAZ_GEM", 390), new("FLAWED_TOPAZ_GEM", 130), new("FINE_TOPAZ_GEM", 13)];
+    // reseeded 2026-12-08 from the live community medians (75 h, 88 contributors), per quality as the items are booked; Rough
+    // Topaz (317k/h) is left out, it is nearly worthless and above the plausible drop rate cap
+    protected override List<MethodDrop> FormulaDrops => [new("FLAWED_TOPAZ_GEM", 29_000), new("FINE_TOPAZ_GEM", 600)];
     protected override string HowTo => "Use a mining tool with sufficient Breaking Power to mine Topaz gemstone veins in the Crystal Hollows.";
     protected override double ActionsPerHour => 3000;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Gemstone";
@@ -850,7 +874,8 @@ public class AquamarineMiningTask : BaseGlaciteMiningTask
     protected override string MethodName => "Aquamarine Mining";
     protected override HashSet<string> Locations => ["Glacite Tunnels", "Great Glacite Lake", "Dwarven Base Camp"];
     protected override HashSet<string> DetectionItems => ["FINE_AQUAMARINE_GEM", "FLAWED_AQUAMARINE_GEM", "ROUGH_AQUAMARINE_GEM"];
-    protected override List<MethodDrop> FormulaDrops => [new("FLAWED_AQUAMARINE_GEM", 500), new("FINE_AQUAMARINE_GEM", 160)];
+    // reseeded 2026-12-08 from the live community medians (51 h, 207 contributors), per quality as the items are booked
+    protected override List<MethodDrop> FormulaDrops => [new("FLAWED_AQUAMARINE_GEM", 5_600), new("FINE_AQUAMARINE_GEM", 180)];
     protected override string HowTo => "Use a mining tool with sufficient Breaking Power to mine Aquamarine gemstone veins in the Glacite Tunnels.";
     protected override double ActionsPerHour => 3000;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Gemstone";
@@ -861,7 +886,8 @@ public class CitrineMiningTask : BaseGlaciteMiningTask
     protected override string MethodName => "Citrine Mining";
     protected override HashSet<string> Locations => ["Glacite Tunnels", "Great Glacite Lake", "Dwarven Base Camp"];
     protected override HashSet<string> DetectionItems => ["FINE_CITRINE_GEM", "FLAWED_CITRINE_GEM", "ROUGH_CITRINE_GEM"];
-    protected override List<MethodDrop> FormulaDrops => [new("FLAWED_CITRINE_GEM", 320), new("FINE_CITRINE_GEM", 76)];
+    // reseeded 2026-12-08 from the live community medians (55 h, 189 contributors), per quality as the items are booked
+    protected override List<MethodDrop> FormulaDrops => [new("FLAWED_CITRINE_GEM", 6_200), new("FINE_CITRINE_GEM", 175)];
     protected override string HowTo => "Use a mining tool with sufficient Breaking Power to mine Citrine gemstone veins in the Glacite Tunnels.";
     protected override double ActionsPerHour => 3000;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Gemstone";
@@ -872,7 +898,8 @@ public class OnyxMiningTask : BaseGlaciteMiningTask
     protected override string MethodName => "Onyx Mining";
     protected override HashSet<string> Locations => ["Glacite Tunnels", "Great Glacite Lake", "Dwarven Base Camp"];
     protected override HashSet<string> DetectionItems => ["FINE_ONYX_GEM", "FLAWED_ONYX_GEM", "ROUGH_ONYX_GEM"];
-    protected override List<MethodDrop> FormulaDrops => [new("FINE_ONYX_GEM", 180)];
+    // reseeded 2026-12-08 from the live community medians (61 h, 198 contributors), per quality as the items are booked
+    protected override List<MethodDrop> FormulaDrops => [new("FLAWED_ONYX_GEM", 11_000), new("FINE_ONYX_GEM", 130)];
     protected override string HowTo => "Use a mining tool with sufficient Breaking Power to mine Onyx gemstone veins in the Glacite Tunnels.";
     protected override double ActionsPerHour => 3000;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Gemstone";
@@ -973,29 +1000,50 @@ public class FossilExcavationTask : BaseGlaciteMiningTask
 public class GoldMiningTask : BaseMiningTask
 {
     protected override string MethodName => "Gold Mining";
-    protected override HashSet<string> Locations => ["Gold Mine", "Gunpowder Mines", "Royal Mines", "Mines of Divan"];
-    protected override HashSet<string> DetectionItems => ["GOLD_INGOT", "GOLD_ORE", "ENCHANTED_GOLD", "ENCHANTED_GOLD_BLOCK"];
+    // "Golemforge" (SkyBlock 0.28) covers its Gold Mine zone; without a Smelting Talisman the veins drop Raw Gold (wiki
+    // Golemforge, items API RAW_GOLD, 2026-12-08)
+    protected override HashSet<string> Locations => ["Golemforge", "Gunpowder Mines", "Royal Mines", "Mines of Divan"];
+    internal static readonly string[] Ores = ["GOLD_INGOT", "GOLD_ORE", "RAW_GOLD", "ENCHANTED_GOLD", "ENCHANTED_GOLD_BLOCK"];
+    protected override HashSet<string> DetectionItems => [.. Ores];
     protected override List<MethodDrop> FormulaDrops => [new("GOLD_INGOT", 800)];
     // Mines of Divan (Crystal Hollows) is where the gold is actually mined; the Gold Mine and the others stay detected.
     protected override string Where => "Mines of Divan";
     protected override string HowTo =>
         "Mine gold ore in the Mines of Divan in the Crystal Hollows with a pickaxe. "
-        + "The Gold Mine, Gunpowder Mines and Royal Mines work too.";
+        + "The Gold Mine of the Golemforge (after Golemforge Chapter II), the Gunpowder Mines and the Royal Mines work too.";
     protected override double ActionsPerHour => 800;
 }
 public class IronMiningTask : BaseMiningTask
 {
     protected override string MethodName => "Iron Mining";
-    protected override HashSet<string> Locations => ["Gold Mine", "Gunpowder Mines", "Royal Mines"];
-    protected override HashSet<string> DetectionItems => ["IRON_INGOT", "IRON_ORE", "ENCHANTED_IRON", "ENCHANTED_IRON_BLOCK"];
+    // SkyBlock 0.28: the Iron Mine of the Golemforge (Chapter I) is "the primary source of Iron Ingots"; without a Smelting
+    // Talisman its veins drop Raw Iron (wiki Golemforge, items API RAW_IRON, 2026-12-08). The island key covers the zone.
+    protected override HashSet<string> Locations => ["Golemforge", "Gunpowder Mines", "Royal Mines"];
+    internal static readonly string[] Ores = ["IRON_INGOT", "IRON_ORE", "RAW_IRON", "ENCHANTED_IRON", "ENCHANTED_IRON_BLOCK"];
+    protected override HashSet<string> DetectionItems => [.. Ores];
     protected override List<MethodDrop> FormulaDrops => [new("IRON_INGOT", 450)];
-    protected override string HowTo => "Mine iron ore in the Gold Mine, Gunpowder Mines or Royal Mines with a pickaxe.";
+    protected override string Where => "Iron Mine";
+    protected override string HowTo =>
+        "Mine the iron veins in the Iron Mine of the Golemforge (/warp golem, opens with Golemforge Chapter I) with a pickaxe; "
+        + "a Smelting Talisman turns the Raw Iron into Iron Ingots. The Gunpowder Mines and Royal Mines work too.";
     protected override double ActionsPerHour => 450;
 }
 public class LapisMiningTask : BaseMiningTask
 {
     protected override string MethodName => "Lapis Mining";
     protected override HashSet<string> Locations => ["Lapis Quarry"];
+    // Lapis Zombies drop the armor and the shard: 93% of this task's value was zombie loot (audit 2026-12-08), so such a
+    // period is Lapis Zombie (Hunting).
+    protected override Dictionary<string, HashSet<string>> ZoneExcludedItems => new() { ["Lapis Quarry"] = LapisZombieLoot };
+    internal static readonly HashSet<string> LapisZombieLoot =
+    [
+        "LAPIS_ARMOR_HELMET", "LAPIS_ARMOR_CHESTPLATE", "LAPIS_ARMOR_LEGGINGS", "LAPIS_ARMOR_BOOTS", "SHARD_LAPIS_ZOMBIE"
+    ];
+    // ...but a single zombie drop must not veto real mining: a period with lapis volume (half the 6,400/h seed, or its
+    // compacted form) is Lapis Mining whatever dropped next to it (a stray armor piece is ~1M of a 30 minute period)
+    protected override BulkItemRule BulkClaim => LapisBulk;
+    internal static readonly BulkItemRule LapisBulk = new(
+        new Dictionary<string, int> { ["INK_SACK:4"] = 3200, ["ENCHANTED_LAPIS_LAZULI"] = 20 });
     protected override HashSet<string> DetectionItems => ["INK_SACK:4", "ENCHANTED_LAPIS_LAZULI", "ENCHANTED_LAPIS_LAZULI_BLOCK"];
     protected override List<MethodDrop> FormulaDrops => [new("INK_SACK:4", 6400)];
     protected override string HowTo => "Mine lapis ore in the Lapis Quarry with a pickaxe.";
@@ -1009,4 +1057,55 @@ public class EmeraldMiningTask : BaseMiningTask
     protected override List<MethodDrop> FormulaDrops => [new("EMERALD", 1300)];
     protected override string HowTo => "Mine emerald ore in Slimehill with a pickaxe.";
     protected override double ActionsPerHour => 1300;
+}
+
+// ── Golemforge (SkyBlock 0.28 "Mining Remastered", 2026-12-08) ──
+/// <summary>
+/// Copper from the Golemforge, the first mining island since SkyBlock 0.28 (items API: new COPPER_INGOT collection, RAW_COPPER,
+/// COPPER_ORE, ENCHANTED_COPPER_INGOT/_BLOCK). The Copper Mine is open by default and "the primary source of Copper Ingots";
+/// its veins drop Raw Copper unless a Smelting Talisman is held (wiki Copper_Mine/Golemforge, 2026-12-08). Live periods of
+/// the release day hold copper at the Copper Mine (up to 55k ingots) and a few ingots in the town (Golemforge).
+/// No formula seed: neither the wiki nor the patch notes give a rate, so the estimate waits for community data.
+/// A negative Raw Copper count (smelted at a furnace) is no mining evidence. The veins sit in stone: Cobblestone Mining is
+/// vetoed on the Golemforge for a period holding copper (see CobblestoneMiningTask.ZoneExcludedItems), so a copper period
+/// is Copper Mining even while Raw Copper has no price, and a cobblestone period without copper stays Cobblestone Mining.
+/// </summary>
+public class CopperMiningTask : BaseMiningTask
+{
+    protected override string MethodName => "Copper Mining";
+    /// <summary>The stone broken next to the Golemforge's ores (see GolemheartMiningTask).</summary>
+    internal static readonly string[] GolemforgeCobblestone = ["COBBLESTONE", "ENCHANTED_COBBLESTONE"];
+    internal static readonly string[] Ores =
+        ["COPPER_INGOT", "RAW_COPPER", "COPPER_ORE", "COPPER_BLOCK", "ENCHANTED_COPPER_INGOT", "ENCHANTED_COPPER_BLOCK"];
+    protected override HashSet<string> Locations => ["Golemforge"];
+    protected override HashSet<string> DetectionItems => [.. Ores];
+    protected override string Where => "Copper Mine";
+    protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Copper_Mine";
+    protected override string HowTo =>
+        "Use /warp golem (Mining I) and mine the copper veins in the Copper Mine with a pickaxe. Without a Smelting Talisman "
+        + "they drop Raw Copper, with one Copper Ingots. Compact them into Enchanted Copper Ingots and sell them on the Bazaar, "
+        + "or spend them at Golemsmith Gertrude on Copper Engines.";
+}
+
+/// <summary>
+/// Golemheart Chambers from the Golemheart Mine of the Golemforge: connect magma to a Golemheart with a pickaxe, then trace its
+/// pattern with a Golemheart Ripper (was the Rookie Pickaxe, ROOKIE_PICKAXE) or Golemheart Extractor (was the Lapis Pickaxe,
+/// LAPIS_PICKAXE); 9 chambers make a Reassembled Golemheart (GOLEMHEART), which Golemsmith Gertrude takes for engines and
+/// the Copper Golem pet (wiki Golemheart_Mine, items API, 2026-12-08). The miner breaks cobblestone on the way, so in the
+/// Golemheart Mine cobblestone detects this task too and the priority wins the tie with Cobblestone Mining: a session that
+/// found no chamber must count here, or the rate would only come from the lucky ones (selection on outcome, see the
+/// Crystal Nucleus reset in TaskDataResets). No formula seed (no rate published yet).
+/// </summary>
+public class GolemheartMiningTask : BaseMiningTask
+{
+    protected override string MethodName => "Golemheart Mining";
+    protected override HashSet<string> Locations => ["Golemheart Mine"];
+    protected override HashSet<string> DetectionItems => ["GOLEMHEART_CHAMBER", "GOLEMHEART", .. CopperMiningTask.GolemforgeCobblestone];
+    protected override int Priority => 1;
+    protected override string Where => "Golemheart Mine";
+    protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Golemheart_Mine";
+    protected override string HowTo =>
+        "Use /warp golem (Mining I) and go to the Golemheart Mine. Connect the magma to a Golemheart with your pickaxe, then "
+        + "trace the pattern on it with a Golemheart Ripper or Golemheart Extractor to extract a Golemheart Chamber. "
+        + "Nine chambers make a Reassembled Golemheart; sell either on the Bazaar or spend them at Golemsmith Gertrude.";
 }

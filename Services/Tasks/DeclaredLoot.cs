@@ -241,17 +241,17 @@ public static class DeclaredLoot
 
     /// <summary>
     /// Sea creature drops worth more than the rare threshold that every fishing method can catch (wiki: Lord Jawbus'
-    /// Radioactive Vial, the Fishing Festival shark's tooth, the Yeti's sword and pet, the Flying Fish and Megalodon pets).
+    /// Radioactive Vial, the Yeti's sword and pet, the Flying Fish and Megalodon pets).
     /// </summary>
     public static readonly HashSet<string> SeaCreatures =
     [
-        "RADIOACTIVE_VIAL", "GREAT_WHITE_SHARK_TOOTH", "YETI_SWORD", "PET_BABY_YETI", "PET_FLYING_FISH", "PET_MEGALODON",
+        "RADIOACTIVE_VIAL", "YETI_SWORD", "PET_BABY_YETI", "PET_FLYING_FISH", "PET_MEGALODON",
         // NEU: "Sources: Fishing (I)"
         "ENCHANTMENT_QUICK_BITE_1"
     ];
 
     /// <summary>
-    /// Lava sea creature drops of the Crimson Isle (both Crimson Fishing tasks, audit 2026-11-27: 4-31 players each):
+    /// Lava sea creature drops of the Crimson Isle (Crimson Fishing and its hotspot variant, audit 2026-11-27: 4-31 players each):
     /// the Fireproof Witch's powder, Ragnarok's texts and dye, the Fiery Scuttler's shell, the Plhlegblast and Lord Jawbus
     /// rod parts, Magmarizer VI (NEU: "Sources: Fishing (VI)").
     /// </summary>

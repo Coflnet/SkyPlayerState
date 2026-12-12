@@ -8,7 +8,7 @@ public class SpookyCandyTask : MethodTask
     protected override string MethodName => "Spooky Festival Candy Farming";
     protected override string Category => "Combat";
     // The Spider's Den island also covers Arachne's Burrow. Keeper farmers there get the same candy and chest loot.
-    protected override HashSet<string> Locations => ["Graveyard", "Wilderness", "Obsidian Sanctuary"];
+    protected override HashSet<string> Locations => ["Graveyard", "Wilderness", "Obsidian Sanctuary", "The Barn"];
     protected override string Where => "Graveyard";
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Spooky_Festival";
     public override SkyblockEvent RequiredEvent => SkyblockEvents.SpookyCandy;

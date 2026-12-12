@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using MessagePack;
 
 namespace Coflnet.Sky.PlayerState.Models;
@@ -78,7 +79,7 @@ public class ExtractedInfo
     public TaskSession? CurrentSession { get; set; }
     /// <summary>
     /// Coins currently in the players purse, parsed from the sidebar scoreboard.
-    /// 0 when not yet known (e.g. never seen in skyblock). -1 while outside skyblock.
+    /// Defaults to 0 until observed. The purse timestamp distinguishes an observed zero. -1 while outside SkyBlock.
     /// </summary>
     [Key(24)]
     public long Purse { get; set; }
@@ -221,6 +222,7 @@ public class ExtractedInfo
         };
         ForgeItems = extractedInfo.ForgeItems == null ? null : [.. extractedInfo.ForgeItems];
         CurrentServer = extractedInfo.CurrentServer;
+        SafariInventorySeen = extractedInfo.SafariInventorySeen;
         CurrentLocation = extractedInfo.CurrentLocation;
         LastLocationChange = extractedInfo.LastLocationChange;
         HeartOfTheMountain = extractedInfo.HeartOfTheMountain;
@@ -238,7 +240,11 @@ public class ExtractedInfo
             MultiDropChance = extractedInfo.Composter.MultiDropChance,
             FuelCap = extractedInfo.Composter.FuelCap,
             MatterCap = extractedInfo.Composter.MatterCap,
-            CostReductionPercent = extractedInfo.Composter.CostReductionPercent
+            CostReductionPercent = extractedInfo.Composter.CostReductionPercent,
+            SeenAt = extractedInfo.Composter.SeenAt,
+            UpgradesSeenAt = extractedInfo.Composter.UpgradesSeenAt,
+            MatterPerCompost = extractedInfo.Composter.MatterPerCompost,
+            FuelPerCompost = extractedInfo.Composter.FuelPerCompost
         };
         ActivePet = extractedInfo.ActivePet == null ? null : new ActivePet(extractedInfo.ActivePet);
         if (extractedInfo.Pets != null)
@@ -327,6 +333,23 @@ public class ExtractedInfo
         BaseStats = extractedInfo.BaseStats == null ? null : new BaseStatsReading(extractedInfo.BaseStats);
         LivePet = extractedInfo.LivePet == null ? null : new GearPet(extractedInfo.LivePet);
         NucleusRun = extractedInfo.NucleusRun == null ? null : new NucleusRunState(extractedInfo.NucleusRun);
+        SackCounts = extractedInfo.SackCounts == null ? new() : new Dictionary<string, long>(extractedInfo.SackCounts);
+        SackProfileId = extractedInfo.SackProfileId;
+        RecentSackMessages = extractedInfo.RecentSackMessages?.Select(m => new SackMessageMark { Hash = m.Hash, At = m.At }).ToList() ?? new();
+        LastSackMessageAt = extractedInfo.LastSackMessageAt;
+        MinionsSeenAt = extractedInfo.MinionsSeenAt == null ? new() : new Dictionary<Guid, DateTime>(extractedInfo.MinionsSeenAt);
+        MinionCounts = extractedInfo.MinionCounts == null ? new() : extractedInfo.MinionCounts.ToDictionary(c => c.Key, c => new MinionCountReading { Placed = c.Value.Placed, Max = c.Value.Max, SeenAt = c.Value.SeenAt });
+        MinionScans = extractedInfo.MinionScans == null ? new() : extractedInfo.MinionScans.ToDictionary(c => c.Key, c => new MinionScanPass(c.Value));
+        AuctionSlots = extractedInfo.AuctionSlots == null ? new() : extractedInfo.AuctionSlots.ToDictionary(c => c.Key, c => new AuctionSlotsReading(c.Value));
+        ObservedBazaarOrderLimit = extractedInfo.ObservedBazaarOrderLimit;
+        BazaarOrderLimitPending = extractedInfo.BazaarOrderLimitPending;
+        ForgeSlots = extractedInfo.ForgeSlots == null ? new() : extractedInfo.ForgeSlots.ToDictionary(c => c.Key, c => new ForgeSlotsReading(c.Value));
+        HotmTiers = extractedInfo.HotmTiers == null ? new() : extractedInfo.HotmTiers.ToDictionary(c => c.Key, c => new HotmTierReading(c.Value));
+        Bank = extractedInfo.Bank == null ? new() : extractedInfo.Bank.ToDictionary(c => c.Key, c => new BankReading(c.Value));
+        Visitors = extractedInfo.Visitors == null ? new() : extractedInfo.Visitors.ToDictionary(c => c.Key, c => new VisitorsReading(c.Value));
+        Greenhouse = extractedInfo.Greenhouse == null ? new() : extractedInfo.Greenhouse.ToDictionary(c => c.Key, c => new GreenhouseReading(c.Value));
+        LastCoinSourceAt = extractedInfo.LastCoinSourceAt;
+        SlayerQuest = extractedInfo.SlayerQuest == null ? null : new SlayerQuestState(extractedInfo.SlayerQuest);
     }
 
     /// <summary>
@@ -509,6 +532,358 @@ public class ExtractedInfo
     /// </summary>
     [Key(84)]
     public NucleusRunState? NucleusRun { get; set; }
+    /// <summary>
+    /// Sack ledger: item tag to the count the "[Sacks]" chat notifications added minus removed since tracking began on
+    /// <see cref="SackProfileId"/>. There is no baseline (the sacks' content is not readable), so this is a LOWER BOUND
+    /// of what the sacks hold: floored at 0, never above the real count unless a notification was missed in the other direction.
+    /// </summary>
+    [Key(85)]
+    public Dictionary<string, long> SackCounts { get; set; } = new();
+    /// <summary>Profile the <see cref="SackCounts"/> belong to; a different current profile starts a new ledger.</summary>
+    [Key(86)]
+    public Guid SackProfileId { get; set; }
+    /// <summary>
+    /// Hashes of the sack notifications applied within the redelivery window (a few, newest last), to drop a redelivered
+    /// batch: one batch can hold several notifications ("Added items:" and "Removed items:").
+    /// </summary>
+    [Key(87)]
+    public List<SackMessageMark> RecentSackMessages { get; set; } = new();
+    /// <summary>Message time of the newest applied sack notification.</summary>
+    [Key(88)]
+    public DateTime LastSackMessageAt { get; set; }
+    /// <summary>
+    /// Per profile id, when a placed minion menu was last seen (see <see cref="Services.PlacedMinionListener"/>). Tells the advisor
+    /// whether minions are known without reading the placed_minions table on every evaluation.
+    /// </summary>
+    [Key(89)]
+    public Dictionary<Guid, DateTime> MinionsSeenAt { get; set; } = new();
+    /// <summary>Per profile id, the "Minions: placed/max" tab widget reading (see <see cref="Services.MinionCountTab"/>).</summary>
+    [Key(90)]
+    public Dictionary<Guid, MinionCountReading> MinionCounts { get; set; } = new();
+    /// <summary>Per profile id, what the "Manage Auctions" menu showed (see <see cref="Services.ManageAuctionsParser"/>).</summary>
+    [Key(95)]
+    public Dictionary<Guid, AuctionSlotsReading> AuctionSlots { get; set; } = new();
+    /// <summary>
+    /// The account's Bazaar order limit (14, 21 or 28) read from the Community Shop. Null while unknown. Key 96 stays reserved.
+    /// </summary>
+    [Key(97)]
+    public int? ObservedBazaarOrderLimit { get; set; }
+    /// <summary>Per profile id, what "The Forge" menu showed: usable and locked slots and their state (see <see cref="Bazaar.ForgeMenuParser"/>).</summary>
+    [Key(100)]
+    public Dictionary<Guid, ForgeSlotsReading> ForgeSlots { get; set; } = new();
+    /// <summary>Per profile id, the Heart of the Mountain tier the menu showed (see <see cref="Tasks.HotmTiers"/>).</summary>
+    [Key(101)]
+    public Dictionary<Guid, HotmTierReading> HotmTiers { get; set; } = new();
+    /// <summary>Per profile id, the minion scan pass in progress or last finished (see <see cref="Services.MinionScans"/>).</summary>
+    [Key(104)]
+    public Dictionary<Guid, MinionScanPass> MinionScans { get; set; } = new();
+    /// <summary>Per profile id, what the bank menus showed (see <see cref="Services.BankParser"/>). Key 99 is reserved for a later bank field.</summary>
+    [Key(98)]
+    public Dictionary<Guid, BankReading> Bank { get; set; } = new();
+    /// <summary>
+    /// Per profile id, the Garden visitor offers the visitor menus showed and the Visitor's Logbook countdown (see
+    /// <see cref="Services.VisitorParser"/>). Key 103 may be taken by WP8c.
+    /// </summary>
+    [Key(102)]
+    public Dictionary<Guid, VisitorsReading> Visitors { get; set; } = new();
+    /// <summary>
+    /// Per profile id, what the Greenhouse menus showed (see <see cref="Services.GreenhouseParser"/>); an entry exists only after a
+    /// Greenhouse signal. Key 110 is reserved for a later Greenhouse field.
+    /// </summary>
+    [Key(109)]
+    public Dictionary<Guid, GreenhouseReading> Greenhouse { get; set; } = new();
+    /// <summary>The slayer quest waiting to be charged (see <see cref="Services.SlayerQuestListener"/>), null before any quest line.</summary>
+    [Key(113)]
+    public SlayerQuestState? SlayerQuest { get; set; }
+    /// <summary>
+    /// When a coin source other than kills was last seen in a mob grind zone (see <see cref="Services.KillCoinTracker"/>); purse
+    /// gains shortly after it are no kill coins. Key 114: 110 is reserved, 111 to 113 may be taken by parallel batch 4 work.
+    /// </summary>
+    [Key(114)]
+    public DateTime LastCoinSourceAt { get; set; }
+    /// <summary>The order limit granted by a Bazaar Flipper upgrade underway for this account, until its completion is seen.</summary>
+    [Key(115)]
+    public int? BazaarOrderLimitPending { get; set; }
+}
+
+/// <summary>
+/// "The Forge" menu of one profile. Locked slots ("Requires Heart of the Mountain Tier 5") are not in
+/// <see cref="Items"/>, so <see cref="Items"/> holds exactly the slots the player can use, running or empty.
+/// </summary>
+[MessagePackObject]
+public class ForgeSlotsReading
+{
+    public ForgeSlotsReading() { }
+    public ForgeSlotsReading(ForgeSlotsReading other)
+    {
+        SeenAt = other.SeenAt;
+        Locked = other.Locked;
+        NextLockedTier = other.NextLockedTier;
+        Items = other.Items?.Select(i => new ForgeItem { ItemName = i.ItemName, ForgeEnd = i.ForgeEnd, Tag = i.Tag }).ToList() ?? [];
+    }
+
+    /// <summary>When the menu was read (the message time).</summary>
+    [Key(0)]
+    public DateTime SeenAt { get; set; }
+    /// <summary>The usable slots: a craft running or finished (tag set) or empty (tag null).</summary>
+    [Key(1)]
+    public List<ForgeItem> Items { get; set; } = [];
+    /// <summary>Slots shown as locked behind a Heart of the Mountain tier.</summary>
+    [Key(2)]
+    public int Locked { get; set; }
+    /// <summary>The lowest Heart of the Mountain tier a locked slot asks for, 0 when none is locked.</summary>
+    [Key(3)]
+    public int NextLockedTier { get; set; }
+}
+
+/// <summary>The Heart of the Mountain tier of one profile as the menu showed it.</summary>
+[MessagePackObject]
+public class HotmTierReading
+{
+    public HotmTierReading() { }
+    public HotmTierReading(HotmTierReading other)
+    {
+        Tier = other.Tier;
+        Exact = other.Exact;
+        SeenAt = other.SeenAt;
+    }
+
+    /// <summary>The highest unlocked tier seen.</summary>
+    [Key(0)]
+    public int Tier { get; set; }
+    /// <summary>True when a locked tier was visible above it, so this is the real tier; false when the menu was scrolled and it is only a lower bound.</summary>
+    [Key(1)]
+    public bool Exact { get; set; }
+    [Key(2)]
+    public DateTime SeenAt { get; set; }
+}
+
+
+/// <summary>
+/// The Greenhouse of one profile as the menus showed it. The grid itself (what grows where) is world state and never
+/// reaches the state, only the "Crop Diagnostics" and "All Mutations" menus do.
+/// </summary>
+[MessagePackObject]
+public class GreenhouseReading
+{
+    public GreenhouseReading() { }
+    public GreenhouseReading(GreenhouseReading other)
+    {
+        SeenAt = other.SeenAt;
+        KnownMutations = other.KnownMutations == null ? new() : new List<string>(other.KnownMutations);
+        MutationsSeenAt = other.MutationsSeenAt;
+        CycleSeconds = other.CycleSeconds;
+        CycleSeenAt = other.CycleSeenAt;
+    }
+
+    /// <summary>When a menu proving the Greenhouse was last seen.</summary>
+    [Key(0)]
+    public DateTime SeenAt { get; set; }
+    /// <summary>Tags of the mutations the "All Mutations" menu marked DISCOVERED or ANALYZED; only ever grows (the menu has two pages).</summary>
+    [Key(1)]
+    public List<string> KnownMutations { get; set; } = new();
+    /// <summary>When an "All Mutations" page was last read; default when never, then <see cref="KnownMutations"/> is unknown, not empty.</summary>
+    [Key(2)]
+    public DateTime MutationsSeenAt { get; set; }
+    /// <summary>The growth cycle (seconds per growth stage) derived from a "Crop Diagnostics" view; null when never read.</summary>
+    [Key(3)]
+    public double? CycleSeconds { get; set; }
+    [Key(4)]
+    public DateTime CycleSeenAt { get; set; }
+}
+
+/// <summary>The bank of one profile: the personal and the co-op account as the "Bank" menus showed them.</summary>
+[MessagePackObject]
+public class BankReading
+{
+    public BankReading() { }
+    public BankReading(BankReading other)
+    {
+        Personal = other.Personal == null ? null : new BankAccountReading(other.Personal);
+        CoOp = other.CoOp == null ? null : new BankAccountReading(other.CoOp);
+        Tier = other.Tier;
+        TierSeenAt = other.TierSeenAt;
+    }
+
+    /// <summary>The personal account; null until one of its menus was read.</summary>
+    [Key(0)]
+    public BankAccountReading? Personal { get; set; }
+    /// <summary>
+    /// The co-op account, shared with the co-op members; null until one of its menus was read. A solo player has no
+    /// such menu: the only account is stored as <see cref="Personal"/> (with an interest share of 100%).
+    /// </summary>
+    [Key(1)]
+    public BankAccountReading? CoOp { get; set; }
+    /// <summary>Account tier name ("Starter", "Premier"), as the bank menus print it; null when never shown.</summary>
+    [Key(2)]
+    public string? Tier { get; set; }
+    /// <summary>When <see cref="Tier"/> was read; an older menu view does not replace it.</summary>
+    [Key(3)]
+    public DateTime TierSeenAt { get; set; }
+}
+
+/// <summary>One bank account. Unknown values are null, never 0.</summary>
+[MessagePackObject]
+public class BankAccountReading
+{
+    public BankAccountReading() { }
+    public BankAccountReading(BankAccountReading other)
+    {
+        Balance = other.Balance;
+        BalanceSeenAt = other.BalanceSeenAt;
+        Limit = other.Limit;
+        NextInterestAt = other.NextInterestAt;
+        LastInterest = other.LastInterest;
+        Tranches = other.Tranches?.Select(t => new BankTranche { UpTo = t.UpTo, Rate = t.Rate }).ToList();
+        InterestSeenAt = other.InterestSeenAt;
+        InterestShare = other.InterestShare;
+        DepositViewAt = other.DepositViewAt;
+        ShareSeenAt = other.ShareSeenAt;
+    }
+
+    /// <summary>Coins in the account.</summary>
+    [Key(0)]
+    public double? Balance { get; set; }
+    /// <summary>When <see cref="Balance"/> was read (the mod's request time).</summary>
+    [Key(1)]
+    public DateTime BalanceSeenAt { get; set; }
+    /// <summary>The most coins the account holds ("Balance limit").</summary>
+    [Key(2)]
+    public double? Limit { get; set; }
+    /// <summary>
+    /// When the next interest is paid: the read time plus the "Interest in" countdown. The countdown is rounded down
+    /// to its biggest unit ("11h"), so the real payout is at or up to one unit after it.
+    /// </summary>
+    [Key(3)]
+    public DateTime? NextInterestAt { get; set; }
+    /// <summary>The coins of the last interest payout.</summary>
+    [Key(4)]
+    public double? LastInterest { get; set; }
+    /// <summary>The interest tranches of the player with their effective rates (the account bonus included), ascending.</summary>
+    [Key(5)]
+    public List<BankTranche>? Tranches { get; set; }
+    /// <summary>When the interest fields (<see cref="NextInterestAt"/>, <see cref="Tranches"/>, <see cref="LastInterest"/>) were read.</summary>
+    [Key(6)]
+    public DateTime InterestSeenAt { get; set; }
+    /// <summary>
+    /// The part of the tranche interest this account earns: 0.2 for the personal account of a co-op member ("you will
+    /// only earn 20% of it on your personal account"), 1 for the co-op account and the only account of a solo player;
+    /// null when unknown (taken as 1).
+    /// </summary>
+    [Key(7)]
+    public double? InterestShare { get; set; }
+    /// <summary>
+    /// When the deposit menu of this account was last opened. A deposit made there is not visible until an account menu
+    /// is read again, so while this is not older than <see cref="BalanceSeenAt"/> the balance may be out of date.
+    /// </summary>
+    [Key(8)]
+    public DateTime DepositViewAt { get; set; }
+    /// <summary>When the "Bank" menu last stated <see cref="InterestShare"/>; an account view that is older does not replace it.</summary>
+    [Key(9)]
+    public DateTime ShareSeenAt { get; set; }
+}
+
+/// <summary>One interest tranche: the coins up to <see cref="UpTo"/> that are not in a lower tranche yield <see cref="Rate"/>.</summary>
+[MessagePackObject]
+public class BankTranche
+{
+    /// <summary>Balance this tranche ends at.</summary>
+    [Key(0)]
+    public double UpTo { get; set; }
+    /// <summary>Interest of one payout as a fraction (0.0232 for 2.32%), the player's bonus included.</summary>
+    [Key(1)]
+    public double Rate { get; set; }
+}
+
+/// <summary>The own auctions of one "Manage Auctions" view: running ones, and ended ones still waiting to be claimed.</summary>
+[MessagePackObject]
+public class AuctionSlotsReading
+{
+    public AuctionSlotsReading() { }
+    public AuctionSlotsReading(AuctionSlotsReading other)
+    {
+        Active = other.Active;
+        Sold = other.Sold;
+        Expired = other.Expired;
+        Ended = other.Ended;
+        Others = other.Others;
+        SeenAt = other.SeenAt;
+    }
+
+    /// <summary>Auctions still running.</summary>
+    [Key(0)]
+    public int Active { get; set; }
+    /// <summary>Ended with a buyer, coins not claimed yet.</summary>
+    [Key(1)]
+    public int Sold { get; set; }
+    /// <summary>Ended with the status "Expired" (no buyer), item not taken back yet.</summary>
+    [Key(2)]
+    public int Expired { get; set; }
+    [Key(3)]
+    public DateTime SeenAt { get; set; }
+    /// <summary>Ended, but the lore shows neither a buyer or bid nor an expiry, so it is unknown whether coins or the item wait.</summary>
+    [Key(4)]
+    public int Ended { get; set; }
+
+    /// <summary>Auctions of other sellers in the view (co-op members). Counted as slots in use (the limit may be shared), never as something to claim.</summary>
+    [Key(5)]
+    public int Others { get; set; }
+
+    /// <summary>Auctions that still hold a slot: running ones, ended ones not claimed yet and those of other sellers.</summary>
+    [IgnoreMember]
+    public int InUse => Active + Sold + Expired + Ended + Others;
+    /// <summary>Ended auctions waiting to be claimed.</summary>
+    [IgnoreMember]
+    public int Waiting => Sold + Expired + Ended;
+}
+
+/// <summary>
+/// One pass of opening the minions: which minion keys were opened since it started. Tells the advisor "n of m opened"
+/// without reading the placed_minions table.
+/// </summary>
+[MessagePackObject]
+public class MinionScanPass
+{
+    public MinionScanPass() { }
+
+    public MinionScanPass(MinionScanPass other)
+    {
+        StartedAt = other.StartedAt;
+        LastOpenedAt = other.LastOpenedAt;
+        Refresh = other.Refresh;
+        Finished = other.Finished;
+        PreviousSeenAt = other.PreviousSeenAt;
+        Keys = other.Keys == null ? new() : new List<string>(other.Keys);
+    }
+
+    [Key(0)]
+    public DateTime StartedAt { get; set; }
+    [Key(1)]
+    public DateTime LastOpenedAt { get; set; }
+    /// <summary>The pass started because rows were older than 7 days (the first scan of a profile is not a refresh).</summary>
+    [Key(2)]
+    public bool Refresh { get; set; }
+    /// <summary>Every placed minion was opened; the pass is never shown again.</summary>
+    [Key(3)]
+    public bool Finished { get; set; }
+    /// <summary>The profile's last menu time before the pass started; rows seen long before it are ghosts of earlier placements. Null on a first scan.</summary>
+    [Key(5)]
+    public DateTime? PreviousSeenAt { get; set; }
+    /// <summary>Distinct row keys (<c>x,y,z</c> or <c>sig:...</c>) of the minions opened in this pass.</summary>
+    [Key(4)]
+    public List<string> Keys { get; set; } = new();
+}
+
+/// <summary>Placed and unlocked minion slots as the tab list showed them at <see cref="SeenAt"/>.</summary>
+[MessagePackObject]
+public class MinionCountReading
+{
+    [Key(0)]
+    public int Placed { get; set; }
+    [Key(1)]
+    public int Max { get; set; }
+    [Key(2)]
+    public DateTime SeenAt { get; set; }
 }
 
 /// <summary>
@@ -684,6 +1059,21 @@ public class Composter
     public int MatterCap;
     [Key(8)]
     public int CostReductionPercent;
+    /// <summary>When the "Composter" menu was last read (amounts, caps, compost waiting); default while it never was.</summary>
+    [Key(9)]
+    public DateTime SeenAt;
+    /// <summary>When the "Composter Upgrades" menu was last read; default while it never was.</summary>
+    [Key(10)]
+    public DateTime UpgradesSeenAt;
+    /// <summary>Organic matter one compost takes, as the Crop Meter lore says (base 4,000 less the cost reduction); 0 when unknown.</summary>
+    [Key(11)]
+    public int MatterPerCompost;
+    /// <summary>Fuel one compost takes, as the Fuel Meter lore says (base 2,000 less the cost reduction); 0 when unknown.</summary>
+    [Key(12)]
+    public int FuelPerCompost;
+
+    /// <summary>A copy to parse a menu into, so an unreadable one leaves this instance untouched.</summary>
+    public Composter Copy() => (Composter)MemberwiseClone();
 }
 
 [MessagePackObject]
@@ -734,6 +1124,125 @@ public class ForgeItem
     public DateTime ForgeEnd;
     [Key(2)]
     public string Tag = string.Empty;
+}
+
+/// <summary>One applied sack notification: a stable hash of its text and its message time.</summary>
+[MessagePackObject]
+public class SackMessageMark
+{
+    [Key(0)]
+    public long Hash { get; set; }
+    [Key(1)]
+    public DateTime At { get; set; }
+}
+
+/// <summary>The Garden visitors of one profile: the offers opened since they were last read and the logbook's countdown.</summary>
+[MessagePackObject]
+public class VisitorsReading
+{
+    public VisitorsReading() { }
+    public VisitorsReading(VisitorsReading other)
+    {
+        Offers = other.Offers?.Select(o => new VisitorOffer(o)).ToList() ?? [];
+        LogbookSeenAt = other.LogbookSeenAt;
+        NextVisitorAt = other.NextVisitorAt;
+        VisitorIntervalSeconds = other.VisitorIntervalSeconds;
+        HandInCredits = other.HandInCredits == null ? new() : new Dictionary<string, int>(other.HandInCredits);
+        HandInAt = other.HandInAt;
+        HandInViewPending = other.HandInViewPending;
+        HandInInventory = other.HandInInventory == null ? new() : new Dictionary<string, int>(other.HandInInventory);
+    }
+
+    /// <summary>One entry per visitor name, the latest view of its offer menu. Entries expire, see <see cref="Services.VisitorParser.OfferLifetime"/>.</summary>
+    [Key(0)]
+    public List<VisitorOffer> Offers { get; set; } = [];
+    /// <summary>When the Visitor's Logbook was read; default when never.</summary>
+    [Key(1)]
+    public DateTime LogbookSeenAt { get; set; }
+    /// <summary>When the next visitor arrives according to the logbook ("Next Visitor: 2m 59s" counted from the view); null when it showed none. An upper bound: harvesting crops shortens the wait.</summary>
+    [Key(2)]
+    public DateTime? NextVisitorAt { get; set; }
+    /// <summary>"New Visitors come every 8m 11s", in seconds; null when unknown.</summary>
+    [Key(3)]
+    public int? VisitorIntervalSeconds { get; set; }
+    /// <summary>
+    /// Item counts an accepted offer already charged that are expected to leave the sacks (see <see cref="Services.VisitorHandIn"/>):
+    /// the sack decrease of the same hand-in that arrives later takes these off instead of being booked a second time. Without
+    /// a menu view they also cover the inventory part.
+    /// </summary>
+    [Key(4)]
+    public Dictionary<string, int> HandInCredits { get; set; } = new();
+    /// <summary>When the last offer was accepted, for the sack line window of <see cref="HandInCredits"/>.</summary>
+    [Key(5)]
+    public DateTime HandInAt { get; set; }
+    /// <summary>True until the first inventory view after the acceptance was diffed: that diff is the hand-in from the inventory.</summary>
+    [Key(6)]
+    public bool HandInViewPending { get; set; }
+    /// <summary>
+    /// The inventory part of the pending hand-in per tag (what the visitor's menu view held, at most the requested count). It
+    /// was charged already, so the next view's diff adds it back (see <see cref="Services.VisitorHandIn.InventoryPart"/>).
+    /// </summary>
+    [Key(7)]
+    public Dictionary<string, int> HandInInventory { get; set; } = new();
+}
+
+/// <summary>One visitor's "Accept Offer" as its menu showed it.</summary>
+[MessagePackObject]
+public class VisitorOffer
+{
+    public VisitorOffer() { }
+    public VisitorOffer(VisitorOffer other)
+    {
+        Name = other.Name;
+        Rarity = other.Rarity;
+        SeenAt = other.SeenAt;
+        CanAccept = other.CanAccept;
+        Required = other.Required?.Select(i => new VisitorItemAmount(i)).ToList() ?? [];
+        RewardItems = other.RewardItems?.Select(i => new VisitorItemAmount(i)).ToList() ?? [];
+        Copper = other.Copper;
+        Bits = other.Bits;
+    }
+
+    /// <summary>The menu title: the visitor's name.</summary>
+    [Key(0)]
+    public string Name { get; set; } = "";
+    /// <summary>"UNCOMMON", "RARE", ... from the visitor's head item; null when not shown.</summary>
+    [Key(1)]
+    public string? Rarity { get; set; }
+    [Key(2)]
+    public DateTime SeenAt { get; set; }
+    /// <summary>True when the menu said "Click to give!", false for "Missing items to accept!", null when neither line was there.</summary>
+    [Key(3)]
+    public bool? CanAccept { get; set; }
+    /// <summary>The "Items Required" lines, empty when the visitor asks for nothing.</summary>
+    [Key(4)]
+    public List<VisitorItemAmount> Required { get; set; } = [];
+    /// <summary>The item rewards (Dung, Fine Flour x3, ...), without copper, bits and experience.</summary>
+    [Key(5)]
+    public List<VisitorItemAmount> RewardItems { get; set; } = [];
+    /// <summary>Copper reward, 0 when the offer pays none.</summary>
+    [Key(6)]
+    public int Copper { get; set; }
+    /// <summary>Bits reward, 0 when none. Not valued in coins.</summary>
+    [Key(7)]
+    public int Bits { get; set; }
+}
+
+/// <summary>An item as the visitor menu names it ("Enchanted Sugar Cane x2"), with its count.</summary>
+[MessagePackObject]
+public class VisitorItemAmount
+{
+    public VisitorItemAmount() { }
+    public VisitorItemAmount(VisitorItemAmount other)
+    {
+        Name = other.Name;
+        Count = other.Count;
+    }
+
+    [Key(0)]
+    public string Name { get; set; } = "";
+    [Key(1)]
+    public int Count { get; set; } = 1;
 }
 
 [MessagePackObject]

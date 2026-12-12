@@ -267,10 +267,12 @@ public class PurchaseDiscountTests
         await new CollectionListener().Process(args);
     }
 
-    private static ChestView Inventory(int diamonds)
+    private static ChestView Inventory(int diamonds) => Inventory(Diamond, diamonds);
+
+    private static ChestView Inventory(string tag, int count)
     {
         var items = Enumerable.Range(0, 9).Select(_ => new Item()).ToList();
-        items.Add(new Item { Tag = Diamond, ItemName = Diamond, Count = diamonds });
+        items.Add(new Item { Tag = tag, ItemName = tag, Count = count });
         while (items.Count < 46)
             items.Add(new Item());
         return new ChestView { Name = "Crafting", Items = items };
@@ -310,6 +312,30 @@ public class PurchaseDiscountTests
         await new PurchaseListener().Process(ChatArgs(state, "[Bazaar] Bought 64x Enchanted Diamond for 10,240 coins!", T0.AddSeconds(16)));
 
         state.ItemsCollectedRecently[Diamond].Should().Be(26);
+    }
+
+    private const string Titanic = "TITANIC_EXP_BOTTLE";
+
+    /// <summary>
+    /// Batch-4 audit: bottles bought to drink for extra experiments looked like Experimentation Table rewards. Pins that the
+    /// purchase chat line resolves and discounts the bought bottle, while a bottle won afterwards still counts as a reward.
+    /// </summary>
+    [Test]
+    public async Task BoughtTitanicBottle_IsDiscounted_ButAWonOneStillCounts()
+    {
+        var state = new StateObject();
+        var items = new Mock<IItemsApi>();
+        items.Setup(i => i.ItemsSearchTermGetAsync("Titanic Experience Bottle", null, 0, default))
+            .ReturnsAsync([new SearchResult { Tag = Titanic, Text = "Titanic Experience Bottle" }]);
+        await View(state, Inventory(Titanic, 2), T0);
+
+        await new PurchaseListener().Process(ChatArgs(state,
+            "[Bazaar] Bought 1x Titanic Experience Bottle for 600,148 coins!", T0.AddSeconds(1), items));
+        await View(state, Inventory(Titanic, 3), T0.AddSeconds(2));
+        state.ItemsCollectedRecently.GetValueOrDefault(Titanic).Should().Be(0, "the bottle came from the bazaar");
+
+        await View(state, Inventory(Titanic, 4), T0.AddSeconds(90));
+        state.ItemsCollectedRecently.GetValueOrDefault(Titanic).Should().Be(1, "won from an experiment");
     }
 
     private const string Hyperion = "HYPERION";

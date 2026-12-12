@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using AwesomeAssertions;
 using NUnit.Framework;
 
@@ -65,6 +66,76 @@ public class RiftFarmingTasksTests
         Registry.PublicMethodTasks.Should().NotContain(task => task is WiltedBerberisFarmingTask);
         Registry.PublicMethodTasks.Should().Contain(task => task is RiftExportableCarrotsTask);
     }
+
+    /// <summary>Regression (batch-4 audit): 12.68M/h was published for Exportable Carrots from the formula with 0 tracked hours.</summary>
+    [Test]
+    public async Task ExportableCarrotsIsNotPublishedFromItsFormulaAlone()
+    {
+        var estimates = await CommunityEstimates(new());
+
+        estimates.Should().NotContain(e => e.TaskName == "Exportable Carrots");
+        estimates.Should().Contain(e => e.Source == "formula", "other tasks still publish their formula");
+    }
+
+    [Test]
+    public async Task ExportableCarrotsIsPublishedOnceHoursAreTracked()
+    {
+        var tracked = new BucketAggregate
+        {
+            WSeconds = 36_000, WPeriods = 20, ItemCounts = new() { ["EXPORTABLE_CARROTS"] = 6_400 },
+            Contributors = ["a", "b", "c"]
+        };
+
+        var estimates = await CommunityEstimates(new() { [("Exportable Carrots", StatScoreService.UnknownBucket)] = tracked });
+
+        estimates.Should().ContainSingle(e => e.TaskName == "Exportable Carrots").Which.Source.Should().NotBe("formula");
+    }
+
+    /// <summary>Review finding: a few tracked minutes must not bring the hidden formula back through the estimator's prior.</summary>
+    [Test]
+    public async Task ExportableCarrotsWithLittleDataIsNotPulledTowardTheFormula()
+    {
+        var thin = new BucketAggregate
+        {
+            WSeconds = 1_800, WPeriods = 3, ItemCounts = new() { ["EXPORTABLE_CARROTS"] = 100 },
+            Contributors = ["a", "b", "c"]
+        };
+
+        var estimates = await CommunityEstimates(new() { [("Exportable Carrots", StatScoreService.UnknownBucket)] = thin });
+
+        // measured: 200/h at 8,350 = 1.67M/h; with the formula prior it was about 9.9M/h
+        estimates.Single(e => e.TaskName == "Exportable Carrots").CoinsPerHour.Should().BeLessThan(2_000_000);
+    }
+
+    [Test]
+    public async Task ExportableCarrotsWithoutPeriodsSaysNothingIsTracked()
+    {
+        var result = await new RiftExportableCarrotsTask().Execute(EmptyParams());
+
+        result.ProfitPerHour.Should().Be(0);
+        result.Message.Should().Be("No Exportable Carrots data tracked yet.");
+    }
+
+    private static async Task<List<TaskEstimate>> CommunityEstimates(Dictionary<(string, byte), BucketAggregate> snapshot)
+    {
+        var aggregates = new TaskAggregateService(new Moq.Mock<global::Cassandra.ISession>().Object,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<TaskAggregateService>.Instance);
+        aggregates.SetSnapshotForTest(snapshot);
+        var prices = new Dictionary<string, double> { ["EXPORTABLE_CARROTS"] = 8_350, ["GRAND_EXP_BOTTLE"] = 4_400, ["ENCHANTED_DIAMOND"] = 1_000 };
+        return await Controllers.TaskControllerEstimatesTests.MakeEstimator(new TaskRegistry(), aggregates).GetCommunityEstimates(prices);
+    }
+
+    private static TaskParams EmptyParams() => new()
+    {
+        TestTime = System.DateTime.UtcNow,
+        ExtractedInfo = new Models.ExtractedInfo(),
+        Formatter = new SimpleTaskFormatProvider(),
+        Cache = new System.Collections.Concurrent.ConcurrentDictionary<System.Type, TaskParams.CalculationCache>(),
+        LocationProfit = new(),
+        Names = new(),
+        CleanPrices = new() { ["EXPORTABLE_CARROTS"] = 8_350 },
+        BazaarPrices = new()
+    };
 
     [Test]
     public void ExportableCarrotsNeedsTheHorsezookaAndNamesTheOtherUnlocks()

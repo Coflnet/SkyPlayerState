@@ -25,6 +25,8 @@ public abstract class BaseForagingTask : MethodTask
 /// <summary>The Torrhus zones without the Critter Safari minigame, shared by Helix Foraging and the Helix lathering hunt.</summary>
 internal static class TorrhusLandZones
 {
+    public static readonly HashSet<string> SafariZones = ["Critter Safari", "Critter Safari Entrance"];
+
     public static readonly string[] WithoutSafari =
     [
         "Torrhus Canyon", "Miria's Hut", "Pangolin Hideaway", "Torrhus Heights", "Spring Path", "Torrhus Springs",
@@ -81,7 +83,9 @@ public class FigForagingTask : BaseForagingTask
         ["FIG_LOG", "ENCHANTED_FIG_LOG", "TENDER_WOOD", "SHARD_CHAMELEON", "SHARD_HUMMINGBIRD"];
     protected override List<MethodDrop> FormulaDrops =>
     [
-        new("FIG_LOG", 20000), new("ENCHANTED_FIG_LOG", 150), new("MANGROVE_LOG", 500), new("TENDER_WOOD", 200)
+        // reseeded 2026-12-08 from the live community medians (181 h, 256 contributors): Fig Log 3,549/h, Enchanted Fig Log
+        // 1,797/h (compactors), Tender Wood 716/h. The Mangrove Log was foraging of the other tree carried in by mixed periods.
+        new("FIG_LOG", 3_500), new("ENCHANTED_FIG_LOG", 1_800), new("TENDER_WOOD", 700)
     ];
     protected override double ActionsPerHour => 20000;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Fig_Log";
@@ -112,7 +116,9 @@ public class MangroveForagingTask : BaseForagingTask
         ["MANGROVE_LOG", "ENCHANTED_MANGROVE_LOG", "VINESAP", "DEEP_ROOT", "SHARD_CHAMELEON", "SHARD_HUMMINGBIRD"];
     protected override List<MethodDrop> FormulaDrops =>
     [
-        new("MANGROVE_LOG", 3000), new("ENCHANTED_MANGROVE_LOG", 20), new("VINESAP", 40)
+        // reseeded 2026-12-08 from the live community medians (81 h, 131 contributors): Mangrove Log 2,155/h, Enchanted
+        // Mangrove Log 839/h (compactors), Vinesap 494/h
+        new("MANGROVE_LOG", 2_200), new("ENCHANTED_MANGROVE_LOG", 840), new("VINESAP", 500)
     ];
     protected override double ActionsPerHour => 3000;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Galatea";
@@ -140,6 +146,8 @@ public class HoneycombGatheringTask : BaseForagingTask
     protected override string MethodName => "Honeycomb Gathering";
     // Island key (Torrhus zones are Torrhus Canyon, Torrhus Heights, Miria's Hut, ... - see SkyblockZones).
     protected override HashSet<string> Locations => ["Torrhus"];
+    // The Critter Safari shares the island key: its runs (Hideonwall, Bluebird, ... shards) held 68% of this task's value.
+    protected override HashSet<string> ExcludedZones => TorrhusLandZones.SafariZones;
     protected override string Where => "Torrhus Canyon";
     protected override HashSet<string> DetectionItems =>
     [

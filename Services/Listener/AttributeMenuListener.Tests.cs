@@ -21,6 +21,7 @@ public class AttributeMenuListenerTests
                     Items = new List<Item>
                     {
                         new Item { ItemName = "§9Glacite Walker III", Description = "§7Enabled: §aYes" },
+                        new Item { ItemName = "§9Locked", Description = "§7Enabled: §cNo" },
                         new Item { ItemName = "§9Mana Pool Locked", Description = "§7Enabled: §cNo" }
                     }
                 }
