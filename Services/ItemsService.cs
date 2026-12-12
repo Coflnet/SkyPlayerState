@@ -43,7 +43,7 @@ namespace Coflnet.Sky.PlayerState.Services
             var table = cassandraService.GetSplitItemsTable(await cassandraService.GetSession());
             //var oldTable = cassandraService.GetItemsTable(await cassandraService.GetSession());
             var tags = cassandraItems.Select(i => i.Tag).Where(t => t != null).Distinct().Take(30).ToList();
-            var res = (await Task.WhenAll(cassandraItems.Select(item =>
+            var res = (await Task.WhenAll(cassandraItems.DistinctBy(i => (i.Tag, i.ItemId)).Select(item =>
             {
                 var tag = item.Tag;
                 var uuid = item.ItemId;

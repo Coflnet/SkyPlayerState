@@ -42,7 +42,8 @@ public class ItemIdAssignUpdate : UpdateListener
                     .GroupBy(e => e, comparer)
                     .Select(e => e.First()).ToDictionary(e => e, comparer), comparer);
         var foundLocal = unresolved.Select(s => localPresent.GetValueOrDefault(s)).Where(s => s != null).ToList()!;
-        var toSearchInDb = unresolved.Except(foundLocal, (IEqualityComparer<Item?>)comparer).ToList();
+        var toSearchInDb = unresolved.Where(item => !item.IdLookupMiss)
+            .Except(foundLocal, (IEqualityComparer<Item?>)comparer).ToList();
         itemIdSearchCount.Inc(toSearchInDb.Count);
         var itemsWithIds = toSearchInDb.Count > 0 ? await service.FindOrCreate(toSearchInDb!) : new List<Item>();
         itemIdCache.Cache(itemsWithIds);
