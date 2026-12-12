@@ -1,6 +1,5 @@
 using System.Linq;
 using System.Threading.Tasks;
-using Coflnet.Sky.Core;
 
 namespace Coflnet.Sky.PlayerState.Services;
 
@@ -30,9 +29,8 @@ public class SkillListener : UpdateListener
     private SkillService.Skill ParseSkill(Models.Item item)
     {
         var parts = item.ItemName.Split(' ');
-        if (parts.Length < 2)
+        if (parts.Length < 2 || !RomanLevel.TryParse(parts.Last(), out var level))
             return new SkillService.Skill() { Name = item.ItemName.Replace("§a", ""), Level = 0 };
-        var level = Roman.From(parts.Last());
         var name = string.Join(' ', parts.Take(parts.Length - 1)).Replace("§a", "");
         return new() { Name = name, Level = level };
     }
