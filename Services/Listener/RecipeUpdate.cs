@@ -4,12 +4,14 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using Cassandra;
 using Cassandra.Data.Linq;
 using Cassandra.Mapping;
 using Coflnet.Sky.Core;
 using Coflnet.Sky.Sniper.Client.Model;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
@@ -23,6 +25,8 @@ public class RecipeUpdate : UpdateListener
     // depends on it, so a failure here must never abort the update or block persistence.
     public override bool Optional => true;
 
+    private static readonly TimeSpan SealCheckTimeout = TimeSpan.FromSeconds(1);
+    private readonly MemoryCache sealChecks = new(new MemoryCacheOptions { SizeLimit = 2000 });
     private readonly HashSet<string> alreadyProcessed = new HashSet<string>();
     /// <inheritdoc/>
     public override async Task Process(UpdateArgs args)
@@ -41,10 +45,10 @@ public class RecipeUpdate : UpdateListener
         if (alreadyProcessed.Contains(args.msg.Chest.Name))
             return;
         var items = args.msg.Chest.Items.Take(9 * 5).Where(i => i.Tag != null);
-        if (await HasSealOfFamily(args.currentState.McInfo.Uuid, args))
+        if (!await CanConfirmUndiscountedPrices(args))
         {
-            Logger.LogWarning("Seal of the family detected, skipping npc cost extraction for {chestName} for player {playerId}", args.msg.Chest.Name, args.msg.PlayerId);
-            return; // prices are uncertain with seal of the family, skip this update
+            Logger.LogDebug("Skipping NPC cost extraction for {chestName} because undiscounted prices could not be confirmed for player {playerId}", args.msg.Chest.Name, args.msg.PlayerId);
+            return;
         }
         Logger.LogDebug("Extracting npc cost from {chestName} {items}", args.msg.Chest.Name, JsonConvert.SerializeObject(items, Formatting.Indented));
         foreach (var item in items)
@@ -129,63 +133,48 @@ public class RecipeUpdate : UpdateListener
         Logger.LogDebug("Checking book recipe with text: {text}", string.Join("\n", texts));
     }
 
-    /// <summary>
-    /// Check if the player has Seal of the Family in their profile
-    /// will return true by default on errors as the primary use is to ignore uncertain npc prices
-    /// </summary>
-    /// <param name="uuid"></param>
-    /// <param name="args"></param>
-    /// <returns></returns>
-    /// <exception cref="Exception"></exception>
-    private async Task<bool> HasSealOfFamily(Guid uuid, UpdateArgs args)
+    private async Task<bool> CanConfirmUndiscountedPrices(UpdateArgs args)
     {
-        var pricesApi = args.GetService<Api.Client.Api.IPricesApi>();
-        var profileClient = new RestClient(args.GetService<IConfiguration>()["PROFILE_BASE_URL"] ?? throw new Exception("PROFILE_BASE_URL not configured"));
-        var museumJson = await profileClient.ExecuteAsync(new RestRequest($"/api/profile/{uuid.ToString("n")}/current?maxAge={DateTime.UtcNow.AddDays(-1):yyyy-MM-ddTHH:mm:ssZ}"));
-        Api.Client.Model.Member profile;
-        try
-        {
-            profile = ReadProfile(museumJson.Content);
-        }
-        catch (System.Exception ex)
-        {
-            // This must not abort the whole inventory update (which would skip persisting the player's
-            // state), so fall back to the documented default of "true" - it only suppresses uncertain
-            // npc price extraction.
-            args.GetService<ILogger<RecipeUpdate>>()?.LogWarning(ex, "Could not deserialize profile for uuid {Uuid} when checking seal of family, assuming present.", uuid);
-            return true;
-        }
-        if (profile == null)
-        {
-            args.GetService<ILogger<RecipeUpdate>>()?.LogWarning("Profile for uuid {Uuid} returned null when checking seal of family.", uuid);
-            return true;
-        }
+        var state = args.currentState;
+        var uuid = state.McInfo.Uuid;
+        var switchedAt = ReceivedAtGuard.LastProfileSwitch(state);
+        if (uuid == Guid.Empty || args.msg.ReceivedAt < switchedAt)
+            return false;
+        var profile = state.ExtractedInfo?.CurrentProfileId ?? Guid.Empty;
+        var key = (uuid, profile, switchedAt);
+        if (sealChecks.TryGetValue(key, out bool confirmed))
+            return confirmed;
 
-        var items = await pricesApi.ApiProfileItemsPostAsync(profile);
-        if (items == null)
-        {
-            args.GetService<ILogger<RecipeUpdate>>()?.LogWarning("Prices API returned null items for profile {Uuid} when checking seal of family.", uuid);
-            return true;
-        }
-
-        // Safely check nested collections for nulls
-        try
-        {
-            if (!items.Any(i => i.Value?.Any(it => it != null) ?? false))
-            {
-                // api access to the inventories is disabled, the seal can not be ruled out
-                args.GetService<ILogger<RecipeUpdate>>()?.LogInformation("No items on profile {Uuid} when checking seal of family, assuming present.", uuid);
-                return true;
-            }
-            return items.Any(i => (i.Value?.Any(it => it != null && it.Tag == "SEAL_OF_THE_FAMILY") ?? false));
-        }
-        catch (System.Exception ex)
-        {
-            args.GetService<ILogger<RecipeUpdate>>()?.LogError(ex, "Error while checking seal of the family for uuid {Uuid}.", uuid);
-            return true;
-        }
+        confirmed = await CheckSealOfFamily(args, uuid, profile);
+        // Cache an active-profile fallback only when it suppresses extraction.
+        if (profile != Guid.Empty || !confirmed)
+            sealChecks.Set(key, confirmed, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(1) });
+        return confirmed;
     }
 
+    private async Task<bool> CheckSealOfFamily(UpdateArgs args, Guid uuid, Guid profile)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(SealCheckTimeout);
+            using var profileClient = new RestClient(args.GetService<IConfiguration>()["PROFILE_BASE_URL"] ?? throw new Exception("PROFILE_BASE_URL not configured"));
+            var profileId = profile == Guid.Empty ? "current" : profile.ToString("N");
+            var request = new RestRequest($"/api/profile/{uuid:N}/{profileId}?maxAge={DateTime.UtcNow.AddDays(-1):yyyy-MM-ddTHH:mm:ssZ}");
+            var response = await profileClient.ExecuteAsync(request, timeout.Token).WaitAsync(timeout.Token);
+            if (!response.IsSuccessful || response.Content == null || ReadProfile(response.Content) is not { } member)
+                return false;
+
+            var pricesApi = args.GetService<Api.Client.Api.IPricesApi>();
+            var items = await pricesApi.ApiProfileItemsPostAsync(member, cancellationToken: timeout.Token).WaitAsync(timeout.Token);
+            return items != null && items.Any(i => i.Value?.Any(it => it != null) ?? false)
+                && !items.Any(i => i.Value?.Any(it => it?.Tag == "SEAL_OF_THE_FAMILY") ?? false);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not check for Seal of the Family for player {Uuid} profile {Profile}", uuid, profile);
+            return false;
+        }
+    }
 
     /// <summary>
     /// The generated Member model marks fields as required that most profiles do not have

@@ -22,10 +22,14 @@ public class TaskPeriodFolderRealizedTests
     {
         public List<(string player, string task, long value)> Realized = new();
         public bool FailRealized;
+        public string? FailingStat;
         public FakeAggregates() : base(new Moq.Mock<global::Cassandra.ISession>().Object,
             NullLogger<TaskAggregateService>.Instance) { }
         public override Task<TaskPlayerStatRow> GetPlayerStat(string playerUuid, string task) => System.Threading.Tasks.Task.FromResult<TaskPlayerStatRow>(null);
-        public override System.Threading.Tasks.Task UpsertPlayerStat(TaskPlayerStatRow row) => System.Threading.Tasks.Task.CompletedTask;
+        public override System.Threading.Tasks.Task UpsertPlayerStat(TaskPlayerStatRow row)
+            => row.TaskName == FailingStat
+                ? System.Threading.Tasks.Task.FromException(new InvalidOperationException(row.TaskName))
+                : System.Threading.Tasks.Task.CompletedTask;
         public override System.Threading.Tasks.Task AddRealized(string playerUuid, string task, DateTime foldTime, long value)
         {
             if (FailRealized)
@@ -90,14 +94,37 @@ public class TaskPeriodFolderRealizedTests
         aggregates.Realized.Should().BeEmpty();
     }
 
-    [Test]
-    public async Task LedgerFailure_DoesNotCountAsFoldError()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task LedgerFailureReachesTheCaller(bool lateReward)
     {
         var (folder, aggregates) = Make();
         aggregates.FailRealized = true;
         var errors = FoldMetrics.CountOf(Task, FoldMetrics.Error);
-        await folder.Fold(Session(10, new() { ["X"] = 3 }), new StateObject(), Prices);
-        FoldMetrics.CountOf(Task, FoldMetrics.Error).Should().Be(errors);
+        var outcome = lateReward ? FoldMetrics.LateReward : FoldMetrics.Folded;
+        var successes = FoldMetrics.CountOf(Task, outcome);
+        var period = Session(10, new() { ["X"] = 3 });
+        var state = new StateObject();
+
+        await FluentActions.Awaiting(() => lateReward ? folder.FoldLateReward(period, state, Prices) : folder.Fold(period, state, Prices))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("scylla down");
+
+        FoldMetrics.CountOf(Task, FoldMetrics.Error).Should().Be(errors + 1);
+        FoldMetrics.CountOf(Task, outcome).Should().Be(successes);
+    }
+
+    [TestCase("Sludge Mining")]
+    [TestCase("Sludge Mining (Gem Mixture)")]
+    public async Task PrimaryAndDerivedStatFailuresReachTheCaller(string failingStat)
+    {
+        var (folder, aggregates) = Make();
+        aggregates.FailingStat = failingStat;
+        var period = Session(20, new() { ["SLUDGE_JUICE"] = 100 });
+        period.DetectedTask = "Sludge Mining";
+        period.Location = "Jungle";
+
+        await FluentActions.Awaiting(() => folder.Fold(period, new StateObject(), new() { ["SLUDGE_JUICE"] = 10 }))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage(failingStat);
     }
 
     [Test]

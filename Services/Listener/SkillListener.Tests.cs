@@ -1,5 +1,12 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
+using Cassandra;
+using Cassandra.Data.Linq;
+using Coflnet.Sky.PlayerState.Models;
+using Moq;
 using Coflnet.Sky.PlayerState.Tests;
 using AwesomeAssertions;
 using Newtonsoft.Json;
@@ -9,6 +16,63 @@ namespace Coflnet.Sky.PlayerState.Services;
 
 public class SkillListenerTest
 {
+    [Test]
+    public async Task WritesOnePlayerBatchAndClaimsTheUpdateOnlyAfterSuccess()
+    {
+        using var cluster = Cluster.Builder().AddContactPoint("127.0.0.1").Build();
+        var session = new Mock<ISession>();
+        session.SetupGet(s => s.Cluster).Returns(cluster);
+        session.SetupGet(s => s.BinaryProtocolVersion).Returns(4);
+        var batches = new List<BatchStatement>();
+        session.Setup(s => s.ExecuteAsync(It.IsAny<IStatement>(), It.IsAny<string>()))
+            .Returns<IStatement, string>((statement, _) =>
+            {
+                batches.Add((BatchStatement)statement);
+                return batches.Count == 1 ? Task.FromException<RowSet>(new InvalidOperationException("write failed")) : Task.FromResult(new RowSet());
+            });
+        // Bypass schema creation so the real batch can run without a Cassandra cluster.
+        var skills = (SkillService)RuntimeHelpers.GetUninitializedObject(typeof(SkillService));
+        typeof(SkillService).GetField("skillTable", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(skills, new Table<SkillService.Skill>(session.Object));
+        var player = Guid.NewGuid();
+        var receivedAt = DateTime.UtcNow;
+        var state = new StateObject { McInfo = new McInfo { Uuid = player } };
+        state.DataReceivedAt[ReceivedAtGuard.Skills] = receivedAt.AddSeconds(-1);
+        var args = new MockedUpdateArgs
+        {
+            currentState = state,
+            msg = new UpdateMessage
+            {
+                ReceivedAt = receivedAt,
+                Chest = new ChestView
+                {
+                    Name = "Your Skills",
+                    Items = Enumerable.Range(0, 18).Select(_ => new Item()).Concat([
+                        new Item { ItemName = "§aMining IV" }, new Item { ItemName = "§aFarming III" }, new Item { ItemName = "§aMining I" }
+                    ]).ToList()
+                }
+            }
+        };
+        args.AddService(skills);
+        var listener = new SkillListener();
+
+        await FluentActions.Awaiting(() => listener.Process(args)).Should().ThrowAsync<InvalidOperationException>();
+        state.DataReceivedAt[ReceivedAtGuard.Skills].Should().Be(receivedAt.AddSeconds(-1));
+        await listener.Process(args);
+        state.DataReceivedAt[ReceivedAtGuard.Skills].Should().Be(receivedAt);
+        args.msg.ReceivedAt = receivedAt.AddMilliseconds(-500);
+        await listener.Process(args);
+
+        batches.Should().HaveCount(2);
+        foreach (var batch in batches)
+        {
+            batch.BatchType.Should().Be(BatchType.Unlogged);
+            batch.Statements.Cast<SimpleStatement>().Select(s => s.QueryValues)
+                .Select(values => (values.OfType<Guid>().Single(), values.OfType<string>().Single(), values.OfType<int>().Single()))
+                .Should().Equal((player, "Mining", 1), (player, "Farming", 3));
+        }
+    }
+
     [Test]
     public void Parse()
     {

@@ -23,6 +23,7 @@ public class PlayerDataDeletionService
     private readonly SkillService skillService;
     private readonly TrackedProfitService trackedProfitService;
     private readonly IBazaarProfitTracker bazaarProfitTracker;
+    private readonly Tasks.PeriodQueue periods;
     private readonly Tasks.TaskAggregateService taskAggregateService;
     private readonly ICoinCounterService coinCounterService;
     private readonly ITransactionService transactionService;
@@ -42,6 +43,7 @@ public class PlayerDataDeletionService
         TrackedProfitService trackedProfitService,
         IBazaarProfitTracker bazaarProfitTracker,
         Tasks.TaskAggregateService taskAggregateService,
+        Tasks.PeriodQueue periods,
         ICoinCounterService coinCounterService,
         ITransactionService transactionService,
         PlayerStateBackgroundService backgroundService,
@@ -62,6 +64,7 @@ public class PlayerDataDeletionService
         this.skillService = skillService;
         this.trackedProfitService = trackedProfitService;
         this.bazaarProfitTracker = bazaarProfitTracker;
+        this.periods = periods;
         this.taskAggregateService = taskAggregateService;
         this.coinCounterService = coinCounterService;
         this.transactionService = transactionService;
@@ -91,6 +94,8 @@ public class PlayerDataDeletionService
                 throw new CoflnetException("uuid_mismatch",
                     $"The uuid {playerUuid} does not match the uuid {state.McInfo.Uuid} stored for player {playerId}, refusing to delete");
         }
+        if (playerUuid != Guid.Empty)
+            await periods.CancelPlayer(playerUuid);
         // Keep the profile IDs available until every partition is deleted, including on retry.
         if (playerUuid != Guid.Empty)
             await storageService.DeleteStorage(playerUuid, summary.ProfileIds.Append(Guid.Empty));

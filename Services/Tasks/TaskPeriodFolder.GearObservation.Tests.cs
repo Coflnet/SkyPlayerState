@@ -32,7 +32,13 @@ public class TaskPeriodFolderGearObservationTests
     private class RecordingSink : IGearObservationSink
     {
         public List<GearFoldInput> Recorded = new();
-        public void Record(GearFoldInput input) => Recorded.Add(input);
+        public Func<Task>? AfterRecord;
+
+        public Task RecordAsync(GearFoldInput input)
+        {
+            Recorded.Add(input);
+            return AfterRecord?.Invoke() ?? Task.CompletedTask;
+        }
         public Task DeletePlayer(Guid playerUuid) => Task.CompletedTask;
     }
 
@@ -73,6 +79,26 @@ public class TaskPeriodFolderGearObservationTests
         input.ItemValue.Should().Be(3000);
         input.CommonCoins.Should().Be(3000);
         input.Info.Should().BeSameAs(state.ExtractedInfo);
+    }
+
+    [Test]
+    public async Task FoldAwaitsTheGearWriteAndPropagatesItsFailure()
+    {
+        var (folder, sink, _) = Make();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var write = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        sink.AfterRecord = () =>
+        {
+            started.SetResult();
+            return write.Task;
+        };
+
+        var fold = folder.Fold(Session(20), new StateObject(), Prices);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        fold.IsCompleted.Should().BeFalse();
+        write.SetException(new InvalidOperationException("gear write failed"));
+
+        await FluentActions.Awaiting(() => fold).Should().ThrowAsync<InvalidOperationException>().WithMessage("gear write failed");
     }
 
     [Test]

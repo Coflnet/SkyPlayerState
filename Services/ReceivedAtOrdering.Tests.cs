@@ -489,6 +489,8 @@ public class ReceivedAtOrderingTests
         var items = Slots(54, (19, new Item { ItemName = "§aFarming V" }));
         await ((Func<Task>)(() => new SkillListener().Process(Update(state, "Your Skills", items, Newer)))).Should().ThrowAsync<Exception>().WithMessage("*SkillService*");
 
+        (state.DataReceivedAt?.ContainsKey(ReceivedAtGuard.Skills) == true).Should().BeFalse("the failed write must be retriable");
+        ReceivedAtGuard.TryClaim(state, ReceivedAtGuard.Skills, Newer); // simulate a successful retry
         await new SkillListener().Process(Update(state, "Your Skills", items, Older));
         var inOrder = () => new SkillListener().Process(Update(state, "Your Skills", items, Newer.AddSeconds(1)));
 

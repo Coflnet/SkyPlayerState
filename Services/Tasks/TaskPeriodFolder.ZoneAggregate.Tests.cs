@@ -19,6 +19,8 @@ public class TaskPeriodFolderZoneAggregateTests
     {
         public FakeAggregates() : base(new Moq.Mock<global::Cassandra.ISession>().Object, NullLogger<TaskAggregateService>.Instance) { }
         public TaskPlayerStatRow Stat { get; set; }
+        public override System.Threading.Tasks.Task AddRealized(string playerUuid, string task, DateTime foldTime, long value)
+            => System.Threading.Tasks.Task.CompletedTask;
         public override Task<TaskPlayerStatRow> GetPlayerStat(string playerUuid, string task) => System.Threading.Tasks.Task.FromResult(Stat);
         public override System.Threading.Tasks.Task UpsertPlayerStat(TaskPlayerStatRow row) => System.Threading.Tasks.Task.CompletedTask;
     }

@@ -221,6 +221,9 @@ public class Startup
         services.AddSingleton<Services.Gear.GearModelService>();
         services.AddHostedService<Services.Gear.GearModelRefresher>();
         services.AddHostedService<Tasks.TaskAggregateFlusher>();
+        services.AddSingleton<Tasks.PeriodQueue>();
+        if (Configuration["MIGRATOR"] != "true")
+            services.AddHostedService(p => p.GetRequiredService<Tasks.PeriodQueue>());
         services.AddHostedService<Tasks.CopperValueRefresher>();
         // exports whether SkyBlock is in maintenance, when no updates can arrive (consume-rate alerts gate on it)
         services.AddHttpClient(Services.SkyblockStatusMonitor.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(10));

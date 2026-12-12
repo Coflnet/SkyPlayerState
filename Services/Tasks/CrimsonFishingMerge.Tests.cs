@@ -204,6 +204,8 @@ public class CrimsonFishingMergeTests
         {
         }
 
+        public override System.Threading.Tasks.Task AddRealized(string playerUuid, string task, DateTime foldTime, long value)
+            => System.Threading.Tasks.Task.CompletedTask;
         public override Task<TaskPlayerStatRow> GetPlayerStat(string playerUuid, string task)
         {
             StatTasks.Add(task);
