@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Threading.Tasks;
 using Coflnet.Sky.PlayerState.Services;
 using Microsoft.Extensions.Logging;
@@ -11,7 +12,10 @@ public class KatInventoryListener : UpdateListener
         if (args.msg.Chest?.Name != "Pet Sitter")
             return;
 
-        if (!(args.msg.Chest.Items[13].ItemName?.Contains("Lvl") ?? false))
+        if (!ReceivedAtGuard.TryClaim(args, ReceivedAtGuard.KatStatus))
+            return;
+
+        if (!(args.msg.Chest.Items?.ElementAtOrDefault(13)?.ItemName?.Contains("Lvl") ?? false))
         {
             args.GetService<ILogger<KatInventoryListener>>()
                 .LogInformation("Kat empty for {PlayerId}", args.currentState.PlayerId);

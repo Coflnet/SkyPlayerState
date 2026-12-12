@@ -25,6 +25,9 @@ public class TaskPeriodFolder
     private readonly ILogger<TaskPeriodFolder> logger;
     private readonly Services.Gear.IGearObservationSink gearObservations;
     private readonly UndeclaredDropLog undeclaredLog;
+    private readonly SkyblockEventClock eventClock;
+    /// <summary>Numeric item id of a tag, 0 when unknown; transactions only carry the id.</summary>
+    private readonly Func<string, long> idOfTag;
 
     private const double RarePriceThreshold = 1_000_000;
     private const double RareAppearanceRatio = 0.05;
@@ -33,9 +36,12 @@ public class TaskPeriodFolder
 
     public TaskPeriodFolder(TaskAggregateService aggregates, StatScoreService statScore, TaskRegistry registry,
         CoinValueRegistry coinValues, ITransactionService transactions, ILogger<TaskPeriodFolder> logger,
-        Services.Gear.IGearObservationSink gearObservations = null)
+        Services.Gear.IGearObservationSink gearObservations = null, SkyblockEventClock eventClock = null,
+        Core.ItemDetails itemDetails = null)
     {
+        idOfTag = itemDetails == null ? _ => 0 : tag => ItemIdWithoutFallback(itemDetails, tag);
         this.gearObservations = gearObservations;
+        this.eventClock = eventClock;
         this.aggregates = aggregates;
         this.statScore = statScore;
         this.registry = registry;
@@ -44,6 +50,10 @@ public class TaskPeriodFolder
         this.logger = logger;
         undeclaredLog = new UndeclaredDropLog(logger);
     }
+
+    /// <summary>Cached id of a tag; 0 when not cached, unlike GetItemIdForTag this never does a blocking http/db lookup.</summary>
+    private static long ItemIdWithoutFallback(Core.ItemDetails itemDetails, string tag)
+        => itemDetails.TagLookup != null && itemDetails.TagLookup.TryGetValue(tag, out var id) ? id : 0;
 
     /// <summary>
     /// Confidence ramp: 0 below 2 minutes, 0.5 at 5 minutes, 1.0 at 30 minutes.
@@ -58,8 +68,30 @@ public class TaskPeriodFolder
     /// <summary>
     /// Fold a flushed, already classified period. No-op when unclassified or filtered out.
     /// </summary>
-    public Task Fold(Period period, StateObject state, Dictionary<string, double> prices)
-        => FoldCore(period, state, prices, false);
+    public async Task Fold(Period period, StateObject state, Dictionary<string, double> prices)
+    {
+        foreach (var part in FoldParts(period, prices))
+            await FoldCore(part, state, prices, false);
+    }
+
+    /// <summary>
+    /// The parts the classified task splits <paramref name="period"/> into (<see cref="MethodTask.FoldParts"/>: a Critter
+    /// Safari loot share run, one part per biome), each folded as a period of its own task; the period itself when the task
+    /// does not split it or the split fails.
+    /// </summary>
+    private IReadOnlyList<Period> FoldParts(Period period, Dictionary<string, double> prices)
+    {
+        try
+        {
+            var task = period.DetectedTask == null ? null : registry.GetByName(RetiredTasks.Current(period.DetectedTask)) as MethodTask;
+            return task?.FoldParts(period, tag => TaskEstimator.UnitValue(tag, prices)) ?? [period];
+        }
+        catch (Exception e)
+        {
+            logger.LogError(e, "failed to split period of task {task}", period.DetectedTask);
+            return [period];
+        }
+    }
 
     /// <summary>
     /// Fold a reward-only period the listener credited to the task that earned it (see
@@ -71,10 +103,25 @@ public class TaskPeriodFolder
     public Task FoldLateReward(Period period, StateObject state, Dictionary<string, double> prices)
         => FoldCore(period, state, prices, true);
 
+    /// <summary>Name of the unregistered Critter Safari loot share task (see <see cref="CritterSafariPartyTask"/>); its loot is split by biome now.</summary>
+    internal const string RetiredLootShareTask = "Critter Safari Party (Loot Share)";
+
+    /// <summary>A session still saved under a retired name without a successor has no task to fold into: drop it.</summary>
+    private bool IsDroppedRetiredTask(string task)
+    {
+        if (!string.Equals(task, RetiredLootShareTask, StringComparison.OrdinalIgnoreCase))
+            return false;
+        logger.LogInformation("dropping period of retired task {task}", task);
+        return true;
+    }
+
     private async Task FoldCore(Period period, StateObject state, Dictionary<string, double> prices, bool lateReward)
     {
         using var span = TaskTelemetry.Source.StartActivity("task-period-fold");
-        var task = period.DetectedTask;
+        // a session still running under a retired task's name at deploy time folds into its successor
+        var task = RetiredTasks.Current(period.DetectedTask);
+        if (IsDroppedRetiredTask(task))
+            return;
         double metricMinutes = 0;
         try
         {
@@ -106,7 +153,8 @@ public class TaskPeriodFolder
             await coinValues.EnsureFresh();
 
             // subtract items received from other players / market during the window
-            var owned = await SubtractExternalItems(period, span, methodTask);
+            var received = await ReceivedItems(period);
+            var owned = SubtractReceived(FilterOwnedItems(period.ItemsCollected, methodTask), received, idOfTag, span);
             if (owned.Count == 0)
             {
                 span?.SetTag("dropped", "no_owned_items");
@@ -182,7 +230,11 @@ public class TaskPeriodFolder
                 TaskEstimator.ItemValues(weightedItemCounts, prices), span?.TraceId.ToString(),
                 rareItemCoins: RareRepricing.Scaled(rareItemCoins, weight),
                 undeclaredItemCoins: WeightedValues(undeclared, weight),
-                rareItemCounts: RareRepricing.Scaled(rareItemCounts, weight));
+                rareItemCounts: RareRepricing.Scaled(rareItemCounts, weight),
+                commonCoins: TaskEstimator.LiveValue(weightedItemCounts, prices));
+            if (!lateReward)
+                AddEventShares(task, bucket, bucketAgg, period, SubtractReceived(EventCandidates(period), received, idOfTag, null),
+                    methodTask, seconds, weight, prices, span);
 
             // a promoted undeclared tag counts like a rare drop in the personal rate too (untraced, at face value), the
             // others stay out of it
@@ -193,8 +245,10 @@ public class TaskPeriodFolder
                 gearObservations?.Record(new Services.Gear.GearFoldInput(period, task, bucket, seconds, weight,
                     commonValue * winsorScale, rareCoins + promotedCoins, itemValue + promotedCoins, state?.ExtractedInfo));
 
-            if (!lateReward)
-                AddZoneShares(task, period, weight, winsorScale);
+            if (lateReward)
+                AddLateRewardZoneShare(task, period, weight, itemValue + promotedCoins);
+            else
+                AddZoneShares(task, period, weight * ZoneTimeScale(period, minutes), weight, winsorScale * (1 - NotOwnedShare(period, owned, prices)));
 
             FoldMetrics.Record(task, lateReward ? FoldMetrics.LateReward : FoldMetrics.Folded, seconds, itemValue + promotedCoins);
             await RecordRealized(period.PlayerUuid, task, itemValue + realizedExtra);
@@ -208,6 +262,24 @@ public class TaskPeriodFolder
                 FoldMetrics.Record(task, FoldMetrics.Error, metricMinutes * 60, 0);
             logger.LogError(e, "failed to fold period for task {task}", period.DetectedTask);
         }
+    }
+
+    /// <summary>
+    /// Keeps the event drops the owned items left out (see <see cref="EventOnlyLoot"/>) in the task's event pools, with the
+    /// seconds the events ran during the period, at the period's ramp weight. Only for periods folded into the rate: the
+    /// bonus is measured over the same time as the rate it is added to. Late rewards have no time and are skipped.
+    /// </summary>
+    private void AddEventShares(string task, byte bucket, BucketAggregate bucketAgg, Period period, Dictionary<string, int> items,
+        MethodTask methodTask, double seconds, double weight, Dictionary<string, double> prices, Activity span)
+    {
+        // never waits for the mayor service: a mayor that is not loaded yet is unknown, and an uncertain window adds nothing
+        var mayor = eventClock?.LoadedMayor();
+        var shares = EventCapture.Of(period, items, methodTask, seconds, mayor);
+        shares = EventCapture.Winsorized(shares, methodTask, bucketAgg, prices, WinsorFactor, WinsorMinBucketHours);
+        if (shares.Count == 0)
+            return;
+        span?.SetTag("event_shares", string.Join(",", shares.Select(e => $"{e.EventKey}:{e.Seconds:0}s:{e.Loot.Count}")));
+        aggregates.AddEventContribution(task, bucket, period.PlayerUuid, shares, weight);
     }
 
     /// <summary>
@@ -235,11 +307,31 @@ public class TaskPeriodFolder
     }
 
     /// <summary>
+    /// The share of the period's raw positive item value the fold did not keep as the task's own (event drops, claim
+    /// loot, purchases, supplies, unpromoted rare finds). The zone values were summed over the raw items when the
+    /// session was recorded, so they scale by what remains to agree with the task's rate.
+    /// </summary>
+    private double NotOwnedShare(Period period, Dictionary<string, int> owned, Dictionary<string, double> prices)
+    {
+        if (period.ItemsCollected == null)
+            return 0;
+        double total = 0, dropped = 0;
+        foreach (var (tag, count) in period.ItemsCollected.Where(e => e.Value > 0))
+        {
+            var unit = coinValues.Value(tag, prices);
+            total += unit * count;
+            dropped += unit * (count - Math.Min(count, owned.GetValueOrDefault(tag)));
+        }
+        return total > 0 ? Math.Clamp(dropped / total, 0, 1) : 0;
+    }
+
+    /// <summary>
     /// Adds the session's per zone time and coin value to the "best spot" aggregate. Only reached for a
     /// period the estimate itself folded (not too short, not AFK, not a late reward which has no time), with
-    /// the same ramp weight and the winsor scale of the common pool, so the zone data stays consistent with it.
+    /// the same ramp weight and the winsor scale of the common pool, so the zone data stays consistent with it. The seconds
+    /// carry <paramref name="secondsWeight"/>: the ramp weight times <see cref="ZoneTimeScale"/>.
     /// </summary>
-    private void AddZoneShares(string task, Period period, double weight, double winsorScale)
+    private void AddZoneShares(string task, Period period, double secondsWeight, double weight, double winsorScale)
     {
         if (period.ZoneSeconds == null || weight <= 0)
             return;
@@ -249,10 +341,40 @@ public class TaskPeriodFolder
                 continue;
             var zoneValue = period.ZoneValue?.GetValueOrDefault(zone) ?? 0;
             // winsorizing only caps positive value; a negative (cost) share is never scaled
-            aggregates.AddZoneContribution(task, zone, period.PlayerUuid, zoneSeconds * weight,
+            aggregates.AddZoneContribution(task, zone, period.PlayerUuid, zoneSeconds * secondsWeight,
                 (zoneValue > 0 ? zoneValue * winsorScale : zoneValue) * weight);
         }
     }
+
+    /// <summary>
+    /// How much longer the task counts the period than it lasted (<see cref="MethodTask.EffectiveDuration(Period)"/>: a claim
+    /// or a trap collection stands for the time its reward took to earn). The zone seconds stretch the same way, so a zone's
+    /// rate is per hour of the same time as the task's rate, not per second of collecting.
+    /// </summary>
+    internal static double ZoneTimeScale(Period period, double minutes)
+    {
+        var actual = (period.EndTime - period.StartTime).TotalMinutes;
+        return actual > 0 && minutes > actual ? minutes / actual : 1;
+    }
+
+    /// <summary>
+    /// Credits a late reward's value to the zone it is attributed to, without time and without counting the claimer as a
+    /// zone contributor. Only a chest claim re-attributed to a Catacombs floor or Kuudra tier zone
+    /// (<see cref="KuudraRewardAttribution.ResolveLocation"/>) qualifies: it carries most of the run's value (Kuudra T5
+    /// essence 76%) and its zone is the run's own. A reward-only hand-in (Galatea coupons) keeps the hand-in NPC's
+    /// location, which says nothing about where the work was done, so it adds no zone share. Same ramp weight as the
+    /// counts, no winsorizing (as for the counts).
+    /// </summary>
+    private void AddLateRewardZoneShare(string task, Period period, double weight, double itemValue)
+    {
+        if (weight <= 0 || itemValue <= 0 || !IsFloorOrTierZone(period.Location))
+            return;
+        var zone = TaskSessionService.ZoneKey(period.Location);
+        aggregates.AddZoneContribution(task, zone, null, 0, itemValue * weight);
+    }
+
+    private static bool IsFloorOrTierZone(string location)
+        => DungeonRewardAttribution.IsFloorZone(location) || KuudraRewardAttribution.IsTierZone(location);
 
     /// <summary>
     /// Folds a contribution for every task that declares <see cref="MethodTask.DerivedFrom"/> ==
@@ -292,7 +414,7 @@ public class TaskPeriodFolder
 
                 aggregates.AddContribution(derivedName, derivedBucket, playerUuid, seconds * weight, weightedDerivedCounts,
                     0, 0, derivedGrossValue * weight, TaskEstimator.ItemValues(weightedDerivedCounts, prices),
-                    span?.TraceId.ToString());
+                    span?.TraceId.ToString(), commonCoins: TaskEstimator.LiveValue(weightedDerivedCounts, prices));
 
                 await UpdatePlayerStat(playerUuid, derivedName, seconds, derivedCounts, 0, 0, derivedGrossValue, minutes, prices);
                 span?.SetTag($"derived_value_{derivedName}", derivedGrossValue);
@@ -546,42 +668,85 @@ public class TaskPeriodFolder
     /// economic activity (see Fold's isRare guard and MethodTask.ComputeFromPlayerData's Costs split
     /// for how the rest of the pipeline keeps them out of the rare-drop pool and user-facing Drops).
     /// </summary>
-    private async Task<Dictionary<string, int>> SubtractExternalItems(Period period, Activity span, MethodTask methodTask)
+    internal async Task<List<Transaction>> ReceivedItems(Period period)
     {
-        var result = FilterOwnedItems(period.ItemsCollected, methodTask);
         try
         {
             if (!Guid.TryParse(period.PlayerUuid, out var uuid))
-                return result;
+                return [];
             var window = period.EndTime - period.StartTime;
             var txns = await transactions.GetTransactions(uuid, window, period.EndTime);
-            var received = txns.Where(t =>
+            // Only trades: bazaar and auction purchases are already taken off the tracked counts through their chat line
+            // (PurchaseListener -> PurchaseDiscount.ApplyChatPurchase/ApplyAuctionPurchase) and the product page guard,
+            // subtracting their receipts too would discount the same purchase twice.
+            return txns.Where(t =>
                 t.Type.HasFlag(Transaction.TransactionType.RECEIVE) &&
-                (t.Type.HasFlag(Transaction.TransactionType.TRADE)
-                 || t.Type.HasFlag(Transaction.TransactionType.BAZAAR)
-                 || t.Type.HasFlag(Transaction.TransactionType.AH)));
-            var subtracted = 0;
-            // transactions are keyed by numeric item id; only usable when the collected
-            // map also carries that id. Best effort: match by item id string form.
-            foreach (var t in received)
-            {
-                var key = t.ItemId.ToString();
-                if (result.TryGetValue(key, out var have))
-                {
-                    var newVal = Math.Max(0, have - (int)t.Amount);
-                    if (newVal == 0) result.Remove(key); else result[key] = newVal;
-                    subtracted++;
-                }
-            }
-            if (subtracted > 0)
-                span?.SetTag("external_subtracted", subtracted);
+                t.Type.HasFlag(Transaction.TransactionType.TRADE)).ToList();
         }
         catch (Exception e)
         {
             logger.LogError(e, "failed to subtract external items for {player}", period.PlayerUuid);
+            return [];
         }
-        return result;
     }
+
+    /// <summary>
+    /// Takes the received amounts off <paramref name="items"/> (changed in place and returned, positive counts never below zero, non-positive counts such as compaction inputs and costs are left alone). Transactions
+    /// carry a numeric item id while the map is keyed by tag, so the id of every tag of the map is resolved with
+    /// <paramref name="idOfTag"/> (0 or an exception, as for pseudo items, skips the tag).
+    /// </summary>
+    internal static Dictionary<string, int> SubtractReceived(Dictionary<string, int> items, IEnumerable<Transaction> received,
+        Func<string, long> idOfTag, Activity span)
+    {
+        var receipts = received.ToList();
+        if (receipts.Count == 0)
+            return items;
+        var tagById = TagsById(items.Where(i => i.Value > 0).Select(i => i.Key), idOfTag);
+        var subtracted = 0;
+        foreach (var t in receipts)
+        {
+            if (!tagById.TryGetValue(t.ItemId, out var key) || !items.TryGetValue(key, out var have) || have <= 0)
+                continue;
+            var newVal = Math.Max(0, have - (int)t.Amount);
+            if (newVal == 0) items.Remove(key); else items[key] = newVal;
+            subtracted++;
+        }
+        if (subtracted > 0)
+            span?.SetTag("external_subtracted", subtracted);
+        return items;
+    }
+
+    private static Dictionary<long, string> TagsById(IEnumerable<string> tags, Func<string, long> idOfTag)
+    {
+        var tagById = new Dictionary<long, string>();
+        foreach (var tag in tags.Where(t => !PseudoItems.IsPseudo(t)))
+        {
+            var id = IdOrZero(tag, idOfTag);
+            if (id != 0)
+                tagById[id] = tag;
+        }
+        return tagById;
+    }
+
+    private static long IdOrZero(string tag, Func<string, long> idOfTag)
+    {
+        try
+        {
+            return idOfTag(tag);
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>
+    /// The positive event drops of the period before the foreign loot filter (<see cref="FilterOwnedItems"/> removes them from
+    /// the task's own counts): what <see cref="EventCapture"/> pools once <see cref="SubtractReceived"/> took the bought ones off.
+    /// </summary>
+    private static Dictionary<string, int> EventCandidates(Period period)
+        => (period.ItemsCollected ?? new()).Where(e => e.Value > 0 && EventOnlyLoot.IsEventOnly(e.Key))
+            .ToDictionary(e => e.Key, e => e.Value);
 
     /// <summary>
     /// The positive-count-plus-real-costs filter <see cref="SubtractExternalItems"/> starts from,
@@ -594,9 +759,11 @@ public class TaskPeriodFolder
     /// or <see cref="MethodTask.ObservedCostItemsForTest"/> (e.g. KISMET_FEATHER on a Catacombs floor), or any negative count
     /// of a task whose consumed items are all costs (Garden Visitors hand-ins). Any other negative count is dropped.
     /// Some gains are not loot of the task either: a Forge-only output the task's formula does not list as a
-    /// drop (<see cref="IsForeignForgeOutput"/>) or Crystal Nucleus loot outside that task (<see cref="IsForeignNucleusLoot"/>),
+    /// drop (<see cref="IsForeignForgeOutput"/>), Crystal Nucleus loot outside that task (<see cref="IsForeignNucleusLoot"/>), a
+    /// farming contest reward outside the Garden tasks (<see cref="JacobsContestRewards.IsForeign"/>),
     /// a supply of the task (<see cref="MethodTask.IsSupplyTag"/>: Pots of Honeycomb bought for lathering, 8 Behemoth pots
     /// booked as 168M of loot) and an input it also drops but that was bought in the same period (<see cref="IsBoughtInput"/>).
+    /// The kill coin evidence becomes <see cref="PseudoItems.KILL_COINS"/> or is dropped, see <see cref="KillCoins.Apply"/>.
     /// </summary>
     internal static Dictionary<string, int> FilterOwnedItems(Dictionary<string, int> itemsCollected, MethodTask methodTask)
     {
@@ -604,24 +771,55 @@ public class TaskPeriodFolder
         // purchase evidence (coins spent) is accounting of the purchase task, not an item the activity earned
         var dropPurchases = methodTask != null && !methodTask.GetDetectionSignature().IsPurchaseSink;
         var boughtSomething = dropPurchases && itemsCollected.Any(e => e.Value > 0 && PseudoItems.IsPurchase(e.Key));
-        return new Dictionary<string, int>(itemsCollected
+        var owned = new Dictionary<string, int>(itemsCollected
             .Where(e => !(dropPurchases && PseudoItems.IsPurchase(e.Key)))
-            .Where(e => IsOwnedCount(e.Key, e.Value, methodTask, costTags, boughtSomething))
+            .Where(e => IsOwnedCount(e.Key, e.Value, methodTask, costTags, boughtSomething)
+                || IsCompactionInput(e.Key, e.Value, itemsCollected, methodTask))
             .ToDictionary(e => e.Key, e => e.Value));
+        // purse gains count as kill coins only for a mob grind without another coin source
+        KillCoins.Apply(owned, itemsCollected, methodTask);
+        return owned;
+    }
+
+    /// <summary>
+    /// A negative count of an item a (Super) Compactor turned into a compacted form gained in the same period: the
+    /// conversion's input, booked as a loss so the compacted form is not counted on top of the raw items. Within one period
+    /// the inventory changes net out on their own (+100 COAL, then -100 COAL +1 ENCHANTED_COAL); across a period end the
+    /// raw items were gained in the earlier period and compacted in this one, and dropping this negative count (as for any
+    /// other item) counted them twice: up to one compaction's worth per item and period, a stack of Enchanted Coal for
+    /// a block compactor.
+    /// </summary>
+    internal static bool IsCompactionInput(string tag, int count, Dictionary<string, int> itemsCollected, MethodTask methodTask)
+    {
+        if (count >= 0 || PseudoItems.IsPseudo(tag))
+            return false;
+        return itemsCollected.Any(e => e.Value > 0 && EnchantedForms.IsCompactedInto(tag, e.Key)
+            && (methodTask == null || methodTask.OwnsGain(e.Key)));
     }
 
     private static bool IsOwnedCount(string tag, int count, MethodTask task, HashSet<string> costTags, bool boughtSomething)
     {
         // a cost pseudo tag is a cost by construction (negative); a positive count of one is no loot
         if (PseudoItems.IsCost(tag))
-            return count < 0;
+            return count < 0 && (task?.CarriesCost(tag) ?? tag != PseudoItems.SLAYER_QUEST_COST);
         if (count <= 0)
             return task?.IsConsumedCost(tag, count, costTags) ?? false;
         if (task == null)
             return true;
-        return task.OwnsGain(tag) && !task.IsSupplyTag(tag, costTags) && !IsForeignForgeOutput(tag, task) && !IsForeignNucleusLoot(tag, task)
+        return task.OwnsGain(tag) && !task.IsSupplyTag(tag, costTags) && !IsForeignClaimLoot(tag, task)
             && !IsBoughtInput(tag, task, costTags, boughtSomething);
     }
+
+    /// <summary>
+    /// Loot claimed somewhere else that a short claim fragment carried into the task's session: a Forge output
+    /// (<see cref="IsForeignForgeOutput"/>), Crystal Nucleus loot (<see cref="IsForeignNucleusLoot"/>) or a farming contest
+    /// reward (<see cref="JacobsContestRewards.IsForeign"/>) or an event-only drop outside the event's tasks
+    /// (<see cref="EventOnlyLoot.IsForeign"/>) or a source restricted item outside its source's tasks (<see cref="SourceRestrictedLoot.IsForeign"/>). The published drop list skips these too, so rows folded
+    /// before a rule existed stop showing them.
+    /// </summary>
+    internal static bool IsForeignClaimLoot(string tag, MethodTask task)
+        => IsForeignForgeOutput(tag, task) || IsForeignNucleusLoot(tag, task) || JacobsContestRewards.IsForeign(tag, task)
+            || EventOnlyLoot.IsForeign(tag, task) || SourceRestrictedLoot.IsForeign(tag, task);
 
     /// <summary>
     /// A Forge-only output (<see cref="ForgeClaimsTask.Outputs"/>, e.g. a Mithril Plate or a Tungsten Key) in a task whose

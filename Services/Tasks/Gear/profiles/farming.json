@@ -2,12 +2,14 @@
   "id": "farming",
   "name": "Crop farming (Garden)",
   "anchor": "budget",
-  "researchedAt": "2026-11-07",
+  "researchedAt": "2026-12-11",
   "sources": [
     "https://hypixelskyblock.minecraft.wiki/w/Farming_Fortune",
     "https://hypixelskyblock.minecraft.wiki/w/Crop_Fortune",
     "https://hypixelskyblock.minecraft.wiki/w/Garden",
     "https://hypixelskyblock.minecraft.wiki/w/Farming_Tools",
+    "https://hypixelskyblock.minecraft.wiki/w/Accessories",
+    "https://hypixelskyblock.minecraft.wiki/w/Helianthus_Relic",
     "https://api.hypixel.net/v2/resources/skyblock/items"
   ],
   "model": {
@@ -297,10 +299,10 @@
           "reason": "+3 Farming Fortune"
         },
         {
-          "slot": "relic",
+          "slot": "accessory",
           "tag": "HELIANTHUS_RELIC",
           "name": "Helianthus Relic",
-          "reason": "+40 Farming Fortune"
+          "reason": "+40 Farming Fortune for every crop; upgrades the Fermento Artifact"
         },
         {
           "slot": "pet",
@@ -363,12 +365,6 @@
           "tag": "SQUASH_RING",
           "name": "Squash Ring",
           "reason": "+20 Crop Fortune for this crop"
-        },
-        "endgame:accessory": {
-          "slot": "accessory",
-          "tag": "FERMENTO_ARTIFACT",
-          "name": "Fermento Artifact",
-          "reason": "+30 Crop Fortune for this crop"
         }
       },
       "statOverrides": {
@@ -379,7 +375,7 @@
           "Farming Fortune": 1033
         },
         "endgame": {
-          "Farming Fortune": 1268
+          "Farming Fortune": 1238
         }
       }
     },
@@ -412,12 +408,6 @@
           "tag": "SQUASH_RING",
           "name": "Squash Ring",
           "reason": "+20 Crop Fortune for this crop"
-        },
-        "endgame:accessory": {
-          "slot": "accessory",
-          "tag": "FERMENTO_ARTIFACT",
-          "name": "Fermento Artifact",
-          "reason": "+30 Crop Fortune for this crop"
         }
       },
       "statOverrides": {
@@ -428,7 +418,7 @@
           "Farming Fortune": 1033
         },
         "endgame": {
-          "Farming Fortune": 1268
+          "Farming Fortune": 1238
         }
       }
     },
@@ -461,12 +451,6 @@
           "tag": "SQUASH_RING",
           "name": "Squash Ring",
           "reason": "+20 Crop Fortune for this crop"
-        },
-        "endgame:accessory": {
-          "slot": "accessory",
-          "tag": "FERMENTO_ARTIFACT",
-          "name": "Fermento Artifact",
-          "reason": "+30 Crop Fortune for this crop"
         }
       },
       "statOverrides": {
@@ -477,7 +461,7 @@
           "Farming Fortune": 1033
         },
         "endgame": {
-          "Farming Fortune": 1268
+          "Farming Fortune": 1238
         }
       }
     },
@@ -510,12 +494,6 @@
           "tag": "SQUASH_RING",
           "name": "Squash Ring",
           "reason": "+20 Crop Fortune for this crop"
-        },
-        "endgame:accessory": {
-          "slot": "accessory",
-          "tag": "FERMENTO_ARTIFACT",
-          "name": "Fermento Artifact",
-          "reason": "+30 Crop Fortune for this crop"
         }
       },
       "statOverrides": {
@@ -526,7 +504,7 @@
           "Farming Fortune": 1033
         },
         "endgame": {
-          "Farming Fortune": 1268
+          "Farming Fortune": 1238
         }
       }
     },
@@ -559,12 +537,6 @@
           "tag": "SQUASH_RING",
           "name": "Squash Ring",
           "reason": "+20 Crop Fortune for this crop"
-        },
-        "endgame:accessory": {
-          "slot": "accessory",
-          "tag": "FERMENTO_ARTIFACT",
-          "name": "Fermento Artifact",
-          "reason": "+30 Crop Fortune for this crop"
         }
       },
       "statOverrides": {
@@ -575,7 +547,7 @@
           "Farming Fortune": 1033
         },
         "endgame": {
-          "Farming Fortune": 1268
+          "Farming Fortune": 1238
         }
       }
     },
@@ -602,12 +574,6 @@
           "name": "Turing Sugar Cane Cutter Mk. III",
           "reason": "Sugar Cane Crop Fortune: 4 per tool level, assumed level 50; not auctionable, built from copper and Jacob's tickets",
           "tradeable": false
-        },
-        "endgame:accessory": {
-          "slot": "accessory",
-          "tag": "FERMENTO_ARTIFACT",
-          "name": "Fermento Artifact",
-          "reason": "+30 Crop Fortune for this crop"
         }
       },
       "statOverrides": {
@@ -618,7 +584,7 @@
           "Farming Fortune": 1013
         },
         "endgame": {
-          "Farming Fortune": 1268
+          "Farming Fortune": 1238
         }
       }
     },
@@ -645,12 +611,6 @@
           "name": "Cactus Knife Mk. III",
           "reason": "Cactus Crop Fortune: 4 per tool level, assumed level 50; not auctionable, built from copper and Jacob's tickets",
           "tradeable": false
-        },
-        "endgame:accessory": {
-          "slot": "accessory",
-          "tag": "FERMENTO_ARTIFACT",
-          "name": "Fermento Artifact",
-          "reason": "+30 Crop Fortune for this crop"
         }
       },
       "statOverrides": {
@@ -661,7 +621,7 @@
           "Farming Fortune": 1013
         },
         "endgame": {
-          "Farming Fortune": 1268
+          "Farming Fortune": 1238
         }
       }
     },
@@ -694,12 +654,6 @@
           "tag": "SQUASH_RING",
           "name": "Squash Ring",
           "reason": "+20 Crop Fortune for this crop"
-        },
-        "endgame:accessory": {
-          "slot": "accessory",
-          "tag": "FERMENTO_ARTIFACT",
-          "name": "Fermento Artifact",
-          "reason": "+30 Crop Fortune for this crop"
         }
       },
       "statOverrides": {
@@ -710,7 +664,7 @@
           "Farming Fortune": 1033
         },
         "endgame": {
-          "Farming Fortune": 1268
+          "Farming Fortune": 1238
         }
       }
     },
@@ -737,12 +691,6 @@
           "name": "Newton Nether Wart Cutter Mk. III",
           "reason": "Nether Wart Crop Fortune: 4 per tool level, assumed level 50; not auctionable, built from copper and Jacob's tickets",
           "tradeable": false
-        },
-        "endgame:accessory": {
-          "slot": "accessory",
-          "tag": "FERMENTO_ARTIFACT",
-          "name": "Fermento Artifact",
-          "reason": "+30 Crop Fortune for this crop"
         }
       },
       "statOverrides": {
@@ -753,7 +701,7 @@
           "Farming Fortune": 1013
         },
         "endgame": {
-          "Farming Fortune": 1268
+          "Farming Fortune": 1238
         }
       }
     },
@@ -780,12 +728,6 @@
           "name": "Fungi Cutter Mk. III",
           "reason": "Mushroom Crop Fortune: 4 per tool level, assumed level 50; not auctionable, built from copper and Jacob's tickets",
           "tradeable": false
-        },
-        "endgame:accessory": {
-          "slot": "accessory",
-          "tag": "FERMENTO_ARTIFACT",
-          "name": "Fermento Artifact",
-          "reason": "+30 Crop Fortune for this crop"
         }
       },
       "statOverrides": {
@@ -796,7 +738,7 @@
           "Farming Fortune": 1013
         },
         "endgame": {
-          "Farming Fortune": 1268
+          "Farming Fortune": 1238
         }
       }
     },

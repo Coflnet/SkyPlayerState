@@ -64,6 +64,18 @@ public class StateObject
     public DateTime BazaarUpdatedAt;
     [Key(15)]
     public DateTime BazaarObservedAt;
+    /// <summary>Profile shown in the most recent orders menu. The Community Shop limit is account-wide.</summary>
+    [Key(22)]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid BazaarObservedProfileId;
+    /// <summary>Orders parked while another profile is active. The active lists retain their original keys.</summary>
+    [Key(23)]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Dictionary<Guid, (List<Offer> Open, List<Offer> Closed)> InactiveBazaarOrders = new();
+    // A profile tab may arrive while Fabric is still batching the previous profile's final chat lines.
+    [Key(24)]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public (Guid ProfileId, DateTime ObservedAt, DateTime Since) BazaarProfileBeforeTab;
     [Key(9)]
     public ExtractedInfo ExtractedInfo = new();
     [Key(10)]
@@ -95,15 +107,57 @@ public class StateObject
     /// </summary>
     [Key(16)]
     public Queue<long> KnownItemUuids = new();
+    /// <summary>
+    /// When the first update carrying a UserId (logged in sender) was applied. From then on updates without
+    /// a UserId must not write to this state (see <see cref="Services.StateWriteGuard"/>).
+    /// Null while nobody authenticated for this player.
+    /// </summary>
+    [Key(18)]
+    [System.Text.Json.Serialization.JsonIgnore] // internal bookkeeping, redis and cassandra use MessagePack, so REST must not expose it
+    public DateTime? AuthenticatedSince;
+    /// <summary>
+    /// When (<see cref="UpdateMessage.ReceivedAt"/>) the data of each last-write-wins listener was last written, by data key
+    /// (see <see cref="Services.ReceivedAtGuard"/>). An update older than the stored time must not overwrite the data.
+    /// Older serialized states deserialize this as null, so go through the guard.
+    /// </summary>
+    [Key(19)]
+    [System.Text.Json.Serialization.JsonIgnore] // internal bookkeeping, redis and cassandra use MessagePack, so REST must not expose it
+    public Dictionary<string, DateTime> DataReceivedAt = new();
+    /// <summary>
+    /// When the owning pod last applied an update to this state (strictly increasing per state). Orders copies of the
+    /// state: the Redis mirror and the Cassandra copy can lag the live one, so a focus snapshot built from a copy with an
+    /// older value must not replace one built from a newer copy (see <see cref="Recommendations.IFocusSessionStore"/>).
+    /// </summary>
+    [Key(20)]
+    [System.Text.Json.Serialization.JsonIgnore] // internal bookkeeping, redis and cassandra use MessagePack, so REST must not expose it
+    public DateTime AppliedAt;
+    /// <summary>
+    /// Coflnet users McConnect confirmed to have verified this minecraft account, with when that was last confirmed.
+    /// Updates of these users skip the McConnect lookup (see <see cref="Services.VerifiedSenderCheck"/>).
+    /// Several users (emails) can verify the same account. Older serialized states deserialize this as null.
+    /// </summary>
+    [Key(21)]
+    [System.Text.Json.Serialization.JsonIgnore] // user ids must not be exposed over REST
+    public Dictionary<string, DateTime> VerifiedUserIds = new();
     // [IgnoreMember] only excludes these from MessagePack (cassandra/redis). The api also serializes
     // StateObject with System.Text.Json (IncludeFields = true), which chokes on the SemaphoreSlim's
     // native handle ("IntPtr ... not supported"), so GetFullState needs [JsonIgnore] too.
+    /// <summary>Moves <see cref="AppliedAt"/> to now, at least one tick past its last value.</summary>
+    public void MarkApplied(DateTime now)
+        => AppliedAt = now > AppliedAt ? now : AppliedAt.AddTicks(1);
+
     [IgnoreMember]
     [System.Text.Json.Serialization.JsonIgnore]
     public SemaphoreSlim Lock = new SemaphoreSlim(1);
     [IgnoreMember]
     [System.Text.Json.Serialization.JsonIgnore]
     public DateTime LastAccess { get; internal set; }
+    /// <summary>
+    /// When this in-memory copy was last read from persistence (or its claim re-checked). Not persisted.
+    /// </summary>
+    [IgnoreMember]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public DateTime LoadedAt { get; internal set; }
 
     public StateObject()
     {
@@ -146,9 +200,19 @@ public class StateObject
             UnlockedAchievements = new HashSet<Achievement>(other.UnlockedAchievements);
         if (other.KnownItemUuids != null)
             KnownItemUuids = new Queue<long>(other.KnownItemUuids);
+        AuthenticatedSince = other.AuthenticatedSince;
+        if (other.InactiveBazaarOrders != null)
+            InactiveBazaarOrders = new(other.InactiveBazaarOrders);
         BazaarUpdatedAt = other.BazaarUpdatedAt;
         BazaarObservedAt = other.BazaarObservedAt;
+        BazaarObservedProfileId = other.BazaarObservedProfileId;
+        BazaarProfileBeforeTab = other.BazaarProfileBeforeTab;
         Settings = other.Settings;
+        if (other.DataReceivedAt != null)
+            DataReceivedAt = new Dictionary<string, DateTime>(other.DataReceivedAt);
+        AppliedAt = other.AppliedAt;
+        if (other.VerifiedUserIds != null)
+            VerifiedUserIds = new Dictionary<string, DateTime>(other.VerifiedUserIds);
     }
 }
 

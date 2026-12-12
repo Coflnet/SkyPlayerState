@@ -7,6 +7,8 @@ namespace Coflnet.Sky.PlayerState.Tasks;
 
 public class TaskItemNamesTests
 {
+    [TestCase(null, null)]
+    [TestCase("", "")]
     [TestCase("ENCHANTED_COBBLESTONE", "Enchanted Cobblestone")]
     [TestCase("COBBLESTONE", "Cobblestone")]
     [TestCase("ROUGH_AMBER_GEM", "Rough Amber Gemstone")]

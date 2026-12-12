@@ -44,17 +44,51 @@ internal static class FishingEvidence
         "MAGMA_LORD_FRAGMENT", "ENCHANTMENT_ULTIMATE_FLASH_1"
     ];
 
-    /// <summary>Crimson Isle lava fishing drops - Magma Fish variants, Lava sea creature drops, and every Trophy Fish tier tag.</summary>
-    public static readonly HashSet<string> Lava = new(
-        LavaBaseDrops.Concat(TrophyFishSpecies.SelectMany(species => Tiers.Select(tier => $"{species}_{tier}"))));
+    /// <summary>
+    /// Shards of the Crimson Isle lava sea creatures. Tags from Coflnet.Sky.Core.Constants.ShardNames (Thunder, Lord Jawbus,
+    /// Lava Leech, Taurus, Fire Eel, Magma Slug, Lava Flame), all seen in production: 4 days of lava zone periods
+    /// (2026-12-03..07) had them in 864 periods of 71 players, 86% of them with other lava fishing loot (the rest held
+    /// spent bait or nothing else). Moogma and Pyroclastic Worm have no shard.
+    /// </summary>
+    public static readonly HashSet<string> LavaSeaCreatureShards =
+    [
+        "SHARD_THUNDER", "SHARD_LORD_JAWBUS", "SHARD_LAVA_LEECH", "SHARD_TAURUS", "SHARD_FIRE_EEL", "SHARD_MAGMA_SLUG",
+        "SHARD_LAVA_FLAME"
+    ];
 
-    // Real baits spent in the fishing zones of the 2026-11-27..29 replay, and the interchangeable salts.
+    /// <summary>
+    /// Crimson Isle lava fishing drops - Magma Fish variants, Lava sea creature drops and shards, and every Trophy Fish tier tag.
+    /// </summary>
+    public static readonly HashSet<string> Lava = new(
+        LavaBaseDrops.Concat(LavaSeaCreatureShards)
+            .Concat(TrophyFishSpecies.SelectMany(species => Tiers.Select(tier => $"{species}_{tier}"))));
+
+    // Real baits spent in the fishing zones of the 2026-11-27..29 replay, and the interchangeable salts. SkyBlock 0.28
+    // (2026-12-08, items API) added the rarity baits COMMON_/UNCOMMON_/RARE_/MYTHIC_BAIT and renamed DARK_BAIT to Epic Bait,
+    // LIGHT_BAIT to Legendary Bait and MINNOW_BAIT to Basic Bait (tags unchanged).
     public static readonly HashSet<string> Baits =
     [
         "BLESSED_BAIT", "CARROT_BAIT", "CORRUPTED_BAIT", "DARK_BAIT", "FISH_BAIT", "FROZEN_BAIT", "GLOWY_CHUM_BAIT",
         "HOT_BAIT", "HOTSPOT_BAIT", "ICE_BAIT", "LIGHT_BAIT", "MINNOW_BAIT", "SHARK_BAIT", "SPIKED_BAIT",
-        "SPOOKY_BAIT", "TREASURE_BAIT", "WHALE_BAIT", "WOODEN_BAIT", "WORM_BAIT"
+        "SPOOKY_BAIT", "TREASURE_BAIT", "WHALE_BAIT", "WOODEN_BAIT", "WORM_BAIT",
+        "COMMON_BAIT", "UNCOMMON_BAIT", "RARE_BAIT", "MYTHIC_BAIT"
+        // Not the 0.28 bait boxes (BOX_OF_FISHING_BAIT_*, 160 baits each): the baits are booked as spent when used (a live
+        // Fishing Outpost period had -1 Box of Whale Bait next to -3 Whale Bait), so charging the opened box too would count
+        // the same baits twice.
     ];
+
+    /// <summary>
+    /// Drops of the Hub sea creatures added by SkyBlock 0.28 (Fishing I, Fishing Outpost): Sea Walker (Walker Scute), Sea
+    /// Archer (Soggy Skull), Sea Leech (Leech Sucker), Outpost Protector (Wilted Rose, still tagged ENDSTONE_ROSE), Hub Guardian
+    /// (Glistening Scale) and Water Hydra (Hydra Heart, Water Hydra Head). Tags from the items API; all of them were seen in live
+    /// Fishing Outpost periods on 2026-12-08. Raw Cod, Enchanted Raw Cod and Sponge are already <see cref="Water"/> evidence.
+    /// </summary>
+    public static readonly HashSet<string> HubSeaCreatures =
+        ["WALKER_SCUTE", "SOGGY_SKULL", "LEECH_SUCKER", "ENDSTONE_ROSE", "GLISTENING_SCALE", "HYDRA_HEART", "WATER_HYDRA_HEAD"];
+
+    /// <summary>Water evidence plus the Hub sea creature drops, for the tasks fishing the Hub.</summary>
+    public static readonly HashSet<string> HubWater = new(Water.Concat(HubSeaCreatures));
+
     // The consumed Lushlilac Bonbons. The raw Lushlilac flower is their crafting input (and Birries loot), not a salt.
     public static readonly HashSet<string> Salts =
         ["LUSHLILAC_BONBON", "PRIME_LUSHLILAC_BONBON", "EXALTED_LUSHLILAC_BONBON"];
@@ -84,9 +118,14 @@ internal static class SpookyFishingEvidence
     /// without any task.
     /// </summary>
     public static readonly HashSet<string> HuntingVeto = Exclusive;
-    /// <summary>Optional extras that raise the matched value over plain Water Fishing.</summary>
-    public static readonly HashSet<string> Evidence = new(FishingEvidence.Water)
+    /// <summary>
+    /// Optional extras that raise the matched value over plain Water Fishing. Must hold everything Water Fishing detects,
+    /// the Hub sea creature drops of SkyBlock 0.28 included, or a pricey Leech Sucker would hand a spooky period to it.
+    /// </summary>
+    public static readonly HashSet<string> Evidence = new(FishingEvidence.HubWater)
         { "GREEN_CANDY", "PURPLE_CANDY", "PUMPKIN", "ENCHANTED_PUMPKIN", "SPOOKY_BAIT" };
+    /// <summary>Rare drops of the Hub-side spooky tasks: the spooky sea creatures plus the Hub's own (SkyBlock 0.28).</summary>
+    public static readonly HashSet<string> HubRareDrops = new(DeclaredLoot.SpookySeaCreatures.Concat(FishingEvidence.HubSeaCreatures));
 }
 
 // ── Base for all fishing tasks with shared metadata ──
@@ -199,12 +238,11 @@ public class SpookyFishingTask : BaseFishingTask
     public override SkyblockEvent RequiredEvent => SkyblockEvents.SpookyFestival;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Spooky_Festival";
     protected override string MethodName => "Spooky Fishing";
-    protected override HashSet<string> RareDrops => DeclaredLoot.SpookySeaCreatures;
+    protected override HashSet<string> RareDrops => SpookyFishingEvidence.HubRareDrops;
     // Spooky sea creatures spawn wherever water fishing works (Spooky Festival is not a zone).
-    // Backwater Bayou is included: most festival fishers fish there. Plain Bayou fishing keeps Bayou Fishing because
-    // the exclusive drops are mandatory, and Bayou Hotspot Fishing still wins hotspot periods without them.
-    protected override HashSet<string> Locations => ["Hub", "Village", "Forest", "Birch Park", "The Park", "Spider's Den", "Crystal Hollows", "Backwater Bayou"];
-    protected override string HowTo => "While the Fear Mongerer is in the Hub, fish in water (for example in Backwater Bayou) and kill the spooky sea creatures that replace part of your catches. They drop Werewolf Skin, Soul Fragments, Deep Sea Orbs and Phantom Fisher / Nightmare items, plus candy and pumpkins. Spooky Bait is used up while fishing.";
+    // Backwater Bayou has its own task (SpookyBayouFishingTask): 62.8M/h at its hotspots vs 28.5M here.
+    protected override HashSet<string> Locations => ["Hub", "Village", "Forest", "Birch Park", "The Park", "Spider's Den", "Crystal Hollows"];
+    protected override string HowTo => "While the Fear Mongerer is in the Hub, fish in any Hub pond, The Park, the Spider's Den or the Crystal Hollows water and kill the spooky sea creatures that replace part of your catches (Backwater Bayou has its own task, Spooky Fishing (Backwater Bayou)). They drop Werewolf Skin, Soul Fragments, Deep Sea Orbs and Phantom Fisher / Nightmare items, plus candy and pumpkins. Spooky Bait is used up while fishing.";
     // Spooky-sea-creature exclusive drops are mandatory; the normal fish evidence and festival
     // items only add matched value so a spooky period outranks plain Water Fishing.
     protected override HashSet<string> DetectionItems => SpookyFishingEvidence.Exclusive;
@@ -212,6 +250,25 @@ public class SpookyFishingTask : BaseFishingTask
     // Shards may be in the period: Water Fishing (Hunting) vetoes the exclusive drops, so a festival period with shards
     // and a spooky drop has to land here (the exclusive drops are mandatory, plain shard fishing never reaches this task)
     // default priority: the mandatory exclusive drops already make this strictly more specific than Water Fishing
+    protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200), new("PUMPKIN", 50)];
+}
+/// <summary>
+/// Spooky Festival fishing at Backwater Bayou. Creators make 62.8M/h at the Bayou hotspots, the Spooky Fishing average is
+/// 28.5M/h and the Bayou zone alone 34.7M/h, so the swamp is its own method. The spooky exclusive drops stay mandatory
+/// and keep vetoing Bayou Hotspot Fishing (<see cref="BayouHotspotFishingTask.HasHotspotCatch"/>), so a hotspot period with
+/// spooky drops is measured here, in the Bayou-only rate, instead of being mixed into the Hub ponds of Spooky Fishing.
+/// Hotspot drops are deliberately no evidence item: spent Spooky Bait next to hotspot loot must keep going to the hotspot task.
+/// </summary>
+public class SpookyBayouFishingTask : BaseFishingTask
+{
+    public override SkyblockEvent RequiredEvent => SkyblockEvents.SpookyFestival;
+    protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Spooky_Festival";
+    protected override string MethodName => "Spooky Fishing (Backwater Bayou)";
+    protected override HashSet<string> RareDrops => DeclaredLoot.SpookySeaCreatures;
+    protected override HashSet<string> Locations => ["Backwater Bayou"];
+    protected override HashSet<string> DetectionItems => SpookyFishingEvidence.Exclusive;
+    protected override HashSet<string> EvidenceItems => SpookyFishingEvidence.Evidence;
+    protected override string HowTo => "While the Fear Mongerer is in the Hub, use /warp bayou and fish at the Backwater Bayou hotspots (ring of particles on the water). Spooky sea creatures replace part of your catches: kill them for Werewolf Skin, Soul Fragments, Deep Sea Orbs and Phantom Fisher / Nightmare items, plus candy and pumpkins. Spooky Bait is used up while fishing.";
     protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200), new("PUMPKIN", 50)];
 }
 public class WinterFishingTask : BaseFishingTask
@@ -273,7 +330,8 @@ public class WaterWormFishingTask : BaseFishingTask
     // priced tie-breaking WORM_MEMBRANE is the more specific evidence for this exact activity (gems
     // are an incidental byproduct of the sea creature fight, not the defining drop).
     protected override int Priority => 1;
-    protected override List<MethodDrop> FormulaDrops => [new("ROUGH_AMBER_GEM", 60), new("WORM_MEMBRANE", 9)];
+    // Worm Membrane reseeded 2026-12-08 from 9: live median 139/h.
+    protected override List<MethodDrop> FormulaDrops => [new("ROUGH_AMBER_GEM", 60), new("WORM_MEMBRANE", 140)];
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Water_Worm";
     protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("fishing", 15)];
     protected override string HowTo =>
@@ -306,11 +364,71 @@ public class CrimsonFishingTask : BaseFishingTask
     protected override string HowTo =>
         "Use /warp isle and fish in the lava, most often around the Stronghold. Blazing Volcano, Crimson Fields and Dragontail work too. "
         + "You need a rod that can fish lava; Odger at the top of the Blazing Volcano gives a free Starter Lava Rod at Fishing 10. "
-        + "Kill the sea creatures you hook for their loot and sell the Magmafish and drops on the Bazaar.";
+        + "Kill the sea creatures you hook for their loot and sell the Magmafish and drops on the Bazaar. "
+        + "With a Salt active, the sea creatures you kill can also drop their shards, for example Lava Leech, Thunder and Lord Jawbus. "
+        + "The rate depends heavily on your setup: Sea Creature Chance, fishing speed, rod, armor and baits. "
+        + "Typical players make around 7 to 10 million coins an hour, well equipped Fishing 45 players make 30 to 40 million an hour solo and more in a party. "
+        + "Thunder needs Fishing 36 and drops Thunder Shards and sometimes a Flash book. Lord Jawbus needs Fishing 45 and the Adept Trophy Fisher title; it drops Magma Lord Fragments and rarely a Radioactive Vial. "
+        + "Swap to your fishing or combat gear by hand when one of them spawns, a fishing set to catch and a combat set to kill. "
+        + "Level your pets while you fish, a Magma Lord or Fishing pet helps. "
+        + "Fishing in a party raises the rate, a full party of 6 can reach roughly double a solo run.";
+    // The lava sea creature shards are part of it. There is no "(Hunting)" split here: lava sea creatures drop shards all the
+    // time, so a split by shards booked nearly every Jawbus and Thunder session as hunting (retired 2026-12-07, see RetiredTasks).
     protected override HashSet<string> DetectionItems => FishingEvidence.Lava;
     protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items) => CrimsonHotspotFishingTask.HasHotspotCatch(items);
-    protected override bool ExcludeShardItems => true;
-    protected override List<MethodDrop> FormulaDrops => [new("MAGMA_FISH", 150)];
+    // Lord Jawbus (Fishing 45) is the top catch, Thunder needs 36. Requirements of one skill merge to the highest
+    // level, so only 45 is listed. Players below it still catch the other creatures, so it stays soft.
+    protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("fishing", 45, hard: false)];
+    protected override double ActionsPerHour => LavaSeaCreatureLoot.CreaturesPerHour;
+    protected override List<MethodDrop> FormulaDrops => Loot;
+    private static readonly List<MethodDrop> Loot = LavaSeaCreatureLoot.DropsPerHour();
+}
+
+/// <summary>
+/// Solo lava fishing loot of a nearly maxed Fishing 45 setup, derived from the sea creature weights on the wiki.
+/// Assumptions: 900 catches/h with 100% Sea Creature Chance (every catch is a sea creature, killed within
+/// about 4 s), no Whale/Legendary/Epic Bait weight bonus, no double hook, no party, base drop chances and no Magic Find
+/// scaling. Each creature spawns with weight/total of the pool, the drops are the wiki table of that creature.
+/// Not modelled: Plhlegblast (own pool), Fiery Scuttler (hotspot only, see <see cref="CrimsonHotspotFishingTask"/>),
+/// trophy fish (soulbound, only filleted for Magmafish), Carmine Dye (1 in 25,000 or rarer), the coins and
+/// Thunder in a Bottle (not a drop: the empty bottle is charged to 50,000, Thunder only adds charge).
+/// The wiki's "Thunder Fragment" is THUNDER_SHARDS in production data.
+/// https://hypixelskyblock.minecraft.wiki/w/Lava_Fishing
+/// https://hypixelskyblock.minecraft.wiki/w/Lord_Jawbus https://hypixelskyblock.minecraft.wiki/w/Thunder
+/// https://hypixelskyblock.minecraft.wiki/w/Taurus https://hypixelskyblock.minecraft.wiki/w/Fire_Eel
+/// https://hypixelskyblock.minecraft.wiki/w/Lava_Flame https://hypixelskyblock.minecraft.wiki/w/Lava_Leech
+/// https://hypixelskyblock.minecraft.wiki/w/Pyroclastic_Worm https://hypixelskyblock.minecraft.wiki/w/Moogma
+/// https://hypixelskyblock.minecraft.wiki/w/Magma_Slug
+/// </summary>
+internal static class LavaSeaCreatureLoot
+{
+    internal const double CreaturesPerHour = 900;
+
+    private record Creature(string Name, int Weight, (string Tag, double PerKill)[] Drops);
+
+    // Base weights from the wiki; they sum to 4648 (Jawbus 8 is 1 in 581, Thunder 40 is 1 in 116).
+    private static readonly Creature[] Creatures =
+    [
+        new("Magma Slug", 1600, [("MAGMA_FISH", 8), ("LUMP_OF_MAGMA", 1), ("SLUG_BOOTS", 0.025)]),
+        new("Moogma", 1200, [("MAGMA_FISH", 8), ("MOOGMA_PELT", 1), ("MOOGMA_LEGGINGS", 0.025)]),
+        new("Lava Leech", 600, [("MAGMA_FISH", 16), ("CUP_OF_BLOOD", 1), ("BLADE_OF_THE_VOLCANO", 0.025), ("PITCHIN_KOI", 0.005)]),
+        new("Pyroclastic Worm", 400, [("MAGMA_FISH", 16), ("PYROCLASTIC_SCALE", 1), ("ENCHANTMENT_CHARM_1", 0.025)]),
+        new("Lava Flame", 360, [("MAGMA_FISH", 32), ("FLAMING_HEART", 1), ("FLAMING_CHESTPLATE", 0.025)]),
+        new("Fire Eel", 280, [("MAGMA_FISH", 32), ("ORB_OF_ENERGY", 1), ("STAFF_OF_THE_VOLCANO", 0.025)]),
+        new("Taurus", 160, [("MAGMA_FISH_SILVER", 1), ("HORN_OF_TAURUS", 1), ("TAURUS_HELMET", 0.025)]),
+        new("Thunder", 40, [("MAGMA_FISH_SILVER", 4), ("THUNDER_SHARDS", 0.5), ("ENCHANTMENT_ULTIMATE_FLASH_1", 0.04)]),
+        new("Lord Jawbus", 8, [("MAGMA_FISH_SILVER", 16), ("MAGMA_LORD_FRAGMENT", 0.5), ("RADIOACTIVE_VIAL", 0.0125), ("BOBBIN_SCRIPTURES", 0.025)])
+    ];
+
+    internal static List<MethodDrop> DropsPerHour()
+    {
+        var totalWeight = Creatures.Sum(c => c.Weight);
+        return Creatures
+            .SelectMany(c => c.Drops.Select(d => (d.Tag, Rate: CreaturesPerHour * c.Weight / totalWeight * d.PerKill)))
+            .GroupBy(d => d.Tag)
+            .Select(g => new MethodDrop(g.Key, g.Sum(d => d.Rate)))
+            .ToList();
+    }
 }
 public class CrimsonHotspotFishingTask : BaseFishingTask
 {
@@ -363,11 +481,79 @@ public class CrimsonHotspotFishingTask : BaseFishingTask
 public class FestivalFishingTask : BaseFishingTask
 {
     public override SkyblockEvent RequiredEvent => SkyblockEvents.FishingFestival;
+    protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Fishing_Festival";
     protected override string MethodName => "Festival Fishing";
-    protected override HashSet<string> Locations => ["Festival Plaza", "Jerry's Workshop"];
+    // The festival has no zone of its own: sharks spawn in the water the normal fishing methods use
+    protected override HashSet<string> Locations => ["Hub", "The Park", "Spider's Den", "Backwater Bayou", "Moonglade", "Jerry's Workshop", "Crystal Hollows"];
+    // The Hub holds the shop streets (purchased shark parts are no catch) and the Crystal Hollows ponds besides the
+    // Jungle: the Goblin Holdout pond and Magma Fields (lava) are not shark water
+    protected override HashSet<string> ExcludedZones => ["Bazaar Alley", "Auction House", "Goblin Holdout", "Magma Fields"];
+    // Only a shark drop proves the festival (the other catches are ordinary water fishing); the shark loot is event-only
+    // (EventOnlyLoot), so no other fishing task keeps it. The default priority is enough: the teeth outvalue the water fish.
+    protected override HashSet<string> DetectionItems => EventOnlyLoot.FishingFestival;
+    // HubWater: the Hub sea creature drops (SkyBlock 0.28) must not out-value the sharks for plain Water Fishing
+    protected override HashSet<string> EvidenceItems => FishingEvidence.HubWater;
+    protected override HashSet<string> RareDrops =>
+        [.. DeclaredLoot.SeaCreatures, .. FishingEvidence.HubSeaCreatures, .. EventOnlyLoot.FishingFestival];
+    protected override string HowTo =>
+        "During the Fishing Festival (Marina's perk, the first three days of a SkyBlock month) sharks bite in every water pond. "
+        + "Fish in the Hub, The Park, the Spider's Den, Backwater Bayou or the Galatea water and kill the sharks for Shark Fins and Shark Teeth. Sell them on the Bazaar. "
+        + "At Fishing 24, a full Shark Scale set gives a 20% bonus chance to catch sharks during the festival.";
+    // Seed from the wiki (https://hypixelskyblock.minecraft.wiki/w/Fishing_Festival, /w/Shark_Fin, /w/Great_White_Shark_Tooth).
+    // Assumed: 200 catches/h, 90% sea creature chance and a 50% shark share (base 15% plus Shark Bait, Shark Scale armor, the
+    // Megalodon pet and Doug's perk, up to 80%) = 90 sharks/h, spread evenly over the four species (22.5/h each).
+    // Fins per shark: Nurse 2-4, Blue 4-8, Tiger 8-16, Great White 16-32 (means 3/6/12/24). Nurse/Blue/Tiger teeth "0-1": 50%.
+    // Great White tooth 7.5% since 0.27.3 (Nov 17 2026, was 10%). The formula fades once real data exists.
+    private const double SharksPerSpecies = 22.5;
+    protected override List<MethodDrop> FormulaDrops =>
+    [
+        new("SHARK_FIN", SharksPerSpecies * (3 + 6 + 12 + 24)),
+        new("NURSE_SHARK_TOOTH", SharksPerSpecies * 0.5), new("BLUE_SHARK_TOOTH", SharksPerSpecies * 0.5),
+        new("TIGER_SHARK_TOOTH", SharksPerSpecies * 0.5), new("GREAT_WHITE_SHARK_TOOTH", SharksPerSpecies * 0.075),
+        new("RAW_FISH", 100)
+    ];
+}
+/// <summary>
+/// Squid fishing in The Park: Ink Sacs dominate the catch. Without its own task these periods hid inside Water Fishing,
+/// which mixes them with the raw fish of the Hub ponds. Ties Water Fishing on the detection items and wins on priority,
+/// but only for periods that are mostly ink.
+/// </summary>
+public class ParkSquidFishingTask : BaseFishingTask
+{
+    protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Squid";
+    protected override string MethodName => "Park Squid Fishing";
+    protected override HashSet<string> Locations => ["The Park"];
+    protected override string Where => "Birch Park";
+    protected override int Priority => 1;
     protected override HashSet<string> DetectionItems => FishingEvidence.Water;
     protected override bool ExcludeShardItems => true;
-    protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200)];
+    protected override string HowTo =>
+        "Use /warp park and fish in the water of The Park (Birch Park, Spruce Woods, Dark Thicket, Savanna Woodland). "
+        + "Squid there drop Ink Sacs; compact them into Enchanted Ink Sacs and sell them on the Bazaar.";
+    // formula estimate until community data replaces it (Squid wiki: 1 to 3 Ink Sacs per squid)
+    protected override List<MethodDrop> FormulaDrops => [new("INK_SACK", 300), new("ENCHANTED_INK_SACK", 10)];
+    protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items) => !IsMostlyInk(items);
+
+    /// <summary>Raw items one compacted catch stands for (NEU recipes: 5 x 16 Ink Sacs, 5 x 32 raw fish).</summary>
+    private static readonly Dictionary<string, int> CompactedWeight = new()
+    {
+        ["ENCHANTED_INK_SACK"] = 80, ["ENCHANTED_RAW_FISH"] = 160, ["ENCHANTED_RAW_SALMON"] = 160,
+        ["ENCHANTED_CLOWNFISH"] = 160, ["ENCHANTED_PUFFERFISH"] = 160
+    };
+
+    private static long RawWeight(string tag, int count) => count * (long)CompactedWeight.GetValueOrDefault(tag, 1);
+
+    /// <summary>
+    /// At least half of the water catch is Ink Sacs (a Hub raw fish period with a few sacks is Water Fishing). Compacted
+    /// items count as the raw items they were crafted from, one Enchanted Ink Sac must not weigh like one raw fish.
+    /// </summary>
+    internal static bool IsMostlyInk(IReadOnlyDictionary<string, int> items)
+    {
+        var ink = RawWeight("INK_SACK", items.GetValueOrDefault("INK_SACK"))
+            + RawWeight("ENCHANTED_INK_SACK", items.GetValueOrDefault("ENCHANTED_INK_SACK"));
+        var water = items.Where(kv => kv.Value > 0 && FishingEvidence.Water.Contains(kv.Key)).Sum(kv => RawWeight(kv.Key, kv.Value));
+        return ink > 0 && ink * 2 >= water;
+    }
 }
 public class SquidFishingTask : BaseFishingTask
 {
@@ -497,15 +683,18 @@ public class WaterFishingTask : BaseFishingTask
 {
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Fishing";
     protected override string MethodName => "Water Fishing";
-    protected override HashSet<string> Locations => ["Hub", "Village", "Forest", "Birch Park", "The Park", "Spider's Den", "Crystal Hollows"];
+    protected override HashSet<string> Locations => ["Hub", "Village", "Forest", "Birch Park", "The Park", "Spider's Den"];
     // Water evidence (2026-09 finding: 288 periods matched here, only ~10 with any fish - it was
     // swallowing Hub Auction House/Bazaar Alley purchases, zombie slayer at Crypts/Graveyard, and
-    // farming at Farm).
-    protected override string Where => "Village";
+    // farming at Farm). SkyBlock 0.28 gave the Hub sea creatures from Fishing I and a Fishing Outpost (Angler Marvin):
+    // their drops are evidence too, and the outpost is where Hub fishing happens now (live periods, 2026-12-08).
+    protected override string Where => "Fishing Outpost";
     protected override string HowTo =>
-        "Use /warp hub and fish in any pond of the Hub, most often at the Village, or in the Spider's Den. "
-        + "Any water rod works; Fish Bait from the Bazaar speeds it up. Sell the Raw Fish and other catches on the Bazaar.";
-    protected override HashSet<string> DetectionItems => FishingEvidence.Water;
+        "Use /warp hub and fish at the Fishing Outpost or any other pond of the Hub, or in the Spider's Den. "
+        + "Any water rod works; bait speeds it up. Sea creatures bite from Fishing I: kill them for Walker Scutes, Soggy Skulls, "
+        + "Leech Suckers, Wilted Roses, Glistening Scales and Hydra Hearts. Sell the Raw Fish and the drops on the Bazaar.";
+    protected override HashSet<string> DetectionItems => FishingEvidence.HubWater;
+    protected override HashSet<string> RareDrops => new(DeclaredLoot.SeaCreatures.Concat(FishingEvidence.HubSeaCreatures));
     protected override bool ExcludeShardItems => true;
     protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200)];
 }
@@ -602,7 +791,7 @@ public class SpookyFishingHuntingTask : BaseFishingTask
 {
     public override SkyblockEvent RequiredEvent => SkyblockEvents.SpookyFestival;
     protected override string MethodName => "Spooky Fishing (Hunting)";
-    protected override HashSet<string> RareDrops => DeclaredLoot.SpookySeaCreatures;
+    protected override HashSet<string> RareDrops => SpookyFishingEvidence.HubRareDrops;
     // See SpookyFishingTask.
     protected override HashSet<string> Locations => ["Hub", "Village", "Forest", "Birch Park", "The Park", "Spider's Den", "Crystal Hollows"];
     protected override HashSet<string> DetectionItems => SpookyFishingEvidence.Exclusive;
@@ -650,24 +839,6 @@ public class QuarryFishingHuntingTask : BaseFishingTask
     protected override bool RequireShardItems => true;
     protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200)];
 }
-public class CrimsonFishingHuntingTask : BaseFishingTask
-{
-    protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Fishing";
-    protected override string MethodName => "Crimson Fishing (Hunting)";
-    protected override HashSet<string> RareDrops => DeclaredLoot.LavaSeaCreatures;
-    // Same Locations as CrimsonFishingTask - see its own comment for the data-derived zones.
-    protected override HashSet<string> Locations =>
-        ["Blazing Volcano", "Burning Desert", "Mystic Marsh", "Magma Chamber", "Stronghold", "Crimson Fields", "Dragontail", "Crimson Isle"];
-    protected override string Where => "Stronghold";
-    protected override string HowTo =>
-        "Use /warp isle and fish in the lava, most often around the Stronghold. Blazing Volcano, Crimson Fields and Dragontail work too. "
-        + "You need a rod that can fish lava; Odger at the top of the Blazing Volcano gives a free Starter Lava Rod at Fishing 10. "
-        + "Kill the sea creatures with a Salt active to charm their shards, for example Lava Leech and Thunder.";
-    protected override HashSet<string> DetectionItems => FishingEvidence.Lava;
-    protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items) => CrimsonHotspotFishingTask.HasHotspotCatch(items);
-    protected override bool RequireShardItems => true;
-    protected override List<MethodDrop> FormulaDrops => [new("MAGMA_FISH", 150)];
-}
 public class FestivalFishingHuntingTask : BaseFishingTask
 {
     public override SkyblockEvent RequiredEvent => SkyblockEvents.FishingFestival;
@@ -695,8 +866,7 @@ public class GalateaFishingHuntingTask : CritterHuntingTask
     protected override bool Fallback => true;
     protected override HashSet<string> DetectionItems =>
         ["SHARD_COD", "SHARD_VERDANT", "SHARD_AZURE", "SHARD_SALMON"];
-    protected override List<RequiredItem> RequiredItems =>
-        [new() { ItemTag = "BASIC_FISHING_NET", Reason = "Catch the swimming critters" }];
+    protected override List<RequiredItem> CatchGear => [HuntingGear.BasicNet("Catch the swimming critters")];
     // Rounded down from 25 replay sessions / 2.14h. Netting these four fish requires no bait:
     // https://hypixelskyblock.minecraft.wiki/w/Fishing_Nets
     // https://hypixelskyblock.minecraft.wiki/w/Moonglade_Marsh#Critters
@@ -738,10 +908,11 @@ public class MoongladeSeaCreaturesHuntingTask : BaseFishingTask
     // https://hypixelskyblock.minecraft.wiki/w/Charm_Chance
     // https://hypixelskyblock.minecraft.wiki/w/The_Loch_Emperor
     // https://hypixelskyblock.minecraft.wiki/w/Nessie#Loot_Sharing
-    // Diver Fragments: production pooled 1.06/h with a median of 0; 2/h would mean about 10 Loch Emperors an hour.
+    // Diver Fragments: reseeded 2026-12-08 to the live pooled 4.64/h (44.6 h, 47 players; batch-4 audit). Since 0.27.3
+    // Magic Find applies to the 20% skull drop of The Loch Emperor, so the older 1.06/h pool no longer holds.
     protected override List<MethodDrop> FormulaDrops =>
     [
-        new("DIVER_FRAGMENT", 1), new("ENCHANTED_MANGROVE_LOG", 250), new("ENCHANTED_SEA_LUMIES", 35), new("SEA_LUMIES", 3500),
+        new("DIVER_FRAGMENT", 4.6), new("ENCHANTED_MANGROVE_LOG", 250), new("ENCHANTED_SEA_LUMIES", 35), new("SEA_LUMIES", 3500),
         new("SHARD_NESSIE", 20), new("SHARD_SEA_EMPEROR", 35), new("SHARD_TADGANG", 18), new("SHARD_ENT", 14),
         new("SHARD_WETWING", 25), new("SHARD_SEA_ARCHER", 30), new("WET_WATER", 10), new("MANGCORE", 0.6)
     ];
@@ -763,19 +934,47 @@ public class OasisFishingHuntingTask : BaseFishingTask
     protected override bool RequireShardItems => true;
     protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200)];
 }
+/// <summary>
+/// Shard fishing in the Crystal Hollows (Jungle and the other water pockets). It used to hide inside Water Fishing
+/// (Hunting) next to the Hub ponds: that task ran 8.9M/h overall while its Crystal Hollows Jungle zone alone made 17.3M/h
+/// and a creator reports 56.8M/h with Wooden Bait. The Goblin Holdout pond belongs to Water Worm Fishing, Magma Fields
+/// is lava fishing.
+/// </summary>
+public class CrystalHollowsFishingHuntingTask : BaseFishingTask
+{
+    protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Crystal_Hollows";
+    protected override string MethodName => "Crystal Hollows Fishing (Hunting)";
+    protected override HashSet<string> Locations => ["Crystal Hollows"];
+    protected override HashSet<string> ExcludedZones => ["Goblin Holdout", "Magma Fields"];
+    protected override bool DeclaresDropFamily(string tag) => tag.StartsWith("SHARD_", StringComparison.Ordinal);
+    protected override string Where => "Jungle";
+    // Shards are not required: both Water Fishing tasks dropped the Crystal Hollows, so shard-less water periods there
+    // (rare, the shards are the income) must not end up without a task.
+    protected override HashSet<string> DetectionItems => FishingEvidence.Water;
+    // Spooky Festival fishing yields shards too: its exclusive drops send the period to Spooky Fishing
+    protected override Dictionary<string, HashSet<string>> ZoneExcludedItems =>
+        Locations.ToDictionary(zone => zone, _ => SpookyFishingEvidence.HuntingVeto.Union(EventOnlyLoot.FishingFestival).ToHashSet());
+    protected override string HowTo =>
+        "Use /warp crystals and fish in the water of the Jungle (the Crystal Hollows need Mining 12 and Heart of the Mountain 4). "
+        + "Bait that targets sea creatures, like Wooden Bait, raises the shard rate. Kill the sea creatures you hook and use a Salt for their shards. Sell the shards on the Bazaar.";
+    // Live 2026-12: Abyssal Miner shard ~29/h (shards only appear in this water), plus the ordinary water catches.
+    protected override List<MethodDrop> FormulaDrops => [new("SHARD_ABYSSAL_MINER", 29), new("RAW_FISH", 200)];
+}
 public class WaterFishingHuntingTask : BaseFishingTask
 {
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Fishing";
     protected override string MethodName => "Water Fishing (Hunting)";
-    protected override HashSet<string> Locations => ["Hub", "Village", "Forest", "Birch Park", "The Park", "Spider's Den", "Crystal Hollows"];
-    // Water evidence (2026-09 finding: this task absorbed Bazaar Alley shard purchases).
-    protected override HashSet<string> DetectionItems => FishingEvidence.Water;
+    protected override HashSet<string> Locations => ["Hub", "Village", "Forest", "Birch Park", "The Park", "Spider's Den"];
+    // Crystal Hollows has its own task (CrystalHollowsFishingHuntingTask). Water evidence (2026-09 finding: this task absorbed Bazaar Alley shard purchases).
+    // The Hub sea creatures (SkyBlock 0.28) drop shards too (Water Hydra shards in a live Fishing Outpost period, 2026-12-08).
+    protected override HashSet<string> DetectionItems => FishingEvidence.HubWater;
+    protected override HashSet<string> RareDrops => new(DeclaredLoot.SeaCreatures.Concat(FishingEvidence.HubSeaCreatures));
     // Spooky Festival fishing runs in the same zones and also yields shards: its drops send the period to Spooky Fishing
     protected override Dictionary<string, HashSet<string>> ZoneExcludedItems =>
-        Locations.ToDictionary(zone => zone, _ => SpookyFishingEvidence.HuntingVeto);
+        Locations.ToDictionary(zone => zone, _ => SpookyFishingEvidence.HuntingVeto.Union(EventOnlyLoot.FishingFestival).ToHashSet());
     protected override bool RequireShardItems => true;
     protected override string HowTo =>
-        "Use /warp hub and fish in any pond of the Hub, most often at the Village, or in the Spider's Den. "
+        "Use /warp hub and fish at the Fishing Outpost or any other pond of the Hub, or in the Spider's Den. "
         + "Use a Salt from the Bazaar before you kill a sea creature: your Charm Chance decides whether you get its shard. Sell the shards on the Bazaar.";
     protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200)];
 }

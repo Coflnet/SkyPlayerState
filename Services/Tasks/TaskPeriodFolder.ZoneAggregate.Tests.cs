@@ -18,7 +18,8 @@ public class TaskPeriodFolderZoneAggregateTests
     private class FakeAggregates : TaskAggregateService
     {
         public FakeAggregates() : base(new Moq.Mock<global::Cassandra.ISession>().Object, NullLogger<TaskAggregateService>.Instance) { }
-        public override Task<TaskPlayerStatRow> GetPlayerStat(string playerUuid, string task) => System.Threading.Tasks.Task.FromResult<TaskPlayerStatRow>(null);
+        public TaskPlayerStatRow Stat { get; set; }
+        public override Task<TaskPlayerStatRow> GetPlayerStat(string playerUuid, string task) => System.Threading.Tasks.Task.FromResult(Stat);
         public override System.Threading.Tasks.Task UpsertPlayerStat(TaskPlayerStatRow row) => System.Threading.Tasks.Task.CompletedTask;
     }
 
@@ -69,12 +70,51 @@ public class TaskPeriodFolderZoneAggregateTests
     }
 
     [Test]
-    public async Task LateReward_ContributesNothing()
+    public async Task LateReward_CreditsItsValueToItsTierZoneWithoutTimeOrContributor()
     {
         var (folder, aggregates) = Make();
+        aggregates.Stat = new TaskPlayerStatRow { CumulativeMinutes = 120, LastFold = DateTime.UtcNow };
+        var claim = Session(30);
+        claim.Location = "Kuudra's Hollow (T5)";
 
-        await folder.FoldLateReward(Session(30), new StateObject(), Prices);
+        await folder.FoldLateReward(claim, new StateObject(), Prices);
+
+        // 3 X at 1000 coins for the tier zone, none of the work seconds, no contributor, none for the zones of the work
+        aggregates.PendingZoneForTest(Task, "Kuudra's Hollow (T5)").Should().Be((0, 3000, 0));
+        aggregates.PendingZoneForTest(Task, "Forest").Should().Be((0, 0, 0));
+    }
+
+    [Test]
+    public async Task LateReward_HandInAtAnNpcZone_AddsNoZoneShare()
+    {
+        var (folder, aggregates) = Make();
+        aggregates.Stat = new TaskPlayerStatRow { CumulativeMinutes = 120, LastFold = DateTime.UtcNow };
+        var claim = Session(30);
+        claim.Location = "Ruins";
+
+        await folder.FoldLateReward(claim, new StateObject(), Prices);
 
         aggregates.PendingZoneForTest(Task, "Ruins").Should().Be((0, 0, 0));
+    }
+
+    [Test]
+    public async Task EventLootInAPermanentTask_DoesNotRaiseItsZoneValue()
+    {
+        var (folder, aggregates) = Make();
+        var period = new Period
+        {
+            PlayerUuid = "aadcde4ae0714253b0a562aa13c9900e", Location = "The Barn", DetectedTask = "Barn Animals",
+            StartTime = new DateTime(2026, 10, 7, 12, 0, 0), EndTime = new DateTime(2026, 10, 7, 12, 30, 0),
+            ItemsCollected = new() { ["LEATHER"] = 10, ["PURPLE_CANDY"] = 10 },
+            ZoneSeconds = new() { ["The Barn"] = 1800 },
+            ZoneValue = new() { ["The Barn"] = 10 * 100 + 10 * 100_000 }
+        };
+        var prices = new Dictionary<string, double> { ["LEATHER"] = 100, ["PURPLE_CANDY"] = 100_000 };
+
+        await folder.Fold(period, new StateObject(), prices);
+
+        var (_, value, _) = aggregates.PendingZoneForTest("Barn Animals", "The Barn");
+        value.Should().BeLessThan(5_000);
+        value.Should().BeGreaterThan(0);
     }
 }

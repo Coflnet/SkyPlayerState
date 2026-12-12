@@ -29,6 +29,9 @@ public class Offer
     public long PendingObservedClaims { get; set; }
     [Key(11)]
     public DateTime? ClosedAt { get; set; }
+    // A matched tab identifies the ledger even if the request overtook a profile switch.
+    [Key(12), System.Text.Json.Serialization.JsonIgnore, Newtonsoft.Json.JsonIgnore]
+    public bool ProfileConfirmed { get; set; }
     [Key(6)]
     public List<Fill> Customers { get; set; } = new();
 }

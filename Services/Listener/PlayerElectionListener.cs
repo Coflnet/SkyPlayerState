@@ -42,7 +42,7 @@ public partial class PlayerElectionListener : UpdateListener
 
         // Parse the user's current vote
         var userVote = ParseUserVote(items);
-        if (userVote != null)
+        if (userVote != null && ReceivedAtGuard.TryClaim(args, ReceivedAtGuard.ElectionVote))
         {
             args.currentState.ExtractedInfo ??= new ExtractedInfo();
             args.currentState.ExtractedInfo.PlayerElectionVote = userVote;

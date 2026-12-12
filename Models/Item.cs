@@ -15,6 +15,10 @@ public class Item
     /// </summary>
     [Key(0)]
     public long? Id { get; set; }
+
+    // Only this incoming view was checked. Never persist a miss or carry it into a copy.
+    [IgnoreMember]
+    internal bool IdLookupMiss;
     /// <summary>
     /// The item name for display
     /// </summary>

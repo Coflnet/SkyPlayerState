@@ -116,7 +116,7 @@ public class FormulaPriorTests
     public void PricedFormulaDrop_IsInformative()
     {
         var ruby = new RubyMiningTask();
-        TaskEstimator.HasPricedFormulaDrop(ruby, new() { ["ROUGH_RUBY_GEM"] = 2.5 }).Should().BeTrue();
+        TaskEstimator.HasPricedFormulaDrop(ruby, new() { ["FLAWED_RUBY_GEM"] = 2.5 }).Should().BeTrue();
         TaskEstimator.HasPricedFormulaDrop(ruby, new Dictionary<string, double>()).Should().BeFalse("no drop has a price");
         TaskEstimator.HasPricedFormulaDrop(ruby, null).Should().BeFalse();
     }

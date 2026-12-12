@@ -70,6 +70,13 @@ public record GearSetup
     public List<GearItem> Items { get; init; } = [];
     /// <summary>Stat totals of the whole setup, keyed by stat name (e.g. "Farming Fortune"); the rate model reads them.</summary>
     public Dictionary<string, double> Stats { get; init; } = new();
+    /// <summary>Minimum skill levels needed to equip the items in this setup.</summary>
+    public Dictionary<string, int>? RequiredSkillLevels { get; init; }
+
+    internal bool MeetsKnownSkillLevels(IReadOnlyDictionary<string, int>? levels) =>
+        levels == null || RequiredSkillLevels == null ||
+        RequiredSkillLevels.All(r => !levels.TryGetValue(r.Key, out var actual) || actual >= r.Value);
+
     /// <summary>Seconds per run, required by the runTime model.</summary>
     public double? RunSeconds { get; init; }
     /// <summary>tierUnlock only, required on every upgrade setup: the tier (task) this gear is for, see <see cref="GearProfile.Tiers"/>.</summary>

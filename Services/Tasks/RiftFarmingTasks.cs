@@ -40,6 +40,10 @@ public abstract class RiftFarmingTask : MethodTask
 
 public class RiftExportableCarrotsTask : RiftFarmingTask
 {
+    // Not published until players track hours here: the formula's 1,536/h for one player is more than the ~1,050/h the
+    // whole bazaar absorbs, and no tracked session has confirmed any rate (batch-4 audit, 2026-12). Once tracked hours
+    // pass the estimator's contributor gate the measured rate is published, without this formula as a prior.
+    protected override bool PublishFormulaOnly => false;
     protected override string MethodName => "Exportable Carrots";
     protected override string Where => "Half-Eaten Cave";
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Exportable_Carrots";

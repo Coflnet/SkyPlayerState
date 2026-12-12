@@ -39,8 +39,10 @@ public static class PowderTracker
             PowderTab.ResetBaselines(info, null);
             return;
         }
-        PowderTab.ClaimBaselines(info, profile);
         var now = args.msg.ReceivedAt;
+        if (now != default && now < info.PowderSeenAt)
+            return; // an older reading would reset the baseline and book the next reading as a gain
+        PowderTab.ClaimBaselines(info, profile);
         var age = now - info.PowderSeenAt;
         foreach (var (tag, current) in amounts)
             TrackOne(args, tag, current, age, logger);

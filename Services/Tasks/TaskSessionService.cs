@@ -93,8 +93,12 @@ public class TaskSessionService
         string claimedTask, Dictionary<string, double> prices, DateTime now)
     {
         var session = info.CurrentSession;
+        // a session saved under a retired task's name before a deploy continues under its successor
+        if (session != null)
+            session.DetectedTask = RetiredTasks.Current(session.DetectedTask);
+        // purse gains in a mob grind zone are no collected item: they alone keep no session going
         var hasItems = fragment.ItemsCollected != null && fragment.ItemsCollected.Count > 0
-            && fragment.ItemsCollected.Values.Any(v => v > 0);
+            && fragment.ItemsCollected.Any(kv => kv.Value > 0 && !PseudoItems.IsKillCoinEvidence(kv.Key));
 
         // idle tick: nothing collected this fragment
         if (!hasItems)
@@ -129,7 +133,8 @@ public class TaskSessionService
         var newTask = classifier.Classify(fragment.Location, tentativePositive, minutes, claimedTask, prices,
             info.CurrentIsland, info.CurrentIslandAt, info.CurrentLocationSince, info.CurrentLocationSeenAt)?.TaskName;
 
-        var differentTask = session.DetectedTask != null && newTask != null && newTask != session.DetectedTask;
+        var differentTask = session.DetectedTask != null && newTask != null && newTask != session.DetectedTask
+            && !CritterSafariLootShare.IsSameRun(session.DetectedTask, newTask, tentative);
         if (differentTask || CarriesForeignPurchase(session, fragment) || LeftIsland(session, fragment, newTask)
             || IsForeignAdoption(session, fragment, newTask))
         {

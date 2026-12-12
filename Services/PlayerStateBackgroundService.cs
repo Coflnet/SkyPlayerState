@@ -30,6 +30,11 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
 {
     public IServiceScopeFactory scopeFactory { private set; get; }
     private IConfiguration config;
+    /// <summary>
+    /// StateWriteGuard:Enforce. Off (default) only counts what the guard would divert and applies everything,
+    /// claims are recorded either way so enforcement can be switched on later.
+    /// </summary>
+    private readonly bool EnforceGuard;
     private ILogger<PlayerStateBackgroundService> logger;
     private ILoggerFactory loggerFactory;
     private Prometheus.Counter consumeCount = Prometheus.Metrics.CreateCounter("sky_playerstate_conume", "How many messages were consumed");
@@ -43,6 +48,23 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
         "Unix timestamp of the last fully processed partition batch.",
         new Prometheus.GaugeConfiguration { LabelNames = new[] { "partition" } });
     private static readonly Prometheus.Counter optionalHandlerFailedCount = Prometheus.Metrics.CreateCounter("sky_playerstate_optional_handler_failed", "How many times an optional handler threw and was skipped (state still saved), by handler.", new Prometheus.CounterConfiguration { LabelNames = new[] { "handler" } });
+    private static readonly Prometheus.Counter divertedUpdateCount = Prometheus.Metrics.CreateCounter("sky_playerstate_diverted_updates", "Updates without UserId for a player that a logged in sender already claimed, processed on a throwaway state instead.", new Prometheus.CounterConfiguration { LabelNames = new[] { "kind" } });
+    private static readonly Prometheus.Counter divertedDroppedCount = Prometheus.Metrics.CreateCounter("sky_playerstate_diverted_updates_dropped", "Diverted updates dropped because the cap of throwaway states was reached.");
+    private static readonly Prometheus.Counter wouldDivertCount = Prometheus.Metrics.CreateCounter("sky_playerstate_guard_would_divert", "Updates without UserId for a claimed player that the state write guard would divert, applied anyway because StateWriteGuard:Enforce is off (observe mode).", new Prometheus.CounterConfiguration { LabelNames = new[] { "kind" } });
+    private const int MaxDivertedStates = 200;
+    private static readonly TimeSpan divertedIdleLimit = TimeSpan.FromMinutes(5);
+    private int divertedStateCount;
+    private long lastRevokeTicks;
+    /// <summary>
+    /// StateWriteGuard:VerifiedSenders. Divert updates of logged in senders that didn't verify the minecraft account
+    /// someone else verified (see <see cref="VerifiedSenderCheck"/>). Off (default) still checks, remembers confirmed
+    /// senders and counts what it would divert, so the stored senders are warm when it is switched on.
+    /// </summary>
+    private readonly bool EnforceVerifiedSenders;
+    private readonly VerifiedSenderCheck? senderCheck;
+    private static readonly Prometheus.Counter wouldDivertSenderCount = Prometheus.Metrics.CreateCounter("sky_playerstate_sender_would_divert",
+        "Updates of logged in senders that did not verify the claimed minecraft account, applied anyway because StateWriteGuard:VerifiedSenders is off.",
+        new Prometheus.CounterConfiguration { LabelNames = new[] { "kind", "reason" } });
     private static readonly Prometheus.Histogram chainSeconds = Prometheus.Metrics.CreateHistogram(
         "sky_playerstate_batch_chain_seconds",
         "Wall time of each per-player update chain within a partition batch.",
@@ -64,6 +86,8 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
     private readonly ConcurrentDictionary<int, DateTime> revokedAt = new();
 
     private readonly ItemIdCache itemIdCache;
+    /// <summary>Re-evaluates the advisor focus after an applied update (WP3); null in tests and the migrator.</summary>
+    private readonly Recommendations.Push.FocusPushService? focusPush;
     /// <summary>
     /// Wait before each retry of a failed update, so a sub-second database blip doesn't burn every attempt.
     /// Configurable via UPDATE_RETRY_DELAYS_MS (comma separated milliseconds); one entry per retry.
@@ -74,11 +98,18 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
     private ConcurrentDictionary<UpdateMessage.UpdateKind, List<UpdateListener>> Handlers = new();
 
     public PlayerStateBackgroundService(
-        IServiceScopeFactory scopeFactory, IConfiguration config, ILogger<PlayerStateBackgroundService> logger, IPersistenceService persistenceService, ActivitySource activitySource, ILoggerFactory loggerFactory, ItemIdCache? itemIdCache = null)
+        IServiceScopeFactory scopeFactory, IConfiguration config, ILogger<PlayerStateBackgroundService> logger, IPersistenceService persistenceService, ActivitySource activitySource, ILoggerFactory loggerFactory, ItemIdCache? itemIdCache = null,
+        Recommendations.Push.FocusPushService? focusPush = null, VerifiedSenderCheck? senderCheck = null)
     {
         this.itemIdCache = itemIdCache ?? new ItemIdCache();
+        this.focusPush = focusPush;
         this.scopeFactory = scopeFactory;
         this.config = config;
+        EnforceGuard = config.GetValue<bool>("StateWriteGuard:Enforce"); // read once: an invalid value fails at startup
+        EnforceVerifiedSenders = config.GetValue<bool>("StateWriteGuard:VerifiedSenders");
+        this.senderCheck = senderCheck;
+        if (EnforceVerifiedSenders && senderCheck == null)
+            throw new InvalidOperationException("StateWriteGuard:VerifiedSenders needs MCCONNECT_BASE_URL to check senders");
         this.logger = logger;
         this.loggerFactory = loggerFactory;
         retryDelays = ParseRetryDelays(config["UPDATE_RETRY_DELAYS_MS"], logger);
@@ -92,6 +123,9 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
         // ExtractedInfo.LastDungeonFloor which is only ever set by earlier ticks, never this one) -
         // registered early so its ordering relative to CollectionListener never matters either way.
         AddHandler<DungeonRewardListener>(UpdateMessage.UpdateKind.INVENTORY | UpdateMessage.UpdateKind.Scoreboard | UpdateMessage.UpdateKind.CHAT);
+        // before CollectionListener: the quest cost lands in the period the quest was started in
+        AddHandler<SlayerQuestListener>(UpdateMessage.UpdateKind.Scoreboard | UpdateMessage.UpdateKind.CHAT);
+        AddHandler(new BazaarOrderListener { BeforeProfileSwitch = true }, UpdateMessage.UpdateKind.CHAT);
         AddHandler<ProfileSwitchListener>(UpdateMessage.UpdateKind.CHAT | UpdateMessage.UpdateKind.Tab);
         AddHandler<NucleusRunListener>(UpdateMessage.UpdateKind.CHAT);
         AddHandler<ProfileAndNameUpdate>(UpdateMessage.UpdateKind.CHAT | UpdateMessage.UpdateKind.INVENTORY);
@@ -131,6 +165,12 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
         AddHandler<SkillListener>(UpdateMessage.UpdateKind.INVENTORY);
         AddHandler<StorageListener>(UpdateMessage.UpdateKind.INVENTORY);
         AddHandler<AccessoryBagListener>(UpdateMessage.UpdateKind.INVENTORY);
+        AddHandler<ComposterListener>(UpdateMessage.UpdateKind.INVENTORY);
+        AddHandler<PlacedMinionListener>(UpdateMessage.UpdateKind.INVENTORY | UpdateMessage.UpdateKind.Tab);
+        AddHandler<ManageAuctionsListener>(UpdateMessage.UpdateKind.INVENTORY);
+        AddHandler<BankListener>(UpdateMessage.UpdateKind.INVENTORY);
+        AddHandler<VisitorListener>(UpdateMessage.UpdateKind.INVENTORY | UpdateMessage.UpdateKind.CHAT);
+        AddHandler<GreenhouseListener>(UpdateMessage.UpdateKind.INVENTORY);
         AddHandler<AttributeMenuListener>(UpdateMessage.UpdateKind.INVENTORY);
         AddHandler<MayorAuraListener>(UpdateMessage.UpdateKind.INVENTORY);
         AddHandler<PlayerElectionListener>(UpdateMessage.UpdateKind.INVENTORY);
@@ -273,6 +313,7 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
         }, stoppingToken, batchSizePerPartition,
             partitionsRevoked: partitions =>
             {
+                Interlocked.Exchange(ref lastRevokeTicks, DateTime.UtcNow.Ticks);
                 foreach (var partition in partitions)
                 {
                     revokedAt[partition.Partition.Value] = DateTime.UtcNow;
@@ -302,6 +343,9 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
     {
         // stop consuming first so no new updates land while we flush
         await base.StopAsync(cancellationToken);
+        // a stuck consumer uses up the host's 25s limit, so give the flush a few of the 5s left until SIGKILL
+        using var lateLimit = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        var flushToken = cancellationToken.IsCancellationRequested ? lateLimit.Token : cancellationToken;
         var total = States.Count;
         logger.LogInformation("Shutdown: flushing {count} in-memory player states to cassandra", total);
         var sw = Stopwatch.StartNew();
@@ -314,7 +358,7 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
             try
             {
                 // honour the per-player lock so we don't serialize a state mid-update
-                await state.Lock.WaitAsync(cancellationToken);
+                await state.Lock.WaitAsync(flushToken);
                 try
                 {
                     await persistenceService.ForceSave(state);
@@ -337,6 +381,16 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
         logger.LogInformation("Shutdown: flushed {flushed}/{total} states in {ms}ms", flushed, total, sw.ElapsedMilliseconds);
     }
 
+    /// <summary>Throwaway states of forged names are worth nothing, drop them long before real states.</summary>
+    private void EvictIdleDivertedStates(DateTime now)
+    {
+        foreach (var key in States.Keys.Where(StateWriteGuard.IsDivertedKey))
+        {
+            if (States.TryGetValue(key, out var item) && item.Lock.CurrentCount > 0 && item.LastAccess < now - divertedIdleLimit)
+                RemoveState(key);
+        }
+    }
+
     private void KeepStateCountInCheck()
     {
         var now = DateTime.UtcNow;
@@ -344,6 +398,7 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
         if (now.Ticks < scheduledCleanup
             || Interlocked.CompareExchange(ref nextStateCleanupTicks, now.AddMinutes(1).Ticks, scheduledCleanup) != scheduledCleanup)
             return;
+        EvictIdleDivertedStates(now);
         if (States.Count < 200)
             return;
         foreach (var key in States.Keys)
@@ -352,7 +407,7 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
                 && item.Lock.CurrentCount > 0
                 && item.LastAccess < now - TimeSpan.FromHours(0.5))
             {
-                States.TryRemove(key, out _);
+                RemoveState(key);
             }
         }
 
@@ -360,10 +415,12 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
             return;
 
         var oldest = States.Where(state => state.Value.Lock.CurrentCount > 0)
-            .OrderBy(state => state.Value.LastAccess).FirstOrDefault();
+            .OrderByDescending(state => StateWriteGuard.IsDivertedKey(state.Key))
+            .ThenBy(state => state.Value.LastAccess).FirstOrDefault();
         if (oldest.Key == null)
             return;
-        States.TryRemove(oldest.Key, out var removed);
+        var removed = oldest.Value;
+        RemoveState(oldest.Key);
         logger.LogWarning("States count is {0} removed {1}, last used {used}", States.Count, removed?.PlayerId, removed?.LastAccess);
     }
 
@@ -483,6 +540,211 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
         }
     }
 
+    /// <summary>
+    /// Runs the handlers of the message kind on the real state and queues saving it.
+    /// The caller holds the state's lock.
+    /// </summary>
+    private async Task RunHandlers(UpdateArgs args, StateObject state)
+    {
+        var msg = args.msg;
+        using var span = activitySource.StartActivity("Update", ActivityKind.Consumer);
+        span?.SetTag("playerId", msg.PlayerId);
+        span?.SetTag("kind", msg.Kind.ToString());
+        // A queued menu can arrive across a profile switch. Its inventory, gear and
+        // recent-view evidence belong to the same profile as the menu itself.
+        if (msg.Kind == UpdateMessage.UpdateKind.INVENTORY && msg.Tab != null
+            && state.ExtractedInfo.CurrentProfileName is { } current
+            && ProfileSwitchListener.ParseTabProfileName(msg.Tab) is { } captured
+            && !string.Equals(current, captured, StringComparison.OrdinalIgnoreCase))
+            return;
+        foreach (var item in Handlers[msg.Kind])
+            await RunHandler(item, args);
+        state.MarkApplied(DateTime.UtcNow);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await persistenceService.SaveStateObject(state);
+            }
+            catch (Exception e)
+            {
+                logger.LogError(e, "failed to save state");
+            }
+        });
+        state.LastAccess = DateTime.UtcNow;
+    }
+
+    private async Task RunHandler(UpdateListener item, UpdateArgs args)
+    {
+        var msg = args.msg;
+        using var procSpan = activitySource.StartActivity("Process", ActivityKind.Consumer);
+        procSpan?.SetTag("handler", item.GetType().Name);
+        try
+        {
+            await item.Process(args);
+        }
+        catch (Exception e) when (item.Optional)
+        {
+            // optional enrichment failed - log, count and carry on so the remaining handlers
+            // still run and the state is still persisted. Core handlers are NOT caught here:
+            // their failure propagates to the retry/drop path (manual-intervention signal).
+            optionalHandlerFailedCount.WithLabels(item.GetType().Name).Inc();
+            procSpan?.SetTag("optional_failed", true);
+            logger.LogWarning(e, "optional handler {handler} failed for {player} on {kind}, continuing", item.GetType().Name, msg.PlayerId, msg.Kind);
+        }
+    }
+
+    /// <summary>
+    /// Processes an update that must not touch the claimed player (no UserId, player already claimed by a
+    /// logged in sender, or a logged in sender that didn't verify the account) on an in-memory anonymous state of its own. The message is re-keyed to the anonymous
+    /// id so persistence skips it and listeners cannot write under the real player. Only the community data
+    /// handlers of <see cref="StateWriteGuard.DivertedHandlers"/> run. Best effort, never retried.
+    /// </summary>
+    private async Task ProcessDiverted(UpdateMessage msg, bool alphaNetwork)
+    {
+        divertedUpdateCount.WithLabels(msg.Kind.ToString()).Inc();
+        logger.LogDebug("Diverted update {kind} of an unauthorized sender for claimed player {player}", msg.Kind, msg.PlayerId);
+        var key = StateWriteGuard.DivertedKey(msg.PlayerId);
+        msg.PlayerId = StateObject.AnonymousId;
+        var state = GetDivertedState(key);
+        if (state == null)
+            return;
+        using var args = new UpdateArgs() { currentState = state, msg = msg, stateService = this };
+        await state.Lock.WaitAsync();
+        try
+        {
+            state.ExtractedInfo.OnAlphaNetwork = alphaNetwork;
+            foreach (var item in Handlers[msg.Kind].Where(StateWriteGuard.RunsWhenDiverted))
+                await RunHandler(item, args);
+            state.LastAccess = DateTime.UtcNow;
+        }
+        catch (Exception e)
+        {
+            logger.LogWarning(e, "diverted update {kind} failed, dropping", msg.Kind);
+        }
+        finally
+        {
+            state.Lock.Release();
+        }
+    }
+
+    /// <summary>
+    /// The throwaway state of a claimed name, null when the cap of <see cref="MaxDivertedStates"/> is reached
+    /// (the update is then dropped, forged names must not grow memory without bound).
+    /// </summary>
+    private StateObject? GetDivertedState(string key)
+    {
+        if (States.TryGetValue(key, out var existing))
+            return existing;
+        if (Volatile.Read(ref divertedStateCount) >= MaxDivertedStates)
+        {
+            divertedDroppedCount.Inc();
+            return null;
+        }
+        var created = new StateObject() { PlayerId = StateObject.AnonymousId, LastAccess = DateTime.UtcNow };
+        if (!States.TryAdd(key, created))
+            return States[key];
+        Interlocked.Increment(ref divertedStateCount);
+        return created;
+    }
+
+    private void RemoveState(string key)
+    {
+        if (States.TryRemove(key, out _) && StateWriteGuard.IsDivertedKey(key))
+            Interlocked.Decrement(ref divertedStateCount);
+    }
+
+    /// <summary>
+    /// After a partition revoke another pod may have processed the player and recorded a claim this
+    /// in-memory copy does not know. Before an update without UserId is applied to an unclaimed copy
+    /// loaded before the last revoke, the persisted claim is read once (redis mirror first, then cassandra)
+    /// and adopted. <see cref="StateObject.LoadedAt"/> then moves past the revoke, so it costs one read
+    /// per state per rebalance. Logged-in updates never pay for it.
+    /// </summary>
+    private async Task RefreshClaimIfStaleFailOpen(UpdateMessage msg, StateObject state)
+    {
+        try
+        {
+            await RefreshClaimIfStale(msg, state);
+        }
+        catch (Exception e)
+        {
+            // fail open: not knowing about a claim of another pod must not send the update to retry/drop
+            logger.LogWarning(e, "claim re-check failed for {player}, treating the state as not claimed", msg.PlayerId);
+        }
+    }
+
+    private async Task RefreshClaimIfStale(UpdateMessage msg, StateObject state)
+    {
+        if (!string.IsNullOrWhiteSpace(msg.UserId) || state.AuthenticatedSince != null
+            || StateWriteGuard.TrustedWithoutUserId.Contains(msg.Kind) || StateObject.IsAnonymous(state.PlayerId))
+            return;
+        if (state.LoadedAt.Ticks >= Interlocked.Read(ref lastRevokeTicks))
+            return;
+        var persisted = await persistenceService.GetStateObject(state.PlayerId);
+        state.LoadedAt = DateTime.UtcNow;
+        state.AuthenticatedSince ??= persisted.AuthenticatedSince;
+    }
+
+    /// <summary>
+    /// Loads the persisted state the first time a key is used. The id is stamped only after the load
+    /// succeeded: a failed load must leave the state unloaded so the retry loads it again instead of
+    /// treating an empty state as the real one (which would let the guard apply anonymous updates and
+    /// overwrite the persisted claim). Returns the state to continue with.
+    /// </summary>
+    private async Task<StateObject> EnsureLoaded(StateObject state, UpdateArgs args)
+    {
+        // A freshly created StateObject has an empty PlayerId (the field defaults to string.Empty),
+        // so check for null OR empty here - otherwise prior state is never loaded, which surfaces
+        // downstream as a "Key may not be empty" save error.
+        if (!string.IsNullOrEmpty(state.PlayerId))
+            return state;
+        var playerId = args.msg.PlayerId;
+        // Anonymous states are never persisted, so skip the (shared) load entirely.
+        if (StateObject.IsAnonymous(playerId))
+        {
+            state.PlayerId = playerId;
+            return state;
+        }
+        // An update queued on the same placeholder lock may already have loaded the player: continue
+        // with that object (it shares this lock) instead of loading again and dropping its changes.
+        // Only adopt it when the lock is really shared: with another lock (state evicted and re-added meanwhile)
+        // we would mutate it while holding a lock nobody else takes, so load it ourselves like a first use.
+        if (States.TryGetValue(playerId, out var current) && !ReferenceEquals(current, state)
+            && !string.IsNullOrEmpty(current.PlayerId) && ReferenceEquals(current.Lock, state.Lock))
+            return current;
+        var loaded = await persistenceService.GetStateObject(playerId);
+        loaded.Lock = state.Lock;
+        loaded.PlayerId = playerId;
+        loaded.LoadedAt = DateTime.UtcNow;
+        States[playerId] = loaded;
+        TryBackfillBazaarHistory(args, loaded);
+        return loaded;
+    }
+
+    /// <summary>
+    /// Applies the <see cref="StateWriteGuard"/> decision. Returns true when the update must be diverted,
+    /// otherwise the handlers ran on the real state.
+    /// </summary>
+    private async Task<bool> ApplyDecision(UpdateArgs args, StateObject state)
+    {
+        if (EnforceGuard)
+            await RefreshClaimIfStaleFailOpen(args.msg, state);
+        var sender = senderCheck == null ? SenderVerification.NotChecked : await senderCheck.Check(args.msg, state);
+        var decision = StateWriteGuard.Decide(args.msg, state, EnforceVerifiedSenders ? sender : SenderVerification.NotChecked);
+        if (!EnforceVerifiedSenders && decision != StateWriteGuard.Decision.Divert
+            && StateWriteGuard.Decide(args.msg, state, sender) == StateWriteGuard.Decision.Divert)
+            wouldDivertSenderCount.WithLabels(args.msg.Kind.ToString(), sender.ToString()).Inc();
+        if (decision == StateWriteGuard.Decision.Divert && EnforceGuard)
+            return true;
+        if (decision == StateWriteGuard.Decision.Divert)
+            wouldDivertCount.WithLabels(args.msg.Kind.ToString()).Inc();
+        if (decision == StateWriteGuard.Decision.ApplyAndMarkAuthenticated)
+            state.AuthenticatedSince = args.msg.ReceivedAt == default ? DateTime.UtcNow : args.msg.ReceivedAt;
+        await RunHandlers(args, state);
+        return false;
+    }
+
     private async Task<bool> Update(UpdateMessage msg, int attempt = 0)
     {
         // null OR empty/whitespace: no identifiable player on the message. Funnel both into the
@@ -502,48 +764,15 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
             stateService = this
         };
         var error = false;
+        var diverted = false;
+        var alpha = false;
         try
         {
             await state.Lock.WaitAsync();
-            // A freshly created StateObject has an empty PlayerId (the field defaults to string.Empty),
-            // so check for null OR empty here - otherwise the id is never stamped and prior state is
-            // never loaded, which surfaces downstream as a "Key may not be empty" save error.
-            if (string.IsNullOrEmpty(state.PlayerId))
-                state = await InitializeState(state, args);
+            state = await EnsureLoaded(state, args);
             args.currentState = state;
-            using var span = activitySource.StartActivity("Update", ActivityKind.Consumer);
-            span?.SetTag("playerId", msg.PlayerId);
-            span?.SetTag("kind", msg.Kind.ToString());
-            foreach (var item in Handlers[msg.Kind])
-            {
-                using var procSpan = activitySource.StartActivity("Process", ActivityKind.Consumer);
-                procSpan?.SetTag("handler", item.GetType().Name);
-                try
-                {
-                    await item.Process(args);
-                }
-                catch (Exception e) when (item.Optional)
-                {
-                    // optional enrichment failed - log, count and carry on so the remaining handlers
-                    // still run and the state is still persisted. Core handlers are NOT caught here:
-                    // their failure propagates to the retry/drop path below (manual-intervention signal).
-                    optionalHandlerFailedCount.WithLabels(item.GetType().Name).Inc();
-                    procSpan?.SetTag("optional_failed", true);
-                    logger.LogWarning(e, "optional handler {handler} failed for {player} on {kind}, continuing", item.GetType().Name, msg.PlayerId, msg.Kind);
-                }
-            }
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await persistenceService.SaveStateObject(state);
-                }
-                catch (Exception e)
-                {
-                    logger.LogError(e, "failed to save state");
-                }
-            });
-            state.LastAccess = DateTime.UtcNow;
+            alpha = state.ExtractedInfo?.OnAlphaNetwork == true;
+            diverted = await ApplyDecision(args, state);
         }
         catch (Exception e)
         {
@@ -554,6 +783,13 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
         {
             state.Lock.Release();
         }
+        if (diverted)
+        {
+            await ProcessDiverted(msg, alpha);
+            return false;
+        }
+        if (!error)
+            focusPush?.OnApplied(msg, state); // after the lock: it only schedules the debounced re-evaluation
         if (error && attempt < retryDelays.Length) // after finally to avoid semaphore lock
         {
             await Task.Delay(retryDelays[attempt]);
@@ -567,28 +803,6 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
             logger.LogError("Dropping update for {player} on {kind} after {attempts} failed attempts", msg.PlayerId, msg.Kind, attempt + 1);
         }
         return error;
-    }
-
-    /// <summary>
-    /// Gives a new state its player id, after replacing it with the persisted state for real players.
-    /// The id marks a state as loaded and saveable, so it must only be set once the load succeeded:
-    /// otherwise a retry would process an empty state and save it over the persisted one.
-    /// </summary>
-    private async Task<StateObject> InitializeState(StateObject placeholder, UpdateArgs args)
-    {
-        var playerId = args.msg.PlayerId;
-        // Anonymous states are never persisted, so skip the (shared) load entirely.
-        if (StateObject.IsAnonymous(playerId))
-        {
-            placeholder.PlayerId = playerId;
-            return placeholder;
-        }
-        var loaded = await persistenceService.GetStateObject(playerId);
-        loaded.Lock = placeholder.Lock;
-        loaded.PlayerId = playerId;
-        States[playerId] = loaded;
-        TryBackfillBazaarHistory(args, loaded);
-        return loaded;
     }
 
     public async Task ExecuteInScope(Func<IServiceProvider, Task> todo)

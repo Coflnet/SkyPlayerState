@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Coflnet.Sky.PlayerState.Models;
@@ -183,6 +184,67 @@ public class TaskExecutionServiceIdResolutionTests
         profitService.Verify(p => p.GetHistoryForPlayer(uuidStr, It.IsAny<DateTime?>(), It.IsAny<int>()), Times.Once);
     }
 
+    [Test]
+    public async Task BuildContext_LoadsOnlyTheState_AndDefersEverythingElse()
+    {
+        var uuid = Guid.NewGuid();
+        var state = new StateObject { PlayerId = "Ekwav", McInfo = new McInfo { Uuid = uuid } };
+        state.ExtractedInfo.Purse = 0;
+        var persistence = new Mock<IPersistenceService>();
+        persistence.Setup(p => p.GetStateObject("Ekwav")).ReturnsAsync(state);
+        var profitService = MakeProfitServiceMock();
+
+        // prices/estimator/mayor are null: touching any of them would throw
+        var context = await MakeService(persistence, profitService).BuildContext("Ekwav");
+
+        context.State.Should().BeSameAs(state);
+        context.PlayerUuid.Should().Be(uuid);
+        context.Purse.Should().BeNull("an unseen purse is unknown, not the 1b TaskParams assumes");
+        context.ParametersRequested.Should().BeFalse();
+        profitService.Verify(p => p.GetHistoryForPlayer(It.IsAny<string>(), It.IsAny<DateTime?>(), It.IsAny<int>()), Times.Never,
+            "history belongs to the lazy TaskParams build");
+    }
+
+    [Test]
+    public void ContextFor_UsesTheGivenState_WithoutReadingItAgain()
+    {
+        var state = new StateObject { PlayerId = "Ekwav", McInfo = new McInfo { Uuid = Guid.NewGuid() } };
+        var persistence = new Mock<IPersistenceService>();
+
+        var context = MakeService(persistence, MakeProfitServiceMock()).ContextFor("Ekwav", state);
+
+        context.State.Should().BeSameAs(state);
+        persistence.Verify(p => p.GetStateObject(It.IsAny<string>()), Times.Never);
+    }
+
+    [Test]
+    public async Task PlayerTaskContext_BuildsParametersOnce()
+    {
+        var builds = 0;
+        var context = new PlayerTaskContext("Ekwav", null, () =>
+        {
+            builds++;
+            return Task.FromResult(new TaskParams());
+        });
+
+        var first = await context.Parameters();
+        var second = await context.Parameters();
+
+        builds.Should().Be(1);
+        second.Should().BeSameAs(first);
+        context.Purse.Should().BeNull();
+    }
+
+    [TestCase(-1L, null)]
+    [TestCase(0L, null)]
+    [TestCase(1_234L, 1_234L)]
+    public void PurseOf_TreatsUnseenAndOutsideSkyblockAsUnknown(long purse, long? expected)
+    {
+        var state = new StateObject();
+        state.ExtractedInfo.Purse = purse;
+        PlayerTaskContext.PurseOf(state).Should().Be(expected);
+    }
+
     // ── Read guards: a thrown or hanging state/history read must not fail or hang the whole
     // /results request - GetResults/GetResult (via ExecuteAll/ExecuteOne -> BuildParameters ->
     // LoadStateAndHistory) must degrade to an empty ExtractedInfo/LocationProfit instead, the same
@@ -248,5 +310,212 @@ public class TaskExecutionServiceIdResolutionTests
         resultState.Should().BeSameAs(state, "the state read itself succeeded and must still be used");
         resolvedId.Should().Be(uuid.ToString("N"));
         history.Should().NotBeNull().And.BeEmpty("a failed history read must degrade to empty LocationProfit, not throw");
+    }
+}
+
+/// <summary>The independent player reads of the TaskParams build run at the same time, each with its own timeout and fallback.</summary>
+public class TaskExecutionServicePlayerReadsTests
+{
+    private static readonly TimeSpan ReadTime = TimeSpan.FromMilliseconds(200);
+
+    private sealed class SlowSnapshotService(Func<Task<PlayerProfileSnapshot>> get) : ProfileSnapshotService
+    {
+        public override Task<PlayerProfileSnapshot> Get(string uuid, Guid profileId = default) => get();
+    }
+
+    private static TaskExecutionService Service(Mock<TrackedProfitService> profit, ProfileSnapshotService snapshots)
+    {
+        var provider = new Mock<IServiceProvider>();
+        provider.Setup(p => p.GetService(typeof(ProfileSnapshotService))).Returns(snapshots);
+        return new TaskExecutionService(null, profit.Object, null, null, null, new TaskRegistry(), null, provider.Object,
+            NullLogger<TaskExecutionService>.Instance);
+    }
+
+    private static Mock<TrackedProfitService> Profit(Func<Task<List<Period>>> get)
+    {
+        var profit = new Mock<TrackedProfitService>((global::Cassandra.ISession)null);
+        profit.Setup(p => p.GetHistoryForPlayer(It.IsAny<string>(), It.IsAny<DateTime?>(), It.IsAny<int>())).Returns(get);
+        return profit;
+    }
+
+    private static async Task<List<Period>> SlowHistory()
+    {
+        await Task.Delay(ReadTime);
+        return [new Period()];
+    }
+
+    private static async Task<PlayerProfileSnapshot> SlowSnapshot()
+    {
+        await Task.Delay(ReadTime);
+        return new PlayerProfileSnapshot();
+    }
+
+    [Test]
+    public async Task LoadPlayerReads_RunsTheReadsAtTheSameTime()
+    {
+        var service = Service(Profit(SlowHistory), new SlowSnapshotService(SlowSnapshot));
+        var uuid = Guid.NewGuid().ToString("N");
+
+        var stopwatch = Stopwatch.StartNew();
+        var reads = await service.LoadPlayerReads(new StateObject { PlayerId = "Ekwav" }, uuid, default);
+        stopwatch.Stop();
+
+        reads.History.Should().HaveCount(1);
+        reads.Snapshot.Should().NotBeNull();
+        stopwatch.Elapsed.Should().BeLessThan(ReadTime * 1.9, "two 200 ms reads in parallel take about 200 ms, in series 400 ms");
+    }
+
+    [Test]
+    public async Task LoadPlayerReads_HangingHistory_TimesOutWithoutLosingTheOtherReads()
+    {
+        var never = new TaskCompletionSource<List<Period>>();
+        var service = Service(Profit(() => never.Task), new SlowSnapshotService(SlowSnapshot));
+        var uuid = Guid.NewGuid().ToString("N");
+
+        var stopwatch = Stopwatch.StartNew();
+        var reads = await service.LoadPlayerReads(new StateObject { PlayerId = "Ekwav" }, uuid, default);
+        stopwatch.Stop();
+
+        reads.History.Should().BeEmpty("the history read keeps its 1 s timeout and empty fallback");
+        reads.Snapshot.Should().NotBeNull();
+        stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1.8));
+    }
+
+    [Test]
+    public async Task LoadPlayerReads_FailingSnapshot_FallsBackToNull()
+    {
+        var service = Service(Profit(SlowHistory), new SlowSnapshotService(() => throw new Exception("sky-profiles down")));
+        var uuid = Guid.NewGuid().ToString("N");
+
+        var reads = await service.LoadPlayerReads(new StateObject { PlayerId = "Ekwav" }, uuid, default);
+
+        reads.Snapshot.Should().BeNull();
+        reads.History.Should().HaveCount(1);
+    }
+
+    [Test]
+    public async Task LoadPlayerReads_TimedOutSnapshot_FillsTheCacheForTheNextPlan()
+    {
+        var release = new TaskCompletionSource<PlayerProfileSnapshot>();
+        var downloads = 0;
+        var snapshots = new ProfileSnapshotService(_ => { downloads++; return release.Task; });
+        var service = Service(Profit(() => Task.FromResult(new List<Period>())), snapshots);
+        var uuid = Guid.NewGuid().ToString("N");
+        var state = new StateObject { PlayerId = "Ekwav" };
+
+        var first = await service.LoadPlayerReads(state, uuid, default);
+        first.Snapshot.Should().BeNull("the download is slower than the optional read timeout");
+        release.SetResult(new PlayerProfileSnapshot { SkyBlockLevel = 250 });
+        var second = await service.LoadPlayerReads(state, uuid, default);
+
+        second.Snapshot.SkyBlockLevel.Should().Be(250);
+        downloads.Should().Be(1, "the timed out download kept running instead of restarting");
+    }
+
+    [Test]
+    public async Task LoadPlayerReads_CancelledWhileTheSnapshotRuns_ItsLaterFailureIsObserved()
+    {
+        // regression: only a timeout observed the read left running, a cancelled request leaked its later failure
+        const string message = "late failure after a cancelled request";
+        var gate = new TaskCompletionSource();
+        var service = Service(Profit(() => Task.FromResult(new List<Period>())), new SlowSnapshotService(() => FailAfter(gate.Task, message)));
+        var unobserved = 0;
+        EventHandler<UnobservedTaskExceptionEventArgs> handler = (_, e) =>
+        {
+            if (e.Exception.Flatten().InnerExceptions.Any(x => x.Message == message))
+                Interlocked.Increment(ref unobserved);
+        };
+        TaskScheduler.UnobservedTaskException += handler;
+        try
+        {
+            await CancelledRead(service);
+            gate.SetResult();
+            await Task.Delay(100);
+            for (var i = 0; i < 3; i++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= handler;
+        }
+
+        unobserved.Should().Be(0);
+    }
+
+    [Test]
+    public async Task ObserveIfRunning_AReadThatFailedJustBefore_IsObservedToo()
+    {
+        // regression: a read that failed between the catch and the check counted as completed and was not observed
+        const string message = "failed right before the check";
+        var unobserved = 0;
+        EventHandler<UnobservedTaskExceptionEventArgs> handler = (_, e) =>
+        {
+            if (e.Exception.Flatten().InnerExceptions.Any(x => x.Message == message))
+                Interlocked.Increment(ref unobserved);
+        };
+        TaskScheduler.UnobservedTaskException += handler;
+        try
+        {
+            await ObserveFailed(message);
+            for (var i = 0; i < 3; i++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= handler;
+        }
+
+        unobserved.Should().Be(0);
+    }
+
+    private static async Task ObserveFailed(string message)
+    {
+        var failed = Task.Run(new Action(() => throw new InvalidOperationException(message)));
+        await Task.WhenAny(failed);
+        TaskExecutionService.ObserveIfRunning(failed);
+        await Task.Delay(50);
+    }
+
+    private static async Task CancelledRead(TaskExecutionService service)
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+        var read = () => service.LoadPlayerReads(new StateObject { PlayerId = "Ekwav" }, Guid.NewGuid().ToString("N"), cts.Token);
+        await read.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    private static async Task<PlayerProfileSnapshot> FailAfter(Task gate, string message)
+    {
+        await gate;
+        throw new InvalidOperationException(message);
+    }
+
+    [Test]
+    public async Task LoadPlayerReads_TimedOutSnapshotThatLaterFails_RaisesNoUnobservedException()
+    {
+        var fail = new TaskCompletionSource<PlayerProfileSnapshot>();
+        var service = Service(Profit(() => Task.FromResult(new List<Period>())), new SlowSnapshotService(() => fail.Task));
+        var unobserved = 0;
+        EventHandler<UnobservedTaskExceptionEventArgs> handler = (_, _) => unobserved++;
+        TaskScheduler.UnobservedTaskException += handler;
+        try
+        {
+            await service.LoadPlayerReads(new StateObject { PlayerId = "Ekwav" }, Guid.NewGuid().ToString("N"), default);
+            fail.SetException(new Exception("late failure"));
+            await Task.Delay(50);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= handler;
+        }
+
+        unobserved.Should().Be(0);
     }
 }

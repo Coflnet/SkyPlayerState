@@ -10,6 +10,64 @@ namespace Coflnet.Sky.PlayerState.Services;
 
 public class ProfileSwitchListenerTests
 {
+    [TestCase("Peach", -1, true)] // Default chat filter sends only the ID.
+    [TestCase("Peach", 0, true)]
+    [TestCase("Peach", 1, true)]
+    [TestCase("Peach", 4, false)] // The name predates the last Alpha footer.
+    [TestCase("Orange", 1, false)]
+    public async Task ReturningFromAlphaRequiresMatchingMainTab(string tab, int splitSeconds, bool matches)
+    {
+        var state = new StateObject();
+        var now = DateTime.UtcNow;
+        var id = Guid.NewGuid();
+        var listener = new ProfileSwitchListener();
+        var info = state.ExtractedInfo;
+        info.OnAlphaNetwork = true;
+        info.OnAlphaNetworkSeenAt = now.AddSeconds(-5);
+        var args = new MockedUpdateArgs { currentState = state,
+            msg = new UpdateMessage { Kind = UpdateMessage.UpdateKind.CHAT, ReceivedAt = now.AddSeconds(-2),
+                ChatBatch = ["You are playing on profile: Peach", "Profile ID: " + id] } };
+        if (splitSeconds < 0)
+            args.msg.ChatBatch.RemoveAt(0);
+        if (splitSeconds > 0)
+        {
+            args.msg.ReceivedAt = now.AddSeconds(-2 - splitSeconds);
+            args.msg.ChatBatch.RemoveAt(1);
+            await new ChatHistoryUpdate().Process(args);
+            await listener.Process(args);
+            args.msg.ReceivedAt = now.AddSeconds(-2);
+            args.msg.ChatBatch = ["Profile ID: " + id];
+        }
+        await new ChatHistoryUpdate().Process(args);
+        await listener.Process(args);
+        info.CurrentProfileId.Should().BeEmpty();
+        info.OnAlphaNetwork = false;
+        args.msg = new UpdateMessage { Kind = UpdateMessage.UpdateKind.Tab, ReceivedAt = now, Tab = ["Profile: " + tab] };
+        await listener.Process(args);
+        info.CurrentProfileId.Should().Be(matches ? id : Guid.Empty);
+    }
+
+    [Test]
+    public async Task DelayedJoinCanResolveTheSelectedTabNameOnly()
+    {
+        var state = new StateObject();
+        var now = DateTime.UtcNow;
+        var listener = new ProfileSwitchListener();
+        await listener.Process(new MockedUpdateArgs { currentState = state,
+            msg = new UpdateMessage { Kind = UpdateMessage.UpdateKind.Tab, ReceivedAt = now, Tab = ["Profile: Peach"] } });
+        state.ExtractedInfo.Purse = 0;
+        ReceivedAtGuard.TryClaim(state, ReceivedAtGuard.Purse, now.AddMilliseconds(500));
+        state.BazaarOffers.Add(new() { Created = now, ClaimedAmount = 5 });
+        foreach (var name in new[] { "Banana", "Peach" })
+        {
+            await listener.Process(new MockedUpdateArgs { currentState = state,
+                msg = new UpdateMessage { Kind = UpdateMessage.UpdateKind.CHAT, ReceivedAt = now.AddSeconds(-1),
+                    ChatBatch = ["You are playing on profile: " + name, "Profile ID: " + IdText] } });
+            state.ExtractedInfo.CurrentProfileId.Should().Be(name == "Peach" ? Id : Guid.Empty);
+            state.BazaarOffers.Should().ContainSingle(o => o.Created == now && o.ClaimedAmount == 5);
+        }
+    }
+
     private const string IdText = "3c6c1a07-1f4b-4b0c-9a5e-0d6a2d7b9f10";
     private static readonly Guid Id = Guid.Parse(IdText);
 
@@ -91,6 +149,27 @@ public class ProfileSwitchListenerTests
 
         state.ExtractedInfo.CurrentProfileId.Should().Be(Guid.Empty);
         state.ExtractedInfo.CurrentProfileName.Should().Be("Kiwi");
+    }
+
+    [TestCase(-1)]
+    [TestCase(1)]
+    public async Task TabAndSeparateIdKeepTheNewProfilesOrder(int offset)
+    {
+        var state = new StateObject();
+        var now = DateTime.UtcNow.AddSeconds(-2);
+        var listener = new ProfileSwitchListener();
+        await listener.Process(new MockedUpdateArgs { currentState = state,
+            msg = new UpdateMessage { Kind = UpdateMessage.UpdateKind.Tab, ReceivedAt = now, Tab = ["Profile: Kiwi"] } });
+        state.ExtractedInfo.Purse = 0;
+        ReceivedAtGuard.TryClaim(state, ReceivedAtGuard.Purse, now.AddMilliseconds(500));
+        state.BazaarOffers.Add(new() { Created = now, ClaimedAmount = 5 });
+        await listener.Process(new MockedUpdateArgs { currentState = state,
+            msg = new UpdateMessage { Kind = UpdateMessage.UpdateKind.CHAT, ReceivedAt = now.AddSeconds(offset),
+                ChatBatch = ["Profile ID: " + IdText] } });
+        state.ExtractedInfo.CurrentProfileId.Should().Be(Id);
+        state.ExtractedInfo.CurrentProfileName.Should().Be("Kiwi");
+        state.BazaarOffers.Should().ContainSingle(o => o.ClaimedAmount == 5);
+        Coflnet.Sky.PlayerState.Tasks.PlayerTaskContext.PurseOf(state).Should().Be(0);
     }
 
     [Test]

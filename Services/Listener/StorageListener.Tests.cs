@@ -30,6 +30,33 @@ public class StorageListenerTests
             .Should().BeTrue($"'{chestName}' is not storage and must not be persisted");
     }
 
+    [Test]
+    public void OnlyCurrentAuthenticatedStorageCanEstablishProfileOwnership()
+    {
+        var state = new StateObject { PlayerId = "Miner" };
+        state.McInfo.Uuid = System.Guid.NewGuid();
+        var profile = state.ExtractedInfo.CurrentProfileId = System.Guid.NewGuid();
+        var now = System.DateTime.UtcNow;
+        state.DataReceivedAt[ReceivedAtGuard.ProfileSwitch] = now.AddSeconds(-1);
+        var args = new MockedUpdateArgs { currentState = state,
+            msg = new UpdateMessage { Kind = UpdateMessage.UpdateKind.INVENTORY, ReceivedAt = now, UserId = "1", Tab = ["Profile: Apple"] } };
+        StorageListener.StorageProfile(args).Should().BeEmpty();
+        state.Profiles.Add(new() { Uuid = profile, Name = "Apple" });
+        StorageListener.StorageProfile(args).Should().Be(profile);
+        args.msg.Tab = null;
+        StorageListener.StorageProfile(args).Should().BeEmpty();
+        state.Profiles.Add(new() { Uuid = System.Guid.NewGuid(), Name = "Kiwi" });
+        args.msg.Tab = ["Profile: Kiwi"];
+        StorageListener.StorageProfile(args).Should().BeEmpty();
+        args.msg.Tab = ["Profile: apple ♲"];
+        StorageListener.StorageProfile(args).Should().Be(profile);
+        args.msg.ReceivedAt = now.AddSeconds(-2);
+        StorageListener.StorageProfile(args).Should().BeEmpty();
+        args.msg.ReceivedAt = now;
+        args.msg.UserId = null;
+        StorageListener.StorageProfile(args).Should().BeEmpty();
+    }
+
     // The Huntaxe sits at index 22 (slot 23), i.e. the 3rd menu row, and HuntingListener reads the
     // toolkit's top 3 rows. With the player's own inventory as the bottom 4 rows, such a menu is at
     // least 7 rows (63 slots), so the StorageListener trim (count/9 - 4)*9 keeps the top 27 slots -

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -25,6 +26,7 @@ public class TaskEstimator
     private readonly TaskActivityService activityService;
     private readonly CoinValueRegistry coinValues;
     private readonly CurrentMayorService mayorService;
+    private readonly SkyblockEventClock eventClock;
     private readonly ILogger<TaskEstimator> logger;
 
     // pseudo-count shrinkage strengths (in effective hours)
@@ -46,8 +48,9 @@ public class TaskEstimator
 
     public TaskEstimator(TaskRegistry registry, TaskAggregateService aggregates, StatScoreService statScore,
         TaskActivityService activityService, CoinValueRegistry coinValues, ILogger<TaskEstimator> logger,
-        CurrentMayorService mayorService = null)
+        CurrentMayorService mayorService = null, TimeProvider time = null, SkyblockEventClock eventClock = null)
     {
+        this.eventClock = eventClock ?? new SkyblockEventClock(mayorService, time);
         this.registry = registry;
         this.aggregates = aggregates;
         this.statScore = statScore;
@@ -58,10 +61,19 @@ public class TaskEstimator
     }
 
     /// <summary>
-    /// Estimate coins per hour for every method task for this player.
+    /// Estimate coins per hour for every method task for this player. <paramref name="events"/> says which event bonuses
+    /// count (see <see cref="EventBonuses"/>), by default those of the events running now.
     /// </summary>
-    public async Task<List<TaskEstimate>> EstimateAll(StateObject state, Dictionary<string, double> prices,
-        CancellationToken cancellationToken = default)
+    public Task<List<TaskEstimate>> EstimateAll(StateObject state, Dictionary<string, double> prices,
+        CancellationToken cancellationToken = default, EventInclusion events = null)
+        => EstimateAll(state, prices, events ?? EventInclusion.ActiveNow, null, cancellationToken);
+
+    /// <summary>
+    /// <see cref="EstimateAll(StateObject, Dictionary{string, double}, CancellationToken, EventInclusion)"/> at the event
+    /// <paramref name="states"/> the caller already resolved (the community cache keys on them), or the current ones when null.
+    /// </summary>
+    private async Task<List<TaskEstimate>> EstimateAll(StateObject state, Dictionary<string, double> prices,
+        EventInclusion events, EventStates states, CancellationToken cancellationToken)
     {
         using var span = TaskTelemetry.Source.StartActivity("task-estimate-all");
         var snapshot = aggregates.GetSnapshot();
@@ -76,7 +88,8 @@ public class TaskEstimator
         var counts = countsTask.Result;
         var deltas = deltasTask.Result;
         var playerStats = playerStatsTask.Result;
-        var now = DateTime.UtcNow;
+        var now = eventClock.Now;
+        var selection = new EventSelection(states ?? EventStates.At(now, eventClock.ForTermAt(mayorTask.Result, now)), events);
 
         var results = new List<TaskEstimate>();
         // hidden accounting tasks (see MethodTask.Hidden) still classify/fold normally but must
@@ -88,7 +101,10 @@ public class TaskEstimator
             {
                 var taskName = GetTaskName(task);
                 var estimate = await EstimateOne(task, taskName, state, prices, snapshot, counts, deltas,
-                    playerStats.GetValueOrDefault(taskName), zoneSnapshot.GetValueOrDefault(taskName));
+                    playerStats.GetValueOrDefault(taskName), zoneSnapshot.GetValueOrDefault(taskName), selection);
+                if (IsUnpublishedFormula(task, estimate))
+                    continue;
+                estimate.Lines = task.LinesOf(estimate, eventClock.ForTermAt(mayorTask.Result, now));
                 results.Add(WithAvailability(estimate, task, now, mayorTask.Result));
             }
             catch (Exception e)
@@ -100,35 +116,47 @@ public class TaskEstimator
         return results;
     }
 
+    /// <summary>A formula-only estimate of a task that opted out of publishing one (<see cref="MethodTask.PublishesFormulaOnly"/>).</summary>
+    internal static bool IsUnpublishedFormula(MethodTask task, TaskEstimate estimate)
+        => !task.PublishesFormulaOnly && estimate.Source == "formula";
+
     private static readonly TimeSpan CommunityCacheDuration = TimeSpan.FromSeconds(60);
     /// <summary>Cache time while the aggregate snapshot is not warmed up yet (formula-only result, retry soon).</summary>
     internal static readonly TimeSpan CommunityColdCacheDuration = TimeSpan.FromSeconds(5);
     private TimeSpan communityCacheDuration = CommunityCacheDuration;
     private readonly SemaphoreSlim communityLock = new(1, 1);
-    private List<TaskEstimate> communityCache;
-    private DateTime communityCachedAt = DateTime.MinValue;
+
+    /// <summary>One cached community result: the event states it was made at, when and for how long.</summary>
+    private sealed record CommunityEntry(string StatesFingerprint, List<TaskEstimate> Estimates, DateTime CachedAt, TimeSpan Ttl);
+
+    /// <summary>Per <see cref="EventInclusion.Fingerprint"/> (a handful of values, see <see cref="EventInclusion.Parse"/>).</summary>
+    private readonly ConcurrentDictionary<string, CommunityEntry> communityCache = new();
 
     /// <summary>
     /// Community-only estimates for every public method task, best coins/hour first, with no player involved.
     /// Computed once per <see cref="CommunityCacheDuration"/> (only a few seconds while the aggregate snapshot is cold) and shared (~180 tasks are too many to recompute per
-    /// request); callers must not mutate the returned list.
+    /// request); callers must not mutate the returned list. A cached result is only served while the event states are the
+    /// ones it was made at (<see cref="EventStates.Fingerprint"/>), so an event bonus is gone the moment its event ends,
+    /// not a cache lifetime later. <paramref name="events"/> as for <see cref="EstimateAll(StateObject, Dictionary{string, double}, CancellationToken, EventInclusion)"/>.
     /// </summary>
     public async Task<List<TaskEstimate>> GetCommunityEstimates(Dictionary<string, double> prices,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, EventInclusion events = null)
     {
-        if (IsCommunityCacheFresh())
-            return communityCache;
+        var inclusion = events ?? EventInclusion.ActiveNow;
+        var states = await CurrentEventStates(cancellationToken);
+        if (FreshCommunity(inclusion, states) is { } cached)
+            return cached;
         await communityLock.WaitAsync(cancellationToken);
         try
         {
-            if (IsCommunityCacheFresh())
-                return communityCache;
+            if (FreshCommunity(inclusion, states) is { } again)
+                return again;
             // the shared result must not depend on this caller's token: a slow compute would otherwise never be cached
             var warm = aggregates.IsSnapshotWarm;
-            communityCache = await EstimateCommunity(prices, CancellationToken.None);
+            var estimates = await EstimateCommunity(prices, inclusion, states, CancellationToken.None);
             communityCacheDuration = warm ? CommunityCacheDuration : CommunityColdCacheDuration;
-            communityCachedAt = DateTime.UtcNow;
-            return communityCache;
+            communityCache[inclusion.Fingerprint] = new CommunityEntry(states.Fingerprint, estimates, DateTime.UtcNow, communityCacheDuration);
+            return estimates;
         }
         finally
         {
@@ -138,8 +166,17 @@ public class TaskEstimator
 
     internal TimeSpan CommunityCacheTtl => communityCacheDuration;
 
-    private bool IsCommunityCacheFresh() =>
-        communityCache != null && DateTime.UtcNow - communityCachedAt < communityCacheDuration;
+    private List<TaskEstimate> FreshCommunity(EventInclusion inclusion, EventStates states)
+        => communityCache.TryGetValue(inclusion.Fingerprint, out var entry) && entry.StatesFingerprint == states.Fingerprint
+            && DateTime.UtcNow - entry.CachedAt < entry.Ttl ? entry.Estimates : null;
+
+    /// <summary>Which events run now, from the mayor of the running term (see <see cref="SkyblockEventClock"/>).</summary>
+    public async Task<EventStates> CurrentEventStates(CancellationToken cancellationToken = default)
+    {
+        var mayor = await LoadMayor(cancellationToken);
+        var now = eventClock.Now;
+        return EventStates.At(now, eventClock.ForTermAt(mayor, now));
+    }
 
     /// <summary>
     /// The no-player path: <see cref="EstimateAll"/> with a null state. Without a state no stat factor resolves, so
@@ -151,10 +188,13 @@ public class TaskEstimator
     /// applies (it counts all current doers, since nobody is excluded). The trace id is cleared, it belongs
     /// to the computing request and the result is shared between callers.
     /// </summary>
-    internal async Task<List<TaskEstimate>> EstimateCommunity(Dictionary<string, double> prices,
-        CancellationToken cancellationToken)
+    internal Task<List<TaskEstimate>> EstimateCommunity(Dictionary<string, double> prices, CancellationToken cancellationToken)
+        => EstimateCommunity(prices, EventInclusion.ActiveNow, null, cancellationToken);
+
+    private async Task<List<TaskEstimate>> EstimateCommunity(Dictionary<string, double> prices, EventInclusion events,
+        EventStates states, CancellationToken cancellationToken)
     {
-        var estimates = await EstimateAll(null, prices, cancellationToken);
+        var estimates = await EstimateAll(null, prices, events, states, cancellationToken);
         foreach (var estimate in estimates)
             estimate.TraceId = null;
         return estimates.OrderByDescending(e => e.CoinsPerHour).ToList();
@@ -238,7 +278,7 @@ public class TaskEstimator
     private async Task<TaskEstimate> EstimateOne(MethodTask task, string name, StateObject state,
         Dictionary<string, double> prices, Dictionary<(string, byte), BucketAggregate> snapshot,
         Dictionary<string, int> counts, Dictionary<string, int> deltas, TaskPlayerStatRow personal,
-        Dictionary<string, ZoneAggregate> zones = null)
+        Dictionary<string, ZoneAggregate> zones, EventSelection selection)
     {
         using var span = TaskTelemetry.Source.StartActivity("task-estimate");
         var signature = task.GetDetectionSignature();
@@ -261,7 +301,9 @@ public class TaskEstimator
             hG = Math.Min(globalHours, GlobalHoursCap);
             rG = RateFromAggregate(task, globalAgg, prices);
         }
-        var rGlobalStar = ShrinkTowardFormula(hG, rG, rFormula, HasPricedFormulaDrop(task, prices));
+        // a task that does not publish its formula alone (MethodTask.PublishesFormulaOnly) gets no formula prior either
+        var formulaInformative = HasPricedFormulaDrop(task, prices) && task.PublishesFormulaOnly;
+        var rGlobalStar = ShrinkTowardFormula(hG, rG, rFormula, formulaInformative);
 
         // tier 2b: stat bucket, shrunk toward the stat-adjusted global. Unknown stats (no player, or a player whose
         // stats did not resolve) would land in the sparse "unknown" bucket, so they use the global tier as is.
@@ -288,12 +330,15 @@ public class TaskEstimator
             rPersonal = RateFromPlayerStat(task, personal, prices, decay);
         }
         var p = TaskPeriodFolder.Ramp(personalMinutes);
-        var estimate = p * rPersonal + (1 - p) * rBucketStar;
 
         // saturation penalty, excluding the player themselves
         var doers = counts.GetValueOrDefault(name);
         var others = Math.Max(0, doers - (state?.ExtractedInfo?.CurrentTask == name ? 1 : 0));
         var saturation = Math.Max(Math.Pow(0.99, others), SaturationFloor);
+
+        // event drops are kept apart from the rates above; the selected events' bonuses are added on top
+        var events = EventBonuses.For(task, bucketAgg, globalAgg, prices, selection, saturation);
+        var estimate = p * rPersonal + (1 - p) * rBucketStar + events.IncludedRate;
         var displayed = estimate * saturation;
 
         var source = p > 0.5 ? "personal"
@@ -313,9 +358,14 @@ public class TaskEstimator
         span?.SetTag("doers", doers);
         span?.SetTag("saturation", saturation);
         span?.SetTag("source", source);
+        span?.SetTag("event_bonus", events.IncludedRate);
 
         var dropAgg = PublishableAggregate(useGlobal ? globalAgg : bucketAgg);
         var (dropCounts, dropSeconds) = DropSource(p > 0.5 && personal != null, personal, dropAgg);
+
+        var topPlayers = TopPlayersFigure(source, TopPlayersSpread(snapshot, name),
+            (rGlobalStar + events.IncludedRate) * saturation, displayed);
+        span?.SetTag("top_players", topPlayers.CoinsPerHour);
 
         var bestZones = RankBestZones(zones);
         var bestZone = bestZones.FirstOrDefault();
@@ -323,7 +373,7 @@ public class TaskEstimator
         if (bestZones.Count > 0)
             steps = WithBestSpotStep(steps, bestZones);
 
-        return new TaskEstimate
+        var estimateResult = new TaskEstimate
         {
             TaskName = name,
             Category = signature.Category,
@@ -336,13 +386,15 @@ public class TaskEstimator
             PersonalTrackedMinutes = personalMinutes,
             // the hours behind the rate shown: all of them, the 500 h cap only limits the global tier's pull against the formula
             CommunityTrackedHours = hB > 0 ? hB : globalHours,
+            TopPlayersCoinsPerHour = topPlayers.CoinsPerHour,
+            TopPlayersSampleSize = topPlayers.SampleSize,
             Contributors = globalContributors,
             CurrentDoers = doers,
             DoersChange20m = deltas.GetValueOrDefault(name),
             Drops =
             [
-                .. WithRareDrops(BuildDrops(task, dropCounts, dropSeconds, prices),
-                    p > 0.5 && personal != null ? null : BuildRareDrops(task, dropAgg, prices)),
+                .. WithRareDrops(WithRareDrops(BuildDrops(task, dropCounts, dropSeconds, prices),
+                    p > 0.5 && personal != null ? null : BuildRareDrops(task, dropAgg, prices)), events.Drops),
                 .. BuildCostRows(task, dropCounts, dropSeconds, prices)
             ],
             Requirements = task.AllRequirements.Select(TaskRequirementInfo.From).ToList(),
@@ -356,8 +408,71 @@ public class TaskEstimator
             BestZones = bestZones.Select(z => new BestZoneEntry { Zone = z.Zone, CoinsPerHour = z.CoinsPerHour, Players = z.Players }).ToList(),
             BestZone = bestZone?.Zone,
             BestZoneCoinsPerHour = bestZone?.CoinsPerHour ?? 0,
-            BestZonePlayers = bestZone?.Players ?? 0
+            BestZonePlayers = bestZone?.Players ?? 0,
+            EventBonuses = events.Bonuses,
+            EventBonusCoinsPerHour = events.IncludedRate * saturation,
+            RunsPerHour = CounterRate(task.RunCounterTagForEstimate, dropCounts, dropSeconds, MinCountedRuns),
+            PaidChestsPerHour = CounterRate(task.PaidChestCounterTagForEstimate, dropCounts, dropSeconds, 0)
         };
+        return WithSellAnalysis(task.NormalizeEstimate(estimateResult), saturation, prices);
+    }
+
+    /// <summary>Decayed runs a run counter needs before <see cref="TaskEstimate.RunsPerHour"/> is published.</summary>
+    internal const double MinCountedRuns = 5;
+
+    /// <summary>
+    /// Per hour rate of a counter pseudo tag in <paramref name="counts"/> over <paramref name="seconds"/>, by magnitude (a
+    /// paid chest counter is negative). Null without a tag, without hours, or with fewer than <paramref name="minCount"/>
+    /// (and at least one) counted.
+    /// </summary>
+    internal static double? CounterRate(string tag, Dictionary<string, double> counts, double seconds, double minCount)
+    {
+        if (tag == null || counts == null || seconds <= 0 || !counts.TryGetValue(tag, out var count))
+            return null;
+        var magnitude = Math.Abs(count);
+        if (magnitude <= 0 || magnitude < minCount)
+            return null;
+        return magnitude / (seconds / 3600.0);
+    }
+
+    /// <summary>Adds the instant-sell rate and the sell time of the published drops (<see cref="TaskSellAnalysis"/>).</summary>
+    internal static TaskEstimate WithSellAnalysis(TaskEstimate estimate, double saturation, Dictionary<string, double> prices)
+    {
+        var analysis = TaskSellAnalysis.For(estimate.Drops, estimate.CoinsPerHour, saturation, BazaarMarkets.Of(prices));
+        estimate.InstaSellCoinsPerHour = analysis.InstaSellCoinsPerHour;
+        estimate.SellTime = analysis.SellTime;
+        estimate.MarketNote = analysis.Note;
+        return estimate;
+    }
+
+    /// <summary>
+    /// The "top players" figure (<see cref="TopPlayersRate"/>) for an estimate from community data: the community rate
+    /// <paramref name="communityRate"/> (the global tier after saturation, what the community estimates show) plus the offset
+    /// of the top players' rate over the pooled rate of the global aggregate's per player rates. None for a formula or personal headline, the figure is
+    /// community data only and never changes the headline. Published only above <paramref name="headline"/>.
+    /// </summary>
+    internal static TopPlayersRate.Figure TopPlayersFigure(string source, TopPlayersRate.Spread spread, double communityRate,
+        double headline)
+    {
+        if (source is not ("global" or "stat_bucket"))
+            return TopPlayersRate.Figure.None;
+        return TopPlayersRate.FigureOf(spread, communityRate, headline);
+    }
+
+    /// <summary>The spreads of one snapshot per task, null for a task without enough players.</summary>
+    private sealed record SpreadCache(object Snapshot, ConcurrentDictionary<string, TopPlayersRate.Spread> Spreads);
+    private SpreadCache spreadCache = new(null, new());
+
+    /// <summary>
+    /// The spread of the task's per player rates over all stat buckets (<see cref="TopPlayersRate.SpreadOf"/>), computed
+    /// once per snapshot: estimates run per request for every task, the snapshot only changes once a minute.
+    /// </summary>
+    private TopPlayersRate.Spread TopPlayersSpread(Dictionary<(string, byte), BucketAggregate> snapshot, string task)
+    {
+        var cache = spreadCache;
+        if (!ReferenceEquals(cache.Snapshot, snapshot))
+            spreadCache = cache = new SpreadCache(snapshot, new());
+        return cache.Spreads.GetOrAdd(task, t => TopPlayersRate.SpreadOf(TopPlayersRate.MergedPlayers(snapshot, t)));
     }
 
     internal record BestZoneResult(string Zone, double CoinsPerHour, int Players);
@@ -536,6 +651,7 @@ public class TaskEstimator
             merged.RareContributors.UnionWith(agg.RareContributors);
             RareRepricing.AddStored(RareTags.Of(merged), RareTags.Of(agg), 1);
             UndeclaredPool.Merge(merged, agg);
+            EventPool.Merge(merged, agg);
         }
         return merged;
     }
@@ -568,11 +684,13 @@ public class TaskEstimator
         if (agg == null || agg.WSeconds <= 0)
             return new AggregateRateParts(0, 0, 0, 1, 0, 0);
         var hours = agg.WSeconds / 3600.0;
-        var liveItemValue = LiveValue(agg.ItemCounts, prices);
-        var cost = task?.ScaledFormulaCost(agg.ItemCounts, hours, tag => UnitValue(tag, prices)) ?? 0;
+        var owned = OwnedCounts(task, agg.ItemCounts);
+        var liveItemValue = LiveValue(owned, prices);
+        var cost = task?.ScaledFormulaCost(owned, hours, tag => UnitValue(tag, prices)) ?? 0;
+        // drift compares all stored counts with their fold time reference, which holds the foreign loot too
         var driftScale = DriftScale(MarketValue(agg.ItemCounts, prices), agg.RefItemValue, agg.ItemRefValue, agg.LegacyRefValue);
         var residual = agg.ResidualCoins * driftScale;
-        var rare = RarePoolCoins(agg, prices, driftScale);
+        var rare = RarePoolCoins(agg, prices, driftScale, task);
         var evidence = RareEvidenceScale(agg.EffectiveRareContributors().Count);
         var rate = (liveItemValue - cost + residual + rare * evidence) / hours;
         return new AggregateRateParts(rate, liveItemValue, cost, driftScale, residual, rare, evidence);
@@ -585,21 +703,40 @@ public class TaskEstimator
     /// (<see cref="RareRepricing"/>) and the rest (untraced legacy coins, promoted undeclared tags) at face value, never
     /// scaled by the price drift of the common items: one wrong common price on one pod scaled the whole pool.
     /// </summary>
-    internal static double RarePoolCoins(BucketAggregate agg, Dictionary<string, double> prices, double driftScale)
+    internal static double RarePoolCoins(BucketAggregate agg, Dictionary<string, double> prices, double driftScale,
+        MethodTask task = null)
     {
+        var tags = OwnedRareTags(task, RareTags.Of(agg));
+        var foreignFace = ForeignCoins(task, agg.RareItemCoins) + ForeignCoins(task, agg.PromotedUndeclaredItemCoins);
         if (!TaskRateOptions.FullValueRates)
-            return agg.EffectiveRareCoins * driftScale;
-        return agg.EffectiveRareCoins + RareRepricing.LiveAdjustment(RareTags.Of(agg), tag => UnitValue(tag, prices));
+            return (agg.EffectiveRareCoins - foreignFace) * driftScale;
+        return agg.EffectiveRareCoins - foreignFace + RareRepricing.LiveAdjustment(tags, tag => UnitValue(tag, prices));
     }
+
+    /// <summary>The rare tags without loot claimed elsewhere, like <see cref="OwnedCounts"/> for the common counts.</summary>
+    private static RareTags OwnedRareTags(MethodTask task, RareTags tags)
+    {
+        if (task == null)
+            return tags;
+        return new RareTags(OwnedTags(task, tags.Coins), OwnedTags(task, tags.Counts), OwnedTags(task, tags.CountedCoins));
+    }
+
+    private static Dictionary<string, double> OwnedTags(MethodTask task, Dictionary<string, double> byTag)
+        => byTag == null || task == null ? byTag
+            : new Dictionary<string, double>(byTag.Where(e => !TaskPeriodFolder.IsForeignClaimLoot(e.Key, task)), byTag.Comparer);
+
+    private static double ForeignCoins(MethodTask task, Dictionary<string, double> byTag)
+        => task == null || byTag == null ? 0
+            : byTag.Where(e => TaskPeriodFolder.IsForeignClaimLoot(e.Key, task)).Sum(e => e.Value);
 
     /// <summary><see cref="RarePoolCoins"/> per tag, the promoted undeclared tags (coins only) at face value.</summary>
     internal static Dictionary<string, double> RarePoolItemCoins(BucketAggregate agg, Dictionary<string, double> prices,
-        double driftScale)
+        double driftScale, MethodTask task = null)
     {
         if (!TaskRateOptions.FullValueRates)
-            return agg.EffectiveRareItemCoins().ToDictionary(e => e.Key, e => e.Value * driftScale);
-        var result = RareRepricing.LiveItemCoins(RareTags.Of(agg), tag => UnitValue(tag, prices));
-        TaskAggregateService.AddInto(result, agg.PromotedUndeclaredItemCoins);
+            return OwnedTags(task, agg.EffectiveRareItemCoins()).ToDictionary(e => e.Key, e => e.Value * driftScale);
+        var result = RareRepricing.LiveItemCoins(OwnedRareTags(task, RareTags.Of(agg)), tag => UnitValue(tag, prices));
+        TaskAggregateService.AddInto(result, OwnedTags(task, agg.PromotedUndeclaredItemCoins));
         return result;
     }
 
@@ -634,8 +771,9 @@ public class TaskEstimator
             return 0;
         var hours = wSeconds / 3600.0;
         var decayedCounts = (row.ItemCounts ?? new()).ToDictionary(e => e.Key, e => e.Value * decay);
-        var liveItemValue = LiveValue(decayedCounts, prices);
-        var cost = task?.ScaledFormulaCost(decayedCounts, hours, tag => UnitValue(tag, prices)) ?? 0;
+        var owned = OwnedCounts(task, decayedCounts);
+        var liveItemValue = LiveValue(owned, prices);
+        var cost = task?.ScaledFormulaCost(owned, hours, tag => UnitValue(tag, prices)) ?? 0;
         var legacy = TaskAggregateService.IsLegacyRef(row.ItemCounts, row.ItemRefValues);
         var itemRefValue = (row.ItemRefValues?.Values.Sum() ?? 0) * decay;
         var driftScale = DriftScale(MarketValue(decayedCounts, prices), row.RefItemValue * decay, itemRefValue, legacy);
@@ -685,6 +823,18 @@ public class TaskEstimator
         if (PseudoItems.IsCost(tag) && !TaskRateOptions.FullValueRates)
             return LivePrice(tag, prices);
         return CoinValueRegistry.TryGetNonMarketValue(tag, out var value) ? value : LivePrice(tag, prices);
+    }
+
+    /// <summary>
+    /// The stored counts the rate values: without loot claimed elsewhere (<see cref="TaskPeriodFolder.IsForeignClaimLoot"/>)
+    /// that rows folded before its rule still hold, like the published drop list (<see cref="BuildDrops"/>).
+    /// </summary>
+    internal static Dictionary<string, double> OwnedCounts(MethodTask task, Dictionary<string, double> counts)
+    {
+        if (task == null || counts == null)
+            return counts;
+        return new Dictionary<string, double>(
+            counts.Where(e => e.Value <= 0 || !TaskPeriodFolder.IsForeignClaimLoot(e.Key, task)), counts.Comparer);
     }
 
     /// <summary>Coin value of the counts at <see cref="UnitValue"/>, costs (negative counts) included.</summary>
@@ -737,7 +887,7 @@ public class TaskEstimator
             return [];
         var parts = RateParts(task, agg, prices);
         var perHour = parts.RareEvidenceScale / (agg.WSeconds / 3600.0);
-        return RarePoolItemCoins(agg, prices, parts.DriftScale).Where(e => e.Value > 0)
+        return RarePoolItemCoins(agg, prices, parts.DriftScale, task).Where(e => e.Value > 0)
             .OrderByDescending(e => e.Value)
             .Take(PublishedRareDropLimit)
             .Select(e => RareDrop(e.Key, e.Value * perHour, prices))
@@ -808,6 +958,9 @@ public class TaskEstimator
             ContributionPerHour = -valuePerHour
         };
 
+    private static bool IsPublishableDrop(string tag, double count, MethodTask task)
+        => count > 0 && !PseudoItems.IsPseudo(tag) && !TaskPeriodFolder.IsForeignClaimLoot(tag, task);
+
     /// <summary>Most drops listed per task in the public breakdown.</summary>
     internal const int PublishedDropLimit = 20;
 
@@ -834,8 +987,9 @@ public class TaskEstimator
         var hours = wSeconds / 3600.0;
         // pseudo tags (purchase evidence, dungeon runs, costs) are accounting signal, never drops shown to users; consumed
         // items (negative counts: hand-ins, keys, eyes) are costs, not drops at a negative rate
-        // most valuable first: by count, cheap bulk items pushed the valuable low count drops out of the list
-        foreach (var (tag, count) in itemCounts.Where(e => e.Value > 0 && !PseudoItems.IsPseudo(e.Key))
+        // most valuable first: by count, cheap bulk items pushed the valuable low count drops out of the list.
+        // Loot claimed elsewhere is no drop of the task (the folder drops it; older rows may still hold it).
+        foreach (var (tag, count) in itemCounts.Where(e => IsPublishableDrop(e.Key, e.Value, task))
                      .OrderByDescending(e => e.Value * (prices?.GetValueOrDefault(e.Key) ?? 0)).ThenByDescending(e => e.Value)
                      .Take(PublishedDropLimit))
         {

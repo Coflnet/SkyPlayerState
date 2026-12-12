@@ -53,13 +53,22 @@ public class CollectionListener : UpdateListener
                 HandleTab(args);
             return;
         }
+        if (args.msg.Kind == Models.UpdateMessage.UpdateKind.INVENTORY && args.OutOfOrderView)
+        {
+            // the diff against the previous view would book items that moved between the views as gained or lost
+            Logger.LogDebug("Skipping item diff of out of order view {chest} for {playerId}", args.msg.Chest?.Name, args.currentState.PlayerId);
+            return;
+        }
         if (args.msg.Kind == Models.UpdateMessage.UpdateKind.INVENTORY)
         {
             var collectedBefore = new Dictionary<string, int>(args.currentState.ItemsCollectedRecently);
             ArmBazaarProductGuard(args);
+            KillCoinTracker.MarkCoinSourceView(args);
             HandleInventory(args);
-            HandleCroesusChest(args);
-            await StartNewPeriodAfterLargeChange(args, collectedBefore);
+            VisitorHandIn.ViewDiffed(CurrentVisitors(args));
+            // a claim split at a Croesus floor change already ended the period, the large change included
+            if (!await HandleCroesusChest(args))
+                await StartNewPeriodAfterLargeChange(args, collectedBefore);
         }
         if (args.msg.Kind == Models.UpdateMessage.UpdateKind.Tab)
         {
@@ -73,6 +82,7 @@ public class CollectionListener : UpdateListener
             for (var i = 0; i < chatBatch.Count; i++)
             {
                 var uploadedLine = chatBatch[i];
+                KillCoinTracker.MarkCoinSourceChat(args, uploadedLine);
                 TrackShardGain(args, uploadedLine);
                 if (TryParseFossilEssence(uploadedLine, out var essenceCount))
                 {
@@ -90,6 +100,8 @@ public class CollectionListener : UpdateListener
                 }
                 if (TryParseSafariShardRewards(uploadedLine, out var shardRewards))
                     ReconcileSafariShards(args, shardRewards);
+                if (VisitorHandIn.IsAcceptLine(uploadedLine))
+                    await ChargeVisitorHandIn(args, uploadedLine);
                 if (uploadedLine.StartsWith("Added items:"))
                     await HandleSackNotification(args, uploadedLine);
                 if (uploadedLine.StartsWith("Removed items:"))
@@ -104,6 +116,52 @@ public class CollectionListener : UpdateListener
 
     private void HandleTab(UpdateArgs args)
         => PowderTracker.Track(args, PowderTab.Parse(args.msg.Tab), TabProfile(args), Logger);
+
+    /// <summary>The Garden visitor reading of the current profile (hand-in credits, see <see cref="VisitorHandIn"/>), null when none.</summary>
+    private static Models.VisitorsReading? CurrentVisitors(UpdateArgs args)
+    {
+        var info = args.currentState.ExtractedInfo;
+        return info.Visitors?.GetValueOrDefault(info.CurrentProfileId);
+    }
+
+    /// <summary>
+    /// Charges the requested items of the Garden visitor offer an "OFFER ACCEPTED" line accepted (see <see cref="VisitorHandIn"/>).
+    /// Here and not in VisitorListener: a sack line later in the same batch must find the credits. VisitorListener forgets the
+    /// offer afterwards.
+    /// </summary>
+    private async Task ChargeVisitorHandIn(UpdateArgs args, string line)
+    {
+        var reading = CurrentVisitors(args);
+        if (reading == null || VisitorParser.AcceptedVisitor(line) is not { } visitor
+            || !Tasks.ScheduledChanges.IsOn(Tasks.ScheduledChanges.VisitorHandInChargeFrom))
+            return;
+        var at = ReceivedAtGuard.BaseTime(args);
+        var offer = VisitorHandIn.AcceptedOffer(reading, visitor, at);
+        if (offer == null)
+        {
+            Logger.LogInformation("Accepted visitor {visitor} of {playerId} has no fresh offer, its hand-in is not charged", visitor, args.currentState.PlayerId);
+            return;
+        }
+        var names = await TryNameLookup(args);
+        var charged = VisitorHandIn.Charge(args.currentState, reading, offer,
+            name => Recommendations.VisitorValuation.AliasOf(name) ?? names?.GetValueOrDefault(name.Trim()), at);
+        Logger.LogInformation("Visitor {visitor} hand-in of {playerId}: charged {charged} of {required}", visitor, args.currentState.PlayerId,
+            string.Join(", ", charged.Select(c => $"{c.Value}x {c.Key}")), string.Join(", ", offer.Required.Select(r => $"{r.Count}x {r.Name}")));
+    }
+
+    /// <summary>The item name to tag lookup, null when the items service cannot be reached (the menu and the aliases still resolve).</summary>
+    private async Task<Dictionary<string, string>?> TryNameLookup(UpdateArgs args)
+    {
+        try
+        {
+            await EnsureNameLookup(args);
+        }
+        catch (Exception e)
+        {
+            Logger.LogWarning(e, "Item names unavailable for the visitor hand-in of {playerId}", args.currentState.PlayerId);
+        }
+        return NametoTagLookup;
+    }
 
     /// <summary>The upload's own "Profile: Banana" line, so the listener order does not matter; else the known profile.</summary>
     private static string? TabProfile(UpdateArgs args)
@@ -391,18 +449,20 @@ public class CollectionListener : UpdateListener
 
     private async Task HandleSackNotification(UpdateArgs args, string uploadedLine)
     {
+        await EnsureNameLookup(args);
+        // the ledger counts every real sack change, also the ones a transfer view explains
+        var entries = ParseSackLedgerEntries(uploadedLine);
+        if (SackLedger.Apply(args.currentState, uploadedLine, args.msg.ReceivedAt, entries) == SackLedger.ApplyResult.Redelivery)
+        {
+            Logger.LogInformation("Ignored redelivered sack notification for {playerId}: {count} items", args.currentState.PlayerId, entries.Count);
+            return;
+        }
         var lastTransferViewAt = args.currentState.ExtractedInfo.LastTransferViewAt;
         // default(DateTime) means no transfer view was ever seen - never "recent"
         if (lastTransferViewAt != default && args.msg.ReceivedAt - lastTransferViewAt <= SackNotificationTransferWindow)
         {
             LogIgnoredSackChange(args, uploadedLine);
             return;
-        }
-        if (NametoTagLookup == null)
-        {
-            var itemApi = args.GetService<Items.Client.Api.IItemsApi>();
-            var names = await itemApi.ItemNamesGetAsync();
-            NametoTagLookup = names.Where(g => g.Name != null).GroupBy(g => g.Name).Select(g => g.First()).ToDictionary(n => n.Name, n => n.Tag);
         }
         var lines = uploadedLine.Split('\n').Skip(1).Reverse().Skip(2).ToList();
         var craftIngredients = args.currentState.ExtractedInfo.LastCraftIngredients;
@@ -429,6 +489,8 @@ public class CollectionListener : UpdateListener
                         craftSkipped.Add((count, itemName));
                         continue;
                     }
+                    // a visitor hand-in from the sacks that the accepted offer already charged is not booked again
+                    count = VisitorHandIn.AbsorbSackDecrease(CurrentVisitors(args), tag, count, ReceivedAtGuard.BaseTime(args));
                     Tasks.ItemCountMath.Add(args.currentState.ItemsCollectedRecently, tag, count);
                     Logger.LogDebug("Item collected from stash: {itemName} x{count} for player {playerId}", itemName, count, args.currentState.PlayerId);
                 }
@@ -444,6 +506,31 @@ public class CollectionListener : UpdateListener
         }
         if (craftSkipped.Sum(c => Math.Abs(c.Count)) >= IgnoredSackLogMinimumCount)
             Logger.LogInformation("Ignored sack change after craft for {playerId}: {summary}", args.currentState.PlayerId, SummarizeSackChanges(craftSkipped));
+    }
+
+    private async Task EnsureNameLookup(UpdateArgs args)
+    {
+        if (NametoTagLookup != null)
+            return;
+        var itemApi = args.GetService<Items.Client.Api.IItemsApi>();
+        var names = await itemApi.ItemNamesGetAsync();
+        NametoTagLookup = names.Where(g => g.Name != null).GroupBy(g => g.Name).Select(g => g.First()).ToDictionary(n => n.Name, n => n.Tag);
+    }
+
+    /// <summary>The (tag, signed count) pairs of a sack notification whose item names are known.</summary>
+    private List<(string Tag, long Count)> ParseSackLedgerEntries(string uploadedLine)
+    {
+        var entries = new List<(string Tag, long Count)>();
+        foreach (var line in uploadedLine.Split('\n').Skip(1).Reverse().Skip(2))
+        {
+            var match = Regex.Match(line, @" ([+-]?[\d,]+) ([^(]+) ");
+            if (!match.Success || !long.TryParse(match.Groups[1].Value.Replace(",", ""), out var count))
+                continue;
+            var tag = NametoTagLookup?.GetValueOrDefault(SackItemName(match.Groups[2].Value));
+            if (tag != null)
+                entries.Add((tag, count));
+        }
+        return entries;
     }
 
     // Hypixel draws item icons from the Unicode Private Use Area, e.g. before every gemstone in a sack line
@@ -772,7 +859,8 @@ public class CollectionListener : UpdateListener
             }
             var previousCount = previousItems.Sum(i => (long)(i.Count ?? 0));
             var currentCount = currentItems.Sum(i => (long)(i.Count ?? 0));
-            var diff = currentCount - previousCount;
+            // the inventory part of a visitor hand-in the accepted offer charged already is added back
+            var diff = currentCount - previousCount + VisitorHandIn.InventoryPart(CurrentVisitors(args), tag);
             // crafting table: the output is no loot and the ingredients that stay partly are no loss
             if (diff > 0 && craftedOutput.TryGetValue(tag, out var craftedAmount))
             {
@@ -805,6 +893,11 @@ public class CollectionListener : UpdateListener
             }
             if (previousIsRecipe && diff < 0 && craftIngredients.Contains(tag))
                 continue;
+            // a withdrawn Sleeping Eye reverts to a Summoning Eye: a conversion, not an eye gain (Zealots (FD) claimed it)
+            if (tag == SummoningEyeTag && diff > 0)
+                diff -= Math.Min(diff, SleepingEyesLeft(mapOfItems, currentInventory));
+            if (tag == SleepingEyeTag && diff < 0)
+                continue;
             if (diff == 0)
                 continue;
             // placed eyes are booked by BookPlacedSummoningEyes, only in the Dragon's Nest; anywhere else the
@@ -826,7 +919,8 @@ public class CollectionListener : UpdateListener
             }
             Tasks.ItemCountMath.Add(args.currentState.ItemsCollectedRecently, tag, diff > 0
                 ? Tasks.PurchaseDiscount.AdjustIncrease(args.currentState.ExtractedInfo, tag, (int)Math.Min(diff, int.MaxValue), args.msg.ReceivedAt)
-                : diff);
+                // a visitor hand-in the accepted offer already charged is not booked again
+                : VisitorHandIn.AbsorbInventoryDecrease(CurrentVisitors(args), tag, (int)Math.Max(diff, int.MinValue)));
         }
         BookPlacedSummoningEyes(args, previousInventory, mapOfItems, currentInventory);
         RegisterKnownItemUuids(args.currentState, args.msg.Chest);
@@ -845,6 +939,15 @@ public class CollectionListener : UpdateListener
     { "RETIA_BASICA", "RETIA_FORTA", "RETIA_MELIORA", "RETIA_ROBUSTA", "RETIA_SUPREMA" };
 
     internal const string SummoningEyeTag = "SUMMONING_EYE";
+    internal const string SleepingEyeTag = "SLEEPING_EYE";
+
+    /// <summary>Sleeping Eyes that left the inventory between two views (withdrawn from the altar, they revert to Summoning Eyes).</summary>
+    private static long SleepingEyesLeft(Dictionary<string, List<Models.Item>> previousItems, Dictionary<string, List<Models.Item>> currentItems)
+    {
+        long Count(Dictionary<string, List<Models.Item>> items) =>
+            items.TryGetValue(SleepingEyeTag, out var list) ? list.Sum(i => (long)(i.Count ?? 0)) : 0;
+        return Math.Max(0, Count(previousItems) - Count(currentItems));
+    }
     private const string DragonZone = "Dragon's Nest";
 
     /// <summary>
@@ -860,7 +963,7 @@ public class CollectionListener : UpdateListener
         if (Tasks.SkyblockZones.Canonical(info.CurrentLocation) != DragonZone)
             return;
         var current = args.msg.Chest;
-        if (IsTransferView(current) || (current.Name != null && !StorageListener.IsNotStorage(current)) || IsLocationStale(info, DateTime.UtcNow))
+        if (IsTransferView(current) || (current.Name != null && !StorageListener.IsNotStorage(current)) || IsLocationStale(info, UpdateClock.Now(args)))
             return;
         long Count(Dictionary<string, List<Models.Item>> items) =>
             items.TryGetValue(SummoningEyeTag, out var list) ? list.Sum(i => (long)(i.Count ?? 0)) : 0;
@@ -1181,6 +1284,20 @@ public class CollectionListener : UpdateListener
     }
 
     /// <summary>
+    /// Views that can pay coins into the purse: the bazaar and the auction house (claims), NPC shops (sales), trade windows and
+    /// the bank (withdrawals). Sacks, storage and the other swap views move items only.
+    /// </summary>
+    internal static bool IsCoinView(Models.ChestView? view)
+    {
+        var name = view?.Name;
+        if (name == null)
+            return false;
+        if (IsBazaarWindow(view!) || IsAuctionView(view!) || HasNpcShopItem(view!))
+            return true;
+        return name.StartsWith("You    ") || name.Contains("Shop") || name.Contains("Trades") || name.Contains("Bank");
+    }
+
+    /// <summary>
     /// True when the container part (never the player's inventory slots at the end) holds a buyback item or
     /// the empty "Sell Item" slot of an NPC shop.
     /// </summary>
@@ -1288,7 +1405,7 @@ public class CollectionListener : UpdateListener
         if (onAlpha == null)
             return;
         if (onAlpha.Value)
-            info.OnAlphaNetworkSeenAt = DateTime.UtcNow;
+            info.OnAlphaNetworkSeenAt = UpdateClock.Now(args);
         if (onAlpha.Value == info.OnAlphaNetwork)
             return;
         info.OnAlphaNetwork = onAlpha.Value;
@@ -1311,6 +1428,14 @@ public class CollectionListener : UpdateListener
 
     private async Task HandleScoreboard(UpdateArgs args)
     {
+        var info = args.currentState.ExtractedInfo;
+        var scoreboardAt = ReceivedAtGuard.BaseTime(args);
+        // A fresh state is constructed after the first batch was received.
+        if (info.CurrentLocationSeenAt == default && info.CurrentLocation == UnknownLocation && scoreboardAt < info.LastLocationChange)
+            info.LastLocationChange = scoreboardAt;
+        // A late zone change must not relabel the running period or its collected items.
+        if (info.CurrentLocationSeenAt != default && (scoreboardAt < info.CurrentLocationSeenAt || scoreboardAt <= info.LastLocationChange))
+            return;
         UpdateAlphaNetwork(args);
         // 07/14/15
         var currentDate = DateTime.UtcNow.ToString("MM/dd/yy");
@@ -1324,8 +1449,18 @@ public class CollectionListener : UpdateListener
         // parse currencies before the area early-return below so the purse/bits stay current
         // even on scoreboards without an area line (e.g. hub, island)
         var purse = ScoreboardParser.ParsePurse(args.msg.Scoreboard);
-        if (purse.HasValue)
-            args.currentState.ExtractedInfo.Purse = purse.Value;
+        var switchedAt = ReceivedAtGuard.LastProfileSwitch(args.currentState);
+        if (purse.HasValue && !args.currentState.ExtractedInfo.OnAlphaNetwork && scoreboardAt >= switchedAt)
+        {
+            var previousPurseAt = args.currentState.DataReceivedAt?.GetValueOrDefault(ReceivedAtGuard.Purse) ?? default;
+            if (ReceivedAtGuard.TryClaim(args.currentState, ReceivedAtGuard.Purse, scoreboardAt))
+            {
+                // The previous reading is a gain baseline only while it belongs to this profile.
+                if (previousPurseAt >= switchedAt)
+                    KillCoinTracker.Track(args, purse.Value, ServerChanged(server, previousServer), Logger);
+                args.currentState.ExtractedInfo.Purse = purse.Value;
+            }
+        }
         var bits = ScoreboardParser.ParseBits(args.msg.Scoreboard);
         if (bits.HasValue)
             args.currentState.ExtractedInfo.Bits = bits.Value;
@@ -1345,7 +1480,8 @@ public class CollectionListener : UpdateListener
         {
             currentLocation = "The Rift";
         }
-        var now = DateTime.UtcNow;
+        // the message's time, not the processing time: see UpdateClock
+        var now = UpdateClock.Now(args);
         var previousLocation = args.currentState.ExtractedInfo.CurrentLocation;
         var zoneChanged = previousLocation != null && previousLocation != currentLocation;
         // Players requeue straight from one dungeon/Kuudra run into the next without leaving the zone: inside an
@@ -1431,7 +1567,7 @@ public class CollectionListener : UpdateListener
         // completion line can still arrive just after the zone change, so the stay is kept for a moment.
         if (!completed)
         {
-            RunLengthCredit.Remember(info, key, length, DateTime.UtcNow);
+            RunLengthCredit.Remember(info, key, length, UpdateClock.Now(args));
             return;
         }
         info.UnrecordedRunKey = null;
@@ -1470,7 +1606,7 @@ public class CollectionListener : UpdateListener
     private async Task HandleKuudraEnd(UpdateArgs args)
     {
         var info = args.currentState.ExtractedInfo;
-        var now = DateTime.UtcNow;
+        var now = UpdateClock.Now(args);
         var inTier = Tasks.KuudraRewardAttribution.IsTierZone(info.CurrentLocation);
         // a win while still in the tier zone is picked up when the zone is left; one that arrives after the
         // scoreboard moved on credits the stay that just ended
@@ -1559,7 +1695,7 @@ public class CollectionListener : UpdateListener
         if (tier == null)
             return;
         var info = args.currentState.ExtractedInfo;
-        var stamp = DateTime.UtcNow;
+        var stamp = UpdateClock.Now(args);
         // like the floor reading: the claim period is the one the player is in right now, so stamp it with that
         // period's start (KuudraRewardAttribution.ResolveLocation measures the delay from there)
         if (Tasks.SkyblockZones.Canonical(info.CurrentLocation) == "Dungeon Hub"
@@ -1569,18 +1705,52 @@ public class CollectionListener : UpdateListener
         info.LastKuudraTierAt = stamp;
     }
 
-    private static void HandleCroesusChest(UpdateArgs args)
+    /// <summary>
+    /// Reads a Croesus floor menu into the claim's floor. True when it ended the running period first: see
+    /// <see cref="IsClaimOfAnotherFloor"/>.
+    /// </summary>
+    private async Task<bool> HandleCroesusChest(UpdateArgs args)
     {
+        var info = args.currentState.ExtractedInfo;
+        // A view at or before the period start cannot split pending loot into its own period.
+        if (UpdateClock.Now(args) <= info.LastLocationChange && args.currentState.ItemsCollectedRecently.Any(c => c.Value != 0))
+            return false;
         HandleCroesusKuudraChest(args);
         var floor = TryParseCroesusFloor(args.msg.Chest);
         if (floor == null)
-            return;
-        // Production has no evidence this ever fires - Information (not Debug) so the next log
-        // analysis can confirm whether Croesus floor menus are actually being recognised at all.
+            return false;
+        // Information (not Debug) so log analysis can count the recognised Croesus floor menus.
         args.GetService<ILogger<CollectionListener>>().LogInformation(
             "Croesus menu {title} for {playerId} resolved to {floor}", args.msg.Chest?.Name, args.currentState.PlayerId, floor);
-        var info = args.currentState.ExtractedInfo;
-        var stamp = DateTime.UtcNow;
+        var split = IsClaimOfAnotherFloor(info, floor, args.currentState.ItemsCollectedRecently);
+        if (split)
+        {
+            Logger.LogInformation("Croesus claim of {playerId} moves from {previous} to {floor}, ending the claim period",
+                args.currentState.PlayerId, info.LastDungeonFloor, floor);
+            await StoreLocationProfit(args, info.CurrentLocation);
+        }
+        StampCroesusFloor(info, floor, UpdateClock.Now(args));
+        return split;
+    }
+
+    /// <summary>
+    /// True when a Croesus menu of <paramref name="floor"/> opens in the Dungeon Hub while loot of another floor's claim is
+    /// still in the running period. A bulk claim at Croesus goes through several runs, often of different floors (production
+    /// 2026-12-08: M1 and M3, F7 and M6 back to back); the period resolves to one floor, so without ending it here every
+    /// earlier claim was credited to the last floor whose menu was opened. Items of a claim arrive before the next menu is
+    /// opened, and this view's own inventory diff is booked before the split.
+    /// </summary>
+    internal static bool IsClaimOfAnotherFloor(Models.ExtractedInfo info, string floor, Dictionary<string, int> collected)
+    {
+        if (Tasks.SkyblockZones.Canonical(info.CurrentLocation) != "Dungeon Hub")
+            return false;
+        if (string.IsNullOrEmpty(info.LastDungeonFloor) || info.LastDungeonFloor == floor)
+            return false;
+        return collected.Any(e => e.Value != 0);
+    }
+
+    private static void StampCroesusFloor(Models.ExtractedInfo info, string floor, DateTime stamp)
+    {
         // DungeonRewardAttribution.ResolveLocation rejects a floor reading stamped after the period
         // start (right for scoreboard floor readings: a Dungeon Hub period before entering a floor
         // must not be attributed to it). A Croesus reading however always lands mid-period (enter the
@@ -1609,7 +1779,7 @@ public class CollectionListener : UpdateListener
         {
             if (args.GetService<Microsoft.Extensions.Configuration.IConfiguration>()["TASKS:CLASSIFY"] == "false")
                 return;
-            var now = DateTime.UtcNow;
+            var now = UpdateClock.Now(args);
             // measure the window from the session start (spans locations) so live doer
             // attribution of multi-location tasks is not reset on every area change
             var sessionStart = state.ExtractedInfo.CurrentSession?.StartTime;
@@ -1626,7 +1796,7 @@ public class CollectionListener : UpdateListener
             var previous = state.ExtractedInfo.CurrentTask;
             state.ExtractedInfo.CurrentTask = classification?.TaskName;
             if (classification?.TaskName != previous)
-                state.ExtractedInfo.CurrentTaskSince = DateTime.UtcNow;
+                state.ExtractedInfo.CurrentTaskSince = now;
             if (classification != null && state.McInfo.Uuid != default)
             {
                 var activityService = args.GetService<Tasks.TaskActivityService>();
@@ -1707,7 +1877,8 @@ public class CollectionListener : UpdateListener
 
     private async Task StoreLocationProfit(UpdateArgs args, string previousLocation)
     {
-        var now = DateTime.UtcNow;
+        // the message's time, not the processing time: see UpdateClock
+        var now = UpdateClock.Now(args);
         if (args.currentState.ExtractedInfo.OnAlphaNetwork)
         {
             // alpha network: nothing counts, treat the flush like an empty one
@@ -1716,13 +1887,24 @@ public class CollectionListener : UpdateListener
             args.currentState.ExtractedInfo.PeriodSplitPending = false;
             return;
         }
+        var collected = args.currentState.ItemsCollectedRecently;
+        if (now <= args.currentState.ExtractedInfo.LastLocationChange && collected.Any(c => c.Value != 0))
+        {
+            // an update older than the running period (delivered late, see UpdateClock) ends no period: one of no length
+            // has no rate, and stored it would replace the period that ended at the same time (history rows are keyed by
+            // their end). Its items stay in the running period.
+            Logger.LogInformation("Not ending the period of {playerId} at {location}: update from {now} is not after its start {start}",
+                args.currentState.PlayerId, previousLocation, now, args.currentState.ExtractedInfo.LastLocationChange);
+            return;
+        }
         var periodEnd = PeriodEnd(args.currentState.ExtractedInfo, now);
         var profit = 0L;
-        var collected = args.currentState.ItemsCollectedRecently;
         // an item that came and went again (FISH_BAIT:0) is no collection: it must neither store a period
         // nor make an empty Kuudra run look like one with loot (its time is handed to the claim period)
         foreach (var zero in collected.Where(c => c.Value == 0).Select(c => c.Key).ToList())
             collected.Remove(zero);
+        // purse gains or a coin source alone are no collection either
+        Tasks.KillCoins.DropLoneEvidence(collected);
         var info = args.currentState.ExtractedInfo;
         var periodStart = info.LastLocationChange;
         if (IsLocationStale(info, now) && previousLocation != UnknownLocation)
@@ -2017,7 +2199,8 @@ public class CollectionListener : UpdateListener
             const int farmerThreshold = 20_000;
             const int collectorDistinctKindsThreshold = 50;
             var achievements = args.GetService<IAchievementService>();
-            if (itemsCollected.Values.Any(count => count > farmerThreshold))
+            // coin counts (purchases, purse gains) are no farmed items
+            if (itemsCollected.Any(kv => kv.Value > farmerThreshold && !Tasks.PseudoItems.IsNoActivity(kv.Key)))
                 achievements.Unlock(args.currentState, Models.Achievement.Farmer);
             if (itemsCollected.Count >= collectorDistinctKindsThreshold)
                 achievements.Unlock(args.currentState, Models.Achievement.Collector);

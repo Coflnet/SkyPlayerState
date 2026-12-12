@@ -302,9 +302,9 @@ public class T4VoidgloomsTask : MethodTask
 {
     // the boss's RNG meter drops
     protected override HashSet<string> RareDrops => DeclaredLoot.Slayer("Voidgloom Seraph");
-    // Terminator (the listed weapon) needs Enderman Slayer 7; recommended, not needed to fight the boss
+    // The recommended Atomsplit Katana unlocks at Enderman Slayer VI.
     protected override List<TaskRequirement> Requirements =>
-        [.. SlayerRequirements.ForTier("enderman", 4), TaskRequirement.SlayerLevel("enderman", 7, hard: false)];
+        [.. SlayerRequirements.ForTier("enderman", 4), TaskRequirement.SlayerLevel("enderman", 6, hard: false)];
     protected override LateRewardSpec LateReward => SlayerBossDrops.NullSphere;
     protected override string MethodName => "T4 Voidglooms";
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Voidgloom_Seraph";
@@ -329,13 +329,11 @@ public class T4VoidgloomsTask : MethodTask
         "JUDGEMENT_CORE", "NULL_ATOM", "TRANSMISSION_TUNER", "POCKET_ESPRESSO_MACHINE", "HANDY_BLOOD_CHALICE",
         "SINFUL_DICE", "EXCEEDINGLY_RARE_ENDER_ARTIFACT_UPGRADER", "ETHERWARP_MERGER"
     ];
-    protected override List<MethodDrop> FormulaDrops => [new("NULL_SPHERE", 15), new("SUMMONING_EYE", 2)];
+    // Reseeded 2026-12-08 from the live community median (2,549 Null Sphere/h over 169 h, the seed was 15): since 0.27.3
+    // (2026-11-17) Magic Find acts like Fortune on 100% drops, so a boss gives many Null Spheres.
+    protected override List<MethodDrop> FormulaDrops => [new("NULL_SPHERE", 2_500), new("SUMMONING_EYE", 2)];
     protected override string Category => "Slayer";
-    protected override string HowTo => "Go to The End and spawn T4 Voidgloom Seraphs, most often in the Void Sepulture; the Zealot Bruiser Hideout and Dragon's Nest work too. Use Terminator or Juju bow for high DPS. Enderman Slayer 7 is recommended.";
-    protected override List<RequiredItem> RequiredItems => [
-        new() { ItemTag = "TERMINATOR", Reason = "High DPS weapon for Voidgloom kills" },
-        new() { ItemTag = "ATOMSPLIT_KATANA", Reason = "Slayer katana alternative for Voidgloom kills" }
-    ];
+    protected override string HowTo => "Go to The End and spawn T4 Voidgloom Seraphs, most often in the Void Sepulture; the Zealot Bruiser Hideout and Dragon's Nest work too. Break the hitshield with repeated hits. The Atomsplit Katana (Enderman Slayer VI) gives bonus damage against Endermen.";
     protected override List<DropEffect> Effects => [
         new() { Name = "Magic Find", Description = "Increases rare drop chance from slayer bosses", EstimatedMultiplier = 1.2 },
         new() { Name = "Ender Slayer", Description = "Increased damage against Endermen", EstimatedMultiplier = 1.3 }
@@ -390,14 +388,19 @@ public class SvenSlayerTask : MethodTask
     protected override HashSet<string> RareDrops => DeclaredLoot.Slayer("Sven Packmaster");
     protected override List<TaskRequirement> Requirements => SlayerRequirements.Unlock("wolf");
     protected override string MethodName => "Sven Slayer";
-    protected override HashSet<string> Locations => ["Howling Cave", "Soul Cave", "Spirit Cave", "Ruins"];
+    // The Hub Ruins are left out (audit batch 4, item 6): their wolves serve low tier quests (a few teeth with Bone), which
+    // diluted the Park T4/T5 rate. Such periods go to the Hub tasks now.
+    protected override HashSet<string> Locations => ["Howling Cave", "Soul Cave", "Spirit Cave", "Restless Cave"];
     protected override HashSet<string> DetectionItems => ["WOLF_TOOTH", "HAMSTER_WHEEL", "RED_CLAW_EGG", "FURBALL", "OVERFLUX_CAPACITOR"];
-    // Production medians (2026-09) per 10-min period * 6: WOLF_TOOTH 257, HAMSTER_WHEEL 12.
-    protected override List<MethodDrop> FormulaDrops => [new("WOLF_TOOTH", 1542), new("HAMSTER_WHEEL", 72)];
+    // Production medians (2026-09) per 10-min period * 6: HAMSTER_WHEEL 12. WOLF_TOOTH reseeded 2026-12-08 from the live
+    // community median (5,321/h over 79 h, the seed was 1,542): since 0.27.3 (2026-11-17) Magic Find acts like Fortune on
+    // 100% drops.
+    protected override List<MethodDrop> FormulaDrops => [new("WOLF_TOOTH", 5_300), new("HAMSTER_WHEEL", 72)];
     protected override string Category => "Slayer";
     protected override string HowTo =>
-        "Talk to Maddox at the Hub Tavern (or use an unlocked Maddox Batphone), start a Wolf Slayer quest, then kill wolves at the Ruins in the Hub or in the Soul Cave, "
-        + "Spirit Cave and Howling Cave complex (behind the Dark Thicket in The Park) until Sven Packmaster spawns. He is immune to ability "
+        "Talk to Maddox at the Hub Tavern (or use an unlocked Maddox Batphone), start a Wolf Slayer quest, then kill wolves in the Soul Cave, "
+        + "Spirit Cave and Howling Cave complex (behind the Dark Thicket in The Park) until Sven Packmaster spawns. T5 Packmaster wolves also "
+        + "spawn in the Restless Cave in Moonglade Marsh (reached through cracked walls near Murkwater Loch). He is immune to ability "
         + "and ranged damage (melee only) and deals true damage - bring high health/defense gear.";
     // no RequiredItems: no specific weapon is verified for this slayer, a generic one would mislead
     protected override List<DropEffect> Effects => [
@@ -405,6 +408,34 @@ public class SvenSlayerTask : MethodTask
         new() { Name = "Combat Level", Description = "Higher combat level unlocks higher slayer tiers", EstimatedMultiplier = 1.1 }
     ];
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Sven_Packmaster";
+
+    /// <summary>Share of the rate Wolf Tooth must carry for <see cref="WolfToothPriceRisk"/> to warn.</summary>
+    internal const double PriceRiskShare = 0.5;
+
+    protected override IEnumerable<TaskBreakdownLine> BreakdownLinesFor(TaskEstimate estimate, MayorSnapshot mayor)
+        => [WolfToothPriceRisk(estimate)];
+
+    /// <summary>
+    /// Audit batch 4 (2026-12-08): Wolf Tooth carries about 80% of the rate and its price rose about 4.5x after 0.27.3
+    /// (monthly means Oct 513, Nov 901, Dec 1,872). The 7-day median (<see cref="BazaarWeeklyMedians"/>) damps spikes of a few
+    /// days, not a level that has held for three weeks, so the rate follows it and this line says so. Null below
+    /// <see cref="PriceRiskShare"/>.
+    /// </summary>
+    internal static TaskBreakdownLine WolfToothPriceRisk(TaskEstimate estimate)
+    {
+        var tooth = estimate?.Drops?.FirstOrDefault(d => d.ItemTag == "WOLF_TOOTH" && d.ContributionPerHour > 0);
+        if (tooth == null || estimate.CoinsPerHour <= 0)
+            return null;
+        var share = tooth.ContributionPerHour / estimate.CoinsPerHour;
+        if (share < PriceRiskShare)
+            return null;
+        return new TaskBreakdownLine
+        {
+            Key = "price_risk", Label = "Price risk", CoinsPerHour = tooth.ContributionPerHour, Items = ["WOLF_TOOTH"],
+            Note = $"Wolf Tooth is {Math.Round(share * 100):0}% of the rate. Its price rose about 4.5x after the 0.27.3 Magic Find update "
+                + "(October average 513 coins), so the rate drops with it if the price falls back"
+        };
+    }
 }
 
 /// <summary>
@@ -423,8 +454,10 @@ public class TarantulaSlayerCrimsonIsleTask : MethodTask
     protected override HashSet<string> Locations => ["Burning Desert", "Dragontail", "Crimson Isle"];
     protected override HashSet<string> DetectionItems => ["TARANTULA_WEB", "TOXIC_ARROW_POISON", "SPIDER_CATALYST", "SHARD_PRIMORDIAL"];
     protected override HashSet<string> EvidenceItems => ["BURNING_EYE", "TARANTULA_SILK"];
-    // Production medians (2026-09) per 10-min period * 6: TARANTULA_WEB 71, BURNING_EYE 4.
-    protected override List<MethodDrop> FormulaDrops => [new("TARANTULA_WEB", 426), new("BURNING_EYE", 24)];
+    // Production medians (2026-09) per 10-min period * 6: BURNING_EYE 4. TARANTULA_WEB reseeded 2026-12-08 from the live
+    // community median (6,446/h over 69 h, the seed was 426): since 0.27.3 (2026-11-17) Magic Find acts like Fortune on
+    // 100% drops.
+    protected override List<MethodDrop> FormulaDrops => [new("TARANTULA_WEB", 6_400), new("BURNING_EYE", 24)];
     protected override string Category => "Slayer";
     protected override string HowTo =>
         "Talk to Maddox at the Hub Tavern (or use an unlocked Maddox Batphone), start a Spider Slayer quest, then kill Flaming Spiders [Lv80] in the "
@@ -454,8 +487,10 @@ public class TarantulaSlayerTask : MethodTask
     protected override HashSet<string> Locations => ["Arachne's Burrow", "Arachne's Sanctuary", "Spider's Den", "Spider Mound"];
     protected override HashSet<string> DetectionItems => ["TARANTULA_WEB", "TOXIC_ARROW_POISON", "SPIDER_CATALYST", "SHARD_PRIMORDIAL"];
     protected override HashSet<string> EvidenceItems => ["TARANTULA_SILK"];
-    // Production medians (2026-10-02/03) per hour: TARANTULA_WEB 2700, TOXIC_ARROW_POISON 750, TARANTULA_SILK 12.
-    protected override List<MethodDrop> FormulaDrops => [new("TARANTULA_WEB", 2700), new("TOXIC_ARROW_POISON", 750), new("TARANTULA_SILK", 12)];
+    // Production medians (2026-10-02/03) per hour: TOXIC_ARROW_POISON 750, TARANTULA_SILK 12. TARANTULA_WEB reseeded
+    // 2026-12-08 from the live community median (6,626/h over 64 h, the seed was 2,700): since 0.27.3 (2026-11-17) Magic
+    // Find acts like Fortune on 100% drops.
+    protected override List<MethodDrop> FormulaDrops => [new("TARANTULA_WEB", 6_600), new("TOXIC_ARROW_POISON", 750), new("TARANTULA_SILK", 12)];
     protected override string Category => "Slayer";
     protected override string HowTo =>
         "Talk to Maddox at the Hub Tavern (or use an unlocked Maddox Batphone), start a Spider Slayer quest, then kill spiders in the Spider's Den "
@@ -472,9 +507,9 @@ public class T4VoidgloomsFdTask : MethodTask
 {
     // the boss's RNG meter drops
     protected override HashSet<string> RareDrops => DeclaredLoot.Slayer("Voidgloom Seraph");
-    // Terminator (the listed weapon) needs Enderman Slayer 7; recommended, not needed to fight the boss
+    // The recommended Atomsplit Katana unlocks at Enderman Slayer VI.
     protected override List<TaskRequirement> Requirements =>
-        [.. SlayerRequirements.ForTier("enderman", 4), TaskRequirement.SlayerLevel("enderman", 7, hard: false)];
+        [.. SlayerRequirements.ForTier("enderman", 4), TaskRequirement.SlayerLevel("enderman", 6, hard: false)];
     protected override LateRewardSpec LateReward => SlayerBossDrops.NullSphere;
     protected override string MethodName => "T4 Voidglooms (FD)";
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Voidgloom_Seraph";
@@ -483,9 +518,12 @@ public class T4VoidgloomsFdTask : MethodTask
     protected override HashSet<string> DetectionItems => ["NULL_SPHERE", .. T4VoidgloomsTask.BossDrops];
     protected override List<MethodDrop> FormulaDrops => [new("NULL_SPHERE", 20), new("SUMMONING_EYE", 3)];
     protected override string Category => "Slayer";
-    protected override string HowTo => "Start a Tier IV Enderman Slayer quest at Maddox, then kill Endermen in the Void Sepulture or Dragon's Nest to spawn the boss. Final Destination armor helps survival. Break the hitshield, touch thrown beacons within 5 seconds and look at floating heads to clear them.";
+    protected override string HowTo => "Start a Tier IV Enderman Slayer quest at Maddox, then kill Endermen in the Void Sepulture or Dragon's Nest to spawn the boss. Wear Final Destination armor for survival. An Atomsplit Katana (Enderman Slayer VI) gives bonus damage against Endermen. Break the hitshield, touch thrown beacons within 5 seconds and look at floating heads to clear them.";
     protected override List<RequiredItem> RequiredItems => [
-        new() { ItemTag = "TERMINATOR", Reason = "High DPS weapon for Voidgloom kills" }
+        new() { ItemTag = "FINAL_DESTINATION_HELMET", Name = "Final Destination Helmet", Reason = "Wear the full Final Destination set" },
+        new() { ItemTag = "FINAL_DESTINATION_CHESTPLATE", Name = "Final Destination Chestplate", Reason = "Wear the full Final Destination set" },
+        new() { ItemTag = "FINAL_DESTINATION_LEGGINGS", Name = "Final Destination Leggings", Reason = "Wear the full Final Destination set" },
+        new() { ItemTag = "FINAL_DESTINATION_BOOTS", Name = "Final Destination Boots", Reason = "Wear the full Final Destination set" }
     ];
     protected override List<DropEffect> Effects => [
         new() { Name = "Magic Find", Description = "Increases rare drop chance from slayer bosses", EstimatedMultiplier = 1.2 },

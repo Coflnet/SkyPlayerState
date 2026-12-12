@@ -113,8 +113,9 @@ public class TaskClassifier
         // a zero count (an item that came and went again) is no signal, whatever the window
         if ((minutes < 3 && !allowShortInstanceWindow) || itemsCollected == null || itemsCollected.Values.All(v => v == 0))
             return null;
-        // coins spent on a purchase are not activity (their count is coins, not items) - see PseudoItems.IsPurchase
-        var activityItems = itemsCollected.Where(kv => !PseudoItems.IsPurchase(kv.Key)).ToList();
+        // coins spent on a purchase or gained in the purse are not activity (their count is coins, not items) - see
+        // PseudoItems.IsNoActivity
+        var activityItems = itemsCollected.Where(kv => !PseudoItems.IsNoActivity(kv.Key)).ToList();
         var totalItems = activityItems.Where(kv => kv.Value > 0).Sum(kv => (long)kv.Value);
         // dedicated-instance signatures (MinLocationOnlyItems <= 1) also count consumption/cost - see below
         var totalActivity = activityItems.Where(kv => kv.Value != 0).Sum(kv => Math.Abs((long)kv.Value));

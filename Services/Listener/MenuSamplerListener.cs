@@ -290,6 +290,16 @@ public class MenuSamplerListener : UpdateListener
             var name = ClassifyByContent(chest) ?? MenuTitleNormalizer.Normalize(chest.Name);
             if (name.Length == 0 || options.IsDenied(name))
                 return;
+            // The general index is full. Reserve bounded space for one book and up to 12 previews per family.
+            var maxNames = options.MaxNames;
+            if (name is "* Minion #" or "* Minion Recipes"
+                && MinionUpgradeSamples.Key(chest, name, args.GetService<MinionExperience>()) is { } key)
+            {
+                if (options.IsDenied(key))
+                    return;
+                name = key;
+                maxNames += 1000;
+            }
             var playerKey = PlayerKeyOf(args);
             if (playerKey == null)
                 return;
@@ -301,7 +311,7 @@ public class MenuSamplerListener : UpdateListener
             MenuAddResult result;
             try
             {
-                result = await args.GetService<IMenuSampleStore>().Add(name, playerKey, sample, options.MaxNames, options.PlayersPerName);
+                result = await args.GetService<IMenuSampleStore>().Add(name, playerKey, sample, maxNames, options.PlayersPerName);
             }
             catch
             {

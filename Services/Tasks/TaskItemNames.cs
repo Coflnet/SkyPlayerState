@@ -39,6 +39,8 @@ public static class TaskItemNames
     /// <summary>"ENCHANTED_COBBLESTONE" becomes "Enchanted Cobblestone", "SHARD_X" the shard's real name, gems and essences their item names.</summary>
     public static string Readable(string tag)
     {
+        if (string.IsNullOrWhiteSpace(tag))
+            return tag;
         if (Irregular.TryGetValue(tag, out var known))
             return known;
         if (tag.StartsWith(ShardPrefix, StringComparison.OrdinalIgnoreCase))

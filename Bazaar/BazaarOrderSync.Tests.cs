@@ -7,6 +7,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Coflnet.Sky.PlayerState.Tests;
+using Coflnet.Sky.Items.Client.Api;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Newtonsoft.Json.Linq;
@@ -26,7 +27,7 @@ public class BazaarOrderSyncTests
             Requests.Add((request.RequestUri.AbsolutePath, await request.Content.ReadAsStringAsync(cancellationToken)));
             if (Failure.HasValue)
                 return new HttpResponseMessage(Failure.Value);
-            return new HttpResponseMessage(legacy && request.RequestUri.AbsolutePath == "/OrderBook/player"
+            return new HttpResponseMessage(legacy && request.RequestUri.AbsolutePath.StartsWith("/OrderBook/player")
                 ? HttpStatusCode.NotFound : HttpStatusCode.NoContent);
         }
     }
@@ -62,6 +63,56 @@ public class BazaarOrderSyncTests
         await sync.Observe(args);
         Assert.That(backend.Requests, Has.Count.EqualTo(1));
         Assert.That(BazaarOrderSync.OrderSyncs.WithLabels("skipped").Value, Is.EqualTo(skipped + 2));
+    }
+
+    [Test]
+    public async Task PersonalSnapshotKeepsOpenOrdersFromOtherProfiles()
+    {
+        using var backend = new Backend(false);
+        using var client = new HttpClient(backend) { BaseAddress = new Uri("http://bazaar/") };
+        var now = DateTime.UtcNow;
+        var coal = Open("Chat coal", now.AddHours(-2), filled: 12);
+        coal.ItemTag = null;
+        var args = ViewArgs(now, Open("WHEAT", now.AddHours(-1)));
+        var items = new Mock<IItemsApi>();
+        items.SetupSequence(i => i.ItemsSearchTermGetAsync(coal.ItemName, null, 0, default))
+            .ReturnsAsync(new List<Items.Client.Model.SearchResult>())
+            .ReturnsAsync(new List<Items.Client.Model.SearchResult> { new() { Tag = "COAL" } });
+        args.AddService(items.Object);
+        args.AddService<ILogger<BazaarOrderListener>>(NullLogger<BazaarOrderListener>.Instance);
+        args.currentState.InactiveBazaarOrders[Guid.NewGuid()] = ([coal], []);
+        var sync = new BazaarOrderSync(client);
+        await sync.Observe(args);
+        Assert.That(backend.Requests.Single().Path, Is.EqualTo("/OrderBook"));
+        await sync.Observe(args);
+        var request = backend.Requests.Skip(1).Single();
+        Assert.That(request.Path, Is.EqualTo("/OrderBook/player/profiles"));
+        var snapshot = JObject.Parse(request.Body);
+        Assert.That((string)snapshot["orders"].Single()["itemId"], Is.EqualTo("WHEAT"));
+        var retained = snapshot["retainedOrders"].Single();
+        Assert.That((string)retained["itemId"], Is.EqualTo("COAL"));
+        Assert.That((DateTime)retained["timestamp"], Is.EqualTo(coal.Created));
+        Assert.That(retained["filled"], Is.Null);
+
+        // SkyApi joins the personal snapshot to customer history by order identity.
+        coal.Customers.Add(new Fill { PlayerName = "Miner", Amount = 12 });
+        var store = new Mock<Models.IPersistenceService>();
+        store.Setup(s => s.GetStateObject("Ekwav")).ReturnsAsync(args.currentState);
+        var history = await new Controllers.PlayerStateController(store.Object, null).TrackFlip("Ekwav");
+        Assert.That(history.Single(o => o.Created == coal.Created).Customers.Single().PlayerName, Is.EqualTo("Miner"));
+    }
+
+    [Test]
+    public async Task OlderOrderBookOnlyRegistersActiveOrdersWhenOtherProfilesExist()
+    {
+        using var backend = new Backend(true);
+        using var client = new HttpClient(backend) { BaseAddress = new Uri("http://bazaar/") };
+        var now = DateTime.UtcNow;
+        var args = ViewArgs(now, Open("WHEAT", now.AddHours(-1)));
+        args.currentState.InactiveBazaarOrders[Guid.NewGuid()] = ([Open("COAL", now.AddHours(-2))], []);
+        await new BazaarOrderSync(client).Observe(args);
+        Assert.That(backend.Requests.Select(r => r.Path), Is.EqualTo(new[] { "/OrderBook/player/profiles", "/OrderBook" }));
+        Assert.That((string)JObject.Parse(backend.Requests.Last().Body)["itemId"], Is.EqualTo("WHEAT"));
     }
 
     [Test]
@@ -170,7 +221,8 @@ public class BazaarOrderSyncTests
         var traceIds = new List<ActivityTraceId>();
         var retries = BazaarOrderSync.Syncs.WithLabels("observe", "retry").Value;
         var attempts = 0;
-        var elapsed = Stopwatch.StartNew();
+        // Task.Delay counts on this clock; Stopwatch is finer and can read just under 10 s when it fires.
+        var started = Environment.TickCount64;
         await BazaarOrderSync.Retry(() => {
             traceIds.Add(Activity.Current.TraceId);
             if (++attempts == 1)
@@ -180,7 +232,7 @@ public class BazaarOrderSyncTests
         Assert.That(traceIds[0], Is.EqualTo(traceIds[1]));
         Assert.That(BazaarOrderSync.Syncs.WithLabels("observe", "retry").Value, Is.EqualTo(retries + 1));
         Assert.That(attempts, Is.EqualTo(2));
-        Assert.That(elapsed.Elapsed, Is.GreaterThanOrEqualTo(TimeSpan.FromSeconds(10)));
+        Assert.That(TimeSpan.FromMilliseconds(Environment.TickCount64 - started), Is.GreaterThanOrEqualTo(TimeSpan.FromSeconds(10)));
     }
 
     [Test]

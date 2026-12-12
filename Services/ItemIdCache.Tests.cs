@@ -128,6 +128,36 @@ public class ItemIdCacheTests
     }
 
     [Test]
+    public async Task PrefetchMissSkipsRepeatedLookupsOnlyForThisBatchAndPreservesExactVersions()
+    {
+        var cache = new ItemIdCache();
+        var listener = new ItemIdAssignUpdate(cache);
+        var item = MakeItem(Guid.NewGuid().ToString());
+        item.ExtraAttributes!["baseStatBoostPercentage"] = 49;
+        var older = new Item(item) { Id = 42 };
+        older.ExtraAttributes!["baseStatBoostPercentage"] = 50;
+        var upgraded = new Item(item) { Id = 43 };
+        upgraded.Enchantments!["sharpness"] = 6;
+        itemsService.Setup(s => s.FindOrCreate(It.IsAny<IEnumerable<Item>>()))
+            .ReturnsAsync(new List<Item> { older, upgraded });
+        var batch = new[] { Msg("a", item), Msg("b", new Item(item)),
+            Msg("a", new Item(older) { Id = null }, new Item(upgraded) { Id = null }) };
+
+        await cache.Prefetch(batch, itemsService.Object, NoStates, NullLogger.Instance);
+        foreach (var msg in batch)
+        {
+            var args = new MockedUpdateArgs { currentState = new StateObject(), msg = msg };
+            args.AddService<IItemsService>(itemsService.Object);
+            await listener.Process(args);
+        }
+
+        itemsService.Verify(s => s.FindOrCreate(It.IsAny<IEnumerable<Item>>()), Times.Once);
+        batch.SelectMany(m => m.Chest!.Items).Select(i => i.Id).Should().Equal(null, null, 42L, 43L);
+        await cache.Prefetch(new[] { Msg("a", new Item(item)) }, itemsService.Object, NoStates, NullLogger.Instance);
+        itemsService.Verify(s => s.FindOrCreate(It.IsAny<IEnumerable<Item>>()), Times.Exactly(2));
+    }
+
+    [Test]
     public async Task PrefetchFailureFallsBackToPerMessageLookup()
     {
         var cache = new ItemIdCache();

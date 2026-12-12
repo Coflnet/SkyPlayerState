@@ -46,7 +46,6 @@ internal static class TaskCatalog
         typeof(PiscaryFishingHuntingTask),  // same fabricated "Piscary" location
         typeof(QuarryFishingTask),          // "Abandoned Quarry" bestiary grind, not an efficient coin/h method
         typeof(QuarryFishingHuntingTask),   // same
-        typeof(FestivalFishingTask),        // fabricated "Festival Plaza"; seasonal; shark drop tags unconfirmed
         typeof(FestivalFishingHuntingTask), // conflates the Fishing Festival with Tomb Floodway shard fishing
         typeof(SpookyFishingHuntingTask),   // conflates Spooky Festival fishing with shard hunting (different systems)
         typeof(WinterFishingHuntingTask),   // fishing nets (shard hunting) do not work at Jerry's Workshop
@@ -76,6 +75,9 @@ internal static class TaskCatalog
         typeof(GauntletOfContagionTask),    // ordinary Mycelium X recipe, not a Forge craft
         typeof(PolarvoidBookTask),          // Rift recipe, not a Forge craft
         typeof(ShimmeringLightSlippersTask), // ordinary Mycelium IX recipe, not a Forge craft
+
+        // ── Unregistered 2026-12-08 (user decision): a loot share run is no task of its own. ──
+        typeof(CritterSafariPartyTask),     // its shards are split by biome among the Critter Safari biome tasks (CritterSafariLootShare)
     ];
 
     internal static ClassNameDictonary<ProfitTask> Create()
@@ -92,7 +94,7 @@ internal static class TaskCatalog
         tasks.Add<GalateaFishingTask>();
         tasks.Add<GalateaTask>();
         tasks.Add<JerryTask>();
-        tasks.Add<GoldMineTask>();
+        tasks.Add<GolemforgeTask>();
         tasks.Add<DeepCavernsTask>();
         tasks.Add<DwarvenMinesMiningTask>();
         tasks.Add<TheEndTask>();
@@ -106,13 +108,15 @@ internal static class TaskCatalog
         tasks.Add<BayouFishingTask>();
         tasks.Add<BayouHotspotFishingTask>();
         tasks.Add<SpookyFishingTask>();
+        tasks.Add<SpookyBayouFishingTask>();
         tasks.Add<WinterFishingTask>();
         tasks.Add<DefendJerrysWorkshopTask>();
         tasks.Add<WaterWormFishingTask>();
         // tasks.Add<QuarryFishingTask>();      // deactivated: bestiary grind, not an efficient money method
         tasks.Add<CrimsonFishingTask>();
         tasks.Add<CrimsonHotspotFishingTask>();
-        // tasks.Add<FestivalFishingTask>();    // deactivated: fabricated location, seasonal, unconfirmed shark tags
+        tasks.Add<FestivalFishingTask>();
+        tasks.Add<ParkSquidFishingTask>();
         tasks.Add<GalateaFishingMethodTask>();
         tasks.Add<LotusAtollTask>();
         tasks.Add<OasisFishingTask>();
@@ -127,13 +131,14 @@ internal static class TaskCatalog
         // tasks.Add<SpookyFishingHuntingTask>();   // deactivated: conflates Spooky fishing with shard hunting
         // tasks.Add<WinterFishingHuntingTask>();   // deactivated: shard hunting impossible at Jerry's Workshop
         // tasks.Add<QuarryFishingHuntingTask>();   // deactivated: see QuarryFishingTask
-        tasks.Add<CrimsonFishingHuntingTask>();
+        // Crimson Fishing (Hunting) was merged into Crimson Fishing 2026-12-07 (see RetiredTasks)
         // tasks.Add<FestivalFishingHuntingTask>(); // deactivated: conflates Festival with Tomb Floodway shard fishing
         tasks.Add<GalateaFishingHuntingTask>();
         tasks.Add<MoongladeSeaCreaturesHuntingTask>();
         tasks.Add<TorrhusFishingTask>();
         // tasks.Add<OasisFishingHuntingTask>();    // deactivated: real spot is Tomb Floodway, mislabeled as Oasis
         tasks.Add<WaterFishingHuntingTask>();
+        tasks.Add<CrystalHollowsFishingHuntingTask>();
 
         // Kuudra tasks
         tasks.Add<KuudraT1Task>();
@@ -236,7 +241,7 @@ internal static class TaskCatalog
         tasks.Add<HideonsunHuntingTask>();
         tasks.Add<TorrhusCanyonHuntingTask>();
         tasks.Add<CritterSafariTask>();
-        tasks.Add<CritterSafariPartyTask>();
+        // Critter Safari Party (Loot Share) unregistered 2026-12-08: loot share runs are split by biome (see IntentionallyUnregistered)
         // per-shard and per-method hunts split out of broader tasks (HuntingGapTasks.cs)
         tasks.Add<CritterSafariHauntedTask>();
         tasks.Add<CritterSafariForestTask>();
@@ -293,6 +298,9 @@ internal static class TaskCatalog
         tasks.Add<IronMiningTask>();
         tasks.Add<LapisMiningTask>();
         tasks.Add<EmeraldMiningTask>();
+        // Golemforge (SkyBlock 0.28)
+        tasks.Add<CopperMiningTask>();
+        tasks.Add<GolemheartMiningTask>();
 
         // Mining tasks (special)
         tasks.Add<NucleusMiningTask>();

@@ -1,4 +1,6 @@
 using System;
+using System.Threading.Tasks;
+using Moq;
 using NUnit.Framework;
 using NUnit.Framework.Legacy;
 using Coflnet.Sky.PlayerState.Services;
@@ -14,6 +16,27 @@ public class CoinCounterParserTests
     public void Setup()
     {
         parser = new CoinCounterParser();
+    }
+
+    [Test]
+    public async Task Listener_CombinesRepeatedSalesOnlyWithinOneUploadAndType()
+    {
+        var service = new Mock<ICoinCounterService>();
+        var listener = new CoinCounterListener(service.Object);
+        var time = new DateTime(2026, 12, 11, 23, 59, 0, DateTimeKind.Utc);
+        const string sale = "You sold Enchanted Snow Block x1 for 600 Coins!";
+        using var args = new UpdateArgs { msg = new UpdateMessage
+        {
+            PlayerId = "A", ReceivedAt = time,
+            ChatBatch = new() { sale, "unrelated", sale, "[Bazaar] Your Enchanted Snow Block x10 sold for 6,000 coins!" }
+        } };
+        await listener.Process(args);
+        args.msg = new UpdateMessage { PlayerId = "B", ReceivedAt = time.AddMinutes(1), ChatBatch = new() { sale } };
+        await listener.Process(args);
+        service.Verify(x => x.IncrementCounter("A", time, CoinCounterType.Npc, 12000), Times.Once);
+        service.Verify(x => x.IncrementCounter("A", time, CoinCounterType.Bazaar, 60000), Times.Once);
+        service.Verify(x => x.IncrementCounter("B", time.AddMinutes(1), CoinCounterType.Npc, 6000), Times.Once);
+        service.VerifyNoOtherCalls();
     }
 
     [Test]

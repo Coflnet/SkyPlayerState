@@ -115,6 +115,19 @@ public class PlayerStateBackgroundServiceTests
         handler.Calls.Should().HaveCount(1);
     }
 
+    [Test]
+    public async Task StopAsync_HostLimitUsedUp_StillSavesStates()
+    {
+        var persistence = new Mock<IPersistenceService>();
+        var service = ServiceWithOnlyChatHandler(new FailingHandler(0), "0", persistence.Object);
+        var state = new StateObject { PlayerId = "stop-player" };
+        service.States["stop-player"] = state;
+
+        await service.StopAsync(new CancellationToken(canceled: true));
+
+        persistence.Verify(p => p.ForceSave(state), Times.Once);
+    }
+
     [TestCase("-1")]
     [TestCase("180000")]
     [TestCase("0,0,0,0,0,0")]

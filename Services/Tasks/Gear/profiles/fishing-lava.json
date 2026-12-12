@@ -271,12 +271,6 @@
         "bulkFrom": "creatures",
         "fishingSpeedCap": 300
       }
-    },
-    {
-      "task": "Crimson Fishing (Hunting)",
-      "modelOverrides": {
-        "bulkFrom": "creatures"
-      }
     }
   ]
 }
