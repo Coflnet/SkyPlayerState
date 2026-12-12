@@ -70,9 +70,12 @@ internal sealed class BazaarOrderDispatch(Kafka.KafkaCreator kafka, IConfigurati
         }
     }
 
+    internal volatile bool ProvisioningChecked;
+
     // EU uses an OrderedReady StatefulSet. Pod 0 is replaced last. Only it can create the
     // topic on first rollout, so an old direct delete cannot overtake a queued registration.
     // Before downgrading, stop source intake, drain dispatch, then restore direct writers.
+    // With an existing topic, a migration from direct writers requires stopping ALL direct pods first.
     internal static bool CanCreateTopic(string host) =>
         !host.StartsWith("sky-player-state-", StringComparison.Ordinal) || host == "sky-player-state-0";
 
@@ -83,17 +86,16 @@ internal sealed class BazaarOrderDispatch(Kafka.KafkaCreator kafka, IConfigurati
         var settings = Kafka.KafkaCreator.GetClientConfig(configuration);
         settings.AllowAutoCreateTopics = false;
         using var admin = new AdminClientBuilder(settings).Build();
-        if (!CanCreateTopic(Environment.MachineName))
-        {
-            while (!admin.GetMetadata(TimeSpan.FromSeconds(10)).Topics.Any(t => t.Topic == Topic && !t.Error.IsError))
-                await Task.Delay(TimeSpan.FromSeconds(3), token);
-        }
-        else
-            await CreateTopic(admin);
+        var validateOnly = !CanCreateTopic(Environment.MachineName);
+        await CreateTopic(admin, validateOnly);
+        // Keep the first replacement unready if the broker rejects the provisioning request.
+        ProvisioningChecked = true;
+        while (validateOnly && !admin.GetMetadata(TimeSpan.FromSeconds(10)).Topics.Any(t => t.Topic == Topic && !t.Error.IsError))
+            await Task.Delay(TimeSpan.FromSeconds(3), token);
         TopicReady.TrySetResult();
     }
 
-    private async Task CreateTopic(IAdminClient admin)
+    private async Task CreateTopic(IAdminClient admin, bool validateOnly)
     {
         try
         {
@@ -101,7 +103,7 @@ internal sealed class BazaarOrderDispatch(Kafka.KafkaCreator kafka, IConfigurati
             await admin.CreateTopicsAsync([new TopicSpecification
             {
                 Name = Topic, NumPartitions = Partitions, ReplicationFactor = configuration.GetValue<short>("KAFKA:REPLICATION_FACTOR")
-            }]);
+            }], new CreateTopicsOptions { ValidateOnly = validateOnly });
         }
         catch (CreateTopicsException e) when (e.Results.All(result => result.Error.Code == ErrorCode.TopicAlreadyExists))
         {
@@ -109,7 +111,7 @@ internal sealed class BazaarOrderDispatch(Kafka.KafkaCreator kafka, IConfigurati
         catch (CreateTopicsException)
         {
             // A pre-provisioned topic only needs the runtime principal to read and write it.
-            if (!admin.GetMetadata(Topic, TimeSpan.FromSeconds(10)).Topics.Any(topic =>
+            if (!admin.GetMetadata(TimeSpan.FromSeconds(10)).Topics.Any(topic =>
                 topic.Topic == Topic && !topic.Error.IsError))
                 throw;
         }

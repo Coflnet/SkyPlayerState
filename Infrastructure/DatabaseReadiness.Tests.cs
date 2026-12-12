@@ -39,6 +39,22 @@ public class DatabaseReadinessTests
     }
 
     [Test]
+    public async Task DispatchProvisioningMustBeValidatedBeforeReplacingTheNextPod()
+    {
+        var session = new Mock<ISession>();
+        session.Setup(s => s.ExecuteAsync(It.IsAny<IStatement>())).ReturnsAsync(new RowSet());
+        using var dispatch = new Bazaar.BazaarOrderDispatch(null!, null!, null!);
+        using var services = new ServiceCollection().AddSingleton(session.Object).AddSingleton(dispatch).BuildServiceProvider();
+        var context = new DefaultHttpContext { RequestServices = services };
+        await DatabaseReadiness.HandleAsync(context);
+        Assert.That(context.Response.StatusCode, Is.EqualTo(503));
+        dispatch.ProvisioningChecked = true;
+        await DatabaseReadiness.HandleAsync(context);
+        Assert.That(context.Response.StatusCode, Is.EqualTo(200));
+        Assert.That(dispatch.TopicReady.Task.IsCompleted, Is.False);
+    }
+
+    [Test]
     public async Task DatabaseFailureReturns503RatherThan200WithFalseBody()
     {
         var session = new Mock<ISession>();
