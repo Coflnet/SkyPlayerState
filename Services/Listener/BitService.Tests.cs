@@ -7,6 +7,7 @@ using Cassandra.Data.Linq;
 using Coflnet.Sky.PlayerState.Recommendations;
 using Moq;
 using NUnit.Framework;
+using StackExchange.Redis;
 
 namespace Coflnet.Sky.PlayerState.Services;
 
@@ -67,15 +68,105 @@ public class BitServiceTests
         Assert.ThrowsAsync<InvalidOperationException>(() => service.GetAllTagToBitMappings());
     }
 
-    private static (BitService, Mock<ISession>, ManualTimeProvider) CreateService(ICluster cluster)
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task ColdReplicaUsesPeerSnapshotThroughItsOriginalExpiry(bool peerPublishesDuringFailedRead)
+    {
+        using var cluster = Cluster.Builder().AddContactPoint("127.0.0.1").Build();
+        var (database, redis) = CreateRedis();
+        RedisValue shared = RedisValue.Null;
+        database.Setup(d => d.StringGetAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>())).ReturnsAsync(() => shared);
+        database.Setup(d => d.StringSetAsync(It.IsAny<RedisKey>(), It.IsAny<RedisValue>(),
+                It.IsAny<Expiration>(), It.IsAny<ValueCondition>(), It.IsAny<CommandFlags>()))
+            .Callback((RedisKey key, RedisValue value, Expiration ttl, ValueCondition condition, CommandFlags flags) => shared = value)
+            .ReturnsAsync(true);
+        var (source, sourceSession, clock) = CreateService(cluster, redis);
+        var rowTime = clock.Now.AddDays(-10).AddMinutes(14).AddSeconds(30);
+        sourceSession.Setup(s => s.ExecuteAsync(It.IsAny<IStatement>(), It.IsAny<string>())).ReturnsAsync(MappingRows(rowTime));
+        (await source.GetAllTagToBitMappings()).Should().ContainSingle();
+
+        clock.Advance(TimeSpan.FromMinutes(14));
+        var (replica, replicaSession, _) = CreateService(cluster, redis, clock);
+        var published = shared;
+        if (peerPublishesDuringFailedRead)
+            shared = RedisValue.Null;
+        replicaSession.Setup(s => s.ExecuteAsync(It.IsAny<IStatement>(), It.IsAny<string>())).Returns(() =>
+        {
+            shared = published;
+            return Task.FromException<RowSet>(new TimeoutException("Scylla read timed out"));
+        });
+
+        (await replica.GetAllTagToBitMappings()).Should().ContainSingle().Which.BitValue.Should().Be(500);
+        replicaSession.Verify(s => s.ExecuteAsync(It.IsAny<IStatement>(), It.IsAny<string>()),
+            Times.Exactly(peerPublishesDuringFailedRead ? 1 : 0));
+
+        clock.Advance(TimeSpan.FromSeconds(30));
+        (await replica.GetAllTagToBitMappings()).Should().BeEmpty(); // the row is now ten days old
+        replicaSession.Verify(s => s.ExecuteAsync(It.IsAny<IStatement>(), It.IsAny<string>()),
+            Times.Exactly(peerPublishesDuringFailedRead ? 2 : 1));
+
+        clock.Advance(TimeSpan.FromSeconds(30));
+        Assert.ThrowsAsync<TimeoutException>(() => replica.GetAllTagToBitMappings());
+        database.Verify(d => d.StringSetAsync(It.IsAny<RedisKey>(), It.IsAny<RedisValue>(),
+            It.IsAny<Expiration>(), It.IsAny<ValueCondition>(), It.IsAny<CommandFlags>()), Times.Once);
+    }
+
+    [Test]
+    public async Task WarmReplicaChecksForFreshPeerReadBeforeScanningAgain()
+    {
+        using var cluster = Cluster.Builder().AddContactPoint("127.0.0.1").Build();
+        var (database, redis) = CreateRedis();
+        var (service, session, clock) = CreateService(cluster, redis);
+        session.Setup(s => s.ExecuteAsync(It.IsAny<IStatement>(), It.IsAny<string>())).ReturnsAsync(MappingRows(clock.Now));
+        (await service.GetAllTagToBitMappings()).Should().ContainSingle();
+        clock.Advance(TimeSpan.FromMinutes(1));
+        var peer = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            ReadAt = clock.GetUtcNow(),
+            Entries = new[] { new BitTagMappingDbEntry { ItemTag = "PEER", LastUpdated = clock.Now, BitValue = 100 } }
+        });
+        database.Setup(d => d.StringGetAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>())).ReturnsAsync((RedisValue)peer);
+        (await service.GetAllTagToBitMappings()).Should().ContainSingle().Which.ItemTag.Should().Be("PEER");
+        session.Verify(s => s.ExecuteAsync(It.IsAny<IStatement>(), It.IsAny<string>()), Times.Once);
+    }
+
+    [Test]
+    public async Task RedisFailurePreservesTheScyllaResult()
+    {
+        using var cluster = Cluster.Builder().AddContactPoint("127.0.0.1").Build();
+        var (database, redis) = CreateRedis();
+        var redisError = new RedisConnectionException(ConnectionFailureType.UnableToConnect, "unavailable");
+        database.Setup(d => d.StringGetAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>())).ThrowsAsync(redisError);
+        database.Setup(d => d.StringSetAsync(It.IsAny<RedisKey>(), It.IsAny<RedisValue>(),
+            It.IsAny<Expiration>(), It.IsAny<ValueCondition>(), It.IsAny<CommandFlags>())).ThrowsAsync(redisError);
+        var (service, session, clock) = CreateService(cluster, redis);
+        session.SetupSequence(s => s.ExecuteAsync(It.IsAny<IStatement>(), It.IsAny<string>()))
+            .ReturnsAsync(MappingRows(clock.Now))
+            .ThrowsAsync(new TimeoutException("Scylla read timed out"));
+
+        (await service.GetAllTagToBitMappings()).Should().ContainSingle();
+        clock.Advance(TimeSpan.FromMinutes(15));
+        Assert.ThrowsAsync<TimeoutException>(() => service.GetAllTagToBitMappings())!.Message.Should().Be("Scylla read timed out");
+    }
+
+    private static (Mock<IDatabase>, IConnectionMultiplexer) CreateRedis()
+    {
+        var database = new Mock<IDatabase>();
+        var redis = new Mock<IConnectionMultiplexer>();
+        redis.Setup(r => r.GetDatabase(It.IsAny<int>(), It.IsAny<object>())).Returns(database.Object);
+        return (database, redis.Object);
+    }
+
+    private static (BitService, Mock<ISession>, ManualTimeProvider) CreateService(ICluster cluster,
+        IConnectionMultiplexer? redis = null, ManualTimeProvider? clock = null)
     {
         var session = new Mock<ISession>();
         session.SetupGet(s => s.Cluster).Returns(cluster);
         var prepared = new Mock<PreparedStatement>();
         prepared.Setup(p => p.Bind(It.IsAny<object[]>())).Returns(() => new Mock<BoundStatement>().Object);
         session.Setup(s => s.PrepareAsync(It.IsAny<string>())).ReturnsAsync(prepared.Object);
-        var clock = new ManualTimeProvider(DateTime.UtcNow);
-        return (new BitService(session.Object, new Table<BitTagMappingDbEntry>(session.Object), null, clock), session, clock);
+        clock ??= new ManualTimeProvider(DateTime.UtcNow);
+        return (new BitService(session.Object, new Table<BitTagMappingDbEntry>(session.Object), null, clock, redis), session, clock);
     }
 
     private static RowSet MappingRows(DateTime updatedAt)

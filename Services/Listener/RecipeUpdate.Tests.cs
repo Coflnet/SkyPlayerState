@@ -202,6 +202,35 @@ public class RecipeUpdateTests
     }
 
     [Test]
+    public async Task ConcurrentReadersRetryOnlyTheTimedOutPage()
+    {
+        using var cluster = Cluster.Builder().AddContactPoint("127.0.0.1").Build();
+        var session = RecordingSession(cluster);
+        var service = RecordingRecipeService(session.Object);
+        var delayed = new TaskCompletionSource<RowSet>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pages = new List<int>();
+        session.Setup(s => s.ExecuteAsync(It.IsAny<IStatement>(), It.IsAny<string>()))
+            .Returns((IStatement statement, string _) =>
+            {
+                // The driver can reuse the same statement on subsequent pages.
+                pages.Add(statement.PagingState?[0] ?? 0);
+                return pages.Count switch
+                {
+                    1 => Task.FromResult(RecipePage("FIRST", [1])),
+                    2 => delayed.Task,
+                    _ => Task.FromResult(RecipePage("SECOND", null))
+                };
+            });
+
+        var first = service.GetRecipes();
+        var second = service.GetRecipes();
+        delayed.SetException(new System.TimeoutException("page timed out"));
+        (await first).Select(r => r.Tag).Should().Equal("FIRST", "SECOND");
+        (await second).Should().BeSameAs(await first);
+        pages.Should().Equal(0, 1, 1);
+    }
+
+    [Test]
     public async Task FailedLaterRecipePageKeepsLastGoodCache()
     {
         using var cluster = Cluster.Builder().AddContactPoint("127.0.0.1").Build();
@@ -211,13 +240,14 @@ public class RecipeUpdateTests
         cache.Add(new Recipe { Tag = "PREVIOUS", Ingredients = [new("INGREDIENT", 1)], ResultCount = 1 });
         session.SetupSequence(s => s.ExecuteAsync(It.IsAny<IStatement>(), It.IsAny<string>()))
             .ReturnsAsync(RecipePage("FIRST", [1]))
-            .ThrowsAsync(new System.TimeoutException("read timed out"));
+            .ThrowsAsync(new System.TimeoutException("read timed out"))
+            .ThrowsAsync(new System.TimeoutException("read timed out again"));
 
         await cache.LoadInternal();
 
         cache.Get("PREVIOUS").Should().ContainSingle();
         cache.Get("FIRST").Should().BeEmpty();
-        session.Verify(s => s.ExecuteAsync(It.IsAny<IStatement>(), It.IsAny<string>()), Times.Exactly(2));
+        session.Verify(s => s.ExecuteAsync(It.IsAny<IStatement>(), It.IsAny<string>()), Times.Exactly(3));
     }
 
     private static RowSet RecipePage(string tag, byte[]? pagingState)

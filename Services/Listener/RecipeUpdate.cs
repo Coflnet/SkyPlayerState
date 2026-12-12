@@ -364,14 +364,34 @@ public class RecipeService
         return await npcCosts.ExecuteAsync();
     }
 
-    internal async Task<IEnumerable<Recipe>> GetRecipes()
+    private Task<IEnumerable<Recipe>>? catalogRead;
+
+    internal Task<IEnumerable<Recipe>> GetRecipes()
+    {
+        // The API and craft recognizer share a scan, including any page retry.
+        lock (recipes)
+            return catalogRead is { IsCompleted: false } ? catalogRead : catalogRead = LoadRecipes();
+    }
+
+    private async Task<IEnumerable<Recipe>> LoadRecipes()
     {
         var result = new List<Recipe>();
         var query = ((CqlQuery<Recipe>)recipes.CreateQuery<Recipe>(recipes.Expression)).SetPageSize(RecipeReadPageSize);
         byte[]? pagingState = null;
+        var retried = false;
         do
         {
-            var page = await query.SetPagingState(pagingState).ExecutePagedAsync();
+            IPage<Recipe> page;
+            try
+            {
+                page = await query.SetPagingState(pagingState).ExecutePagedAsync();
+            }
+            catch (System.Exception e) when (!retried && e is ReadTimeoutException or System.TimeoutException)
+            {
+                // Retry only the failed page, at most once for the whole scan.
+                retried = true;
+                page = await query.SetPagingState(pagingState).ExecutePagedAsync();
+            }
             result.AddRange(page);
             pagingState = page.PagingState;
         } while (pagingState != null);
