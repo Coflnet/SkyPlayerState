@@ -34,8 +34,8 @@ public class AuctionSlotsProviderTests
         item.Kind.Should().Be("auction_slots");
         item.Id.Should().Be("auction_slots:list");
         item.Type.Should().Be(RecommendationTypes.Housekeeping);
-        item.OnClick.Should().Be("/cofl craft");
-        item.Steps.Select(s => s.OnClick).Should().Equal("/cofl craft", "/ah");
+        item.OnClick.Should().Be("/cofl craft ah");
+        item.Steps.Select(s => s.OnClick).Should().Equal("/cofl craft ah", "/ah");
         item.Summary.Should().Contain("6 of 14");
         item.Value.Should().BeNull("no coins can be derived from slot usage");
         item.DataState.Should().Be(DataStates.Fresh);

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
+using Coflnet.Sky.PlayerState.Models;
 using NUnit.Framework;
 using static Coflnet.Sky.PlayerState.Recommendations.RecommendationFixtures;
 
@@ -433,6 +434,26 @@ public class RecommendationEngineTests
         state.DataReceivedAt[Services.ReceivedAtGuard.ProfileSwitch] = Now;
         await engine.GetPlan(Player, default);
         provider.Runs.Should().Be(2);
+    }
+
+    [Test]
+    public async Task ManageAuctionsReading_RefreshesAuctionAdviceWithoutRebuildingTheTaskList()
+    {
+        var provider = new StubProvider(Kind("task", needsTaskList: true)).Returning(Item("task", "work", RecommendationTypes.ActiveTask));
+        var (engine, contexts, _, _) = Engine(provider, new AuctionSlotsProvider());
+        var state = contexts.States[Player];
+        var profile = state.ExtractedInfo.CurrentProfileId = Guid.NewGuid();
+        var original = await engine.GetPlan(Player, default);
+        original.Scans.Should().ContainSingle(i => i.Id == AuctionSlotsProvider.ScanId);
+
+        state.ExtractedInfo.AuctionSlots[profile] = new AuctionSlotsReading { Active = 2, SeenAt = Now };
+        var opened = await engine.GetPlanWithin(Player, state, TimeSpan.Zero, default);
+
+        opened.Scans.Should().BeEmpty();
+        opened.Checklist.Should().ContainSingle(i => i.Id == AuctionSlotsProvider.ListId);
+        opened.ActiveTask.Id.Should().Be("task:work");
+        provider.Runs.Should().Be(1);
+        original.Scans.Should().ContainSingle(i => i.Id == AuctionSlotsProvider.ScanId);
     }
 
     /// <summary>Task values include the bonuses of the events running now: a plan from before an event ended must not be reused.</summary>

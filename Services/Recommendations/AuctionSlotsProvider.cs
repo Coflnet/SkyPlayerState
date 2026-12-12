@@ -31,7 +31,7 @@ public class AuctionSlotsProvider(ICoopMembers coop = null) : IRecommendationPro
     /// <summary>The auction house and, from there, the own auctions.</summary>
     public const string AuctionHouseCommand = "/ah";
     /// <summary>Lists the most profitable crafts, whose results are what to put up for auction.</summary>
-    public const string CraftCommand = "/cofl craft";
+    public const string CraftCommand = "/cofl craft ah";
 
     private static readonly DestinationMenu ManageAuctions = new("Manage Auctions");
 
@@ -118,7 +118,7 @@ public class AuctionSlotsProvider(ICoopMembers coop = null) : IRecommendationPro
         OnClick = CraftCommand, DataState = DataStates.Fresh, DataSeenAt = reading.SeenAt,
         Steps =
         [
-            new GuideStep { Text = "Pick a profitable craft or flip to list", OnClick = CraftCommand, Status = GuideStepStatus.Todo },
+            new GuideStep { Text = "Browse crafts to sell on the Auction House", OnClick = CraftCommand, Status = GuideStepStatus.Todo },
             new GuideStep { Text = "Create the auction" + AuctionHouseSuffix(ctx), OnClick = AuctionHouseClick(ctx), Status = GuideStepStatus.Todo },
         ]
     };
