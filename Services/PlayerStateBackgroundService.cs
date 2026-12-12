@@ -253,6 +253,9 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
         {
             await item.Load(stoppingToken);
         }
+        // Keep the input partitions on the direct writers until the queue cutover.
+        using (var scope = scopeFactory.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<BazaarOrderDispatch>().TopicReady.Task.WaitAsync(stoppingToken);
         logger.LogInformation("Initialized handlers, consuming");
         var consumerConfig = new ConsumerConfig(Kafka.KafkaCreator.GetClientConfig(config))
         {

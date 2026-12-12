@@ -21,6 +21,13 @@ namespace Coflnet.Sky.PlayerState.Bazaar;
 
 public class BazaarOrderSyncTests
 {
+    [TestCase("sky-player-state-2", false)]
+    [TestCase("sky-player-state-1", false)]
+    [TestCase("sky-player-state-0", true)]
+    [TestCase("localhost", true)]
+    public void OnlyLastReplacedPodCanStartDispatch(string host, bool canCreate)
+        => Assert.That(BazaarOrderDispatch.CanCreateTopic(host), Is.EqualTo(canCreate));
+
     private class Backend(bool legacy) : HttpMessageHandler
     {
         public List<(string Path, string Body)> Requests = new();

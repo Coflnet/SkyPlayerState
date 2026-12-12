@@ -34,7 +34,7 @@ internal sealed class BazaarOrderDispatch(Kafka.KafkaCreator kafka, IConfigurati
     internal const string Topic = "sky-bazaar-order-dispatch";
     private const int Partitions = 16;
     private IProducer<string, BazaarOrderCommand>? producer;
-    private Task? topicReady;
+    internal TaskCompletionSource TopicReady { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object producerLock = new();
     private static readonly Counter Handoffs = Metrics.CreateCounter("sky_userstate_bazaar_dispatch_total",
         "Kafka handoff of Bazaar order book commands", new CounterConfiguration { LabelNames = ["result"] });
@@ -49,7 +49,7 @@ internal sealed class BazaarOrderDispatch(Kafka.KafkaCreator kafka, IConfigurati
         {
             try
             {
-                await EnsureTopic();
+                await TopicReady.Task;
                 IProducer<string, BazaarOrderCommand> current;
                 lock (producerLock)
                     current = producer ??= kafka.BuildProducer<string, BazaarOrderCommand>();
@@ -70,19 +70,31 @@ internal sealed class BazaarOrderDispatch(Kafka.KafkaCreator kafka, IConfigurati
         }
     }
 
-    internal Task EnsureTopic()
+    // EU uses an OrderedReady StatefulSet. Pod 0 is replaced last. Only it can create the
+    // topic on first rollout, so an old direct delete cannot overtake a queued registration.
+    // Before downgrading, stop source intake, drain dispatch, then restore direct writers.
+    internal static bool CanCreateTopic(string host) =>
+        !host.StartsWith("sky-player-state-", StringComparison.Ordinal) || host == "sky-player-state-0";
+
+    internal async Task EnsureTopic(CancellationToken token)
     {
-        lock (producerLock)
+        if (TopicReady.Task.IsCompleted)
+            return;
+        var settings = Kafka.KafkaCreator.GetClientConfig(configuration);
+        settings.AllowAutoCreateTopics = false;
+        using var admin = new AdminClientBuilder(settings).Build();
+        if (!CanCreateTopic(Environment.MachineName))
         {
-            if (topicReady is null || topicReady.IsFaulted)
-                topicReady = CreateTopic();
-            return topicReady;
+            while (!admin.GetMetadata(TimeSpan.FromSeconds(10)).Topics.Any(t => t.Topic == Topic && !t.Error.IsError))
+                await Task.Delay(TimeSpan.FromSeconds(3), token);
         }
+        else
+            await CreateTopic(admin);
+        TopicReady.TrySetResult();
     }
 
-    private async Task CreateTopic()
+    private async Task CreateTopic(IAdminClient admin)
     {
-        using var admin = new AdminClientBuilder(Kafka.KafkaCreator.GetClientConfig(configuration)).Build();
         try
         {
             // Increasing partitions after the topic has orders can change a user's partition.
@@ -126,7 +138,7 @@ internal sealed class BazaarOrderDispatchWorker(BazaarOrderDispatch dispatch, IC
         var backoff = new ConsumeBackoff();
         return ConsumeRetryLoop.RunAsync(BazaarOrderDispatch.Topic, async () =>
         {
-            await dispatch.EnsureTopic();
+            await dispatch.EnsureTopic(stoppingToken);
             await Kafka.KafkaConsumer.ConsumePartitionedParallelBatch<BazaarOrderCommand>(config, [BazaarOrderDispatch.Topic],
                 async (_, batch, revoked) =>
                 {
