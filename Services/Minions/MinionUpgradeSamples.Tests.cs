@@ -55,6 +55,18 @@ public class MinionUpgradeSamplesTests
     }
 
     [Test]
+    public void InfernoBookAndPreviewAllowThousandsSeparators()
+    {
+        MenuSample book = new() { Title = "Minion Recipes INFERNO", Items = [
+            new() { Slot = 11, Tag = "INFERNO_GENERATOR_1", Description = "Time Between Actions: 1,013s\nMax Storage: 64" }] };
+        MenuSample preview = new() { Title = "Minion Preview INFERNO 2", Items = [
+            new() { Slot = 4, Tag = "INFERNO_GENERATOR_1" },
+            new() { Slot = 5, Name = "Next Tier", Description = "Time Between Actions: 1,013s ➜ 982s\nMax Storage: 64 ➜ 192" }] };
+        MinionUpgradeSamples.Read("INFERNO", 1, [book], []).BaseStats.Should().Be(new MinionTierStats(1013, 64));
+        MinionUpgradeSamples.Read("INFERNO", 2, [preview], []).PreviewWithSetup.Should().Be(new MinionTierStats(982, 192));
+    }
+
+    [Test]
     public void HardStoneTenNeedsTheWholeCross()
     {
         KeyValuePair<string?, int> stone = new("CONCENTRATED_STONE", 1);

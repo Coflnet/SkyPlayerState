@@ -68,9 +68,9 @@ public static class MinionUpgradeSamples
     private static MinionTierStats? Stats(MenuSampleItem? item)
     {
         var lore = MenuSamplerListener.StripColors(item?.Description ?? "");
-        var delay = Regex.Match(lore, @"Time Between Actions: (?:[\d.]+s ➜ )?([\d.]+)s").Groups[1].Value;
+        var delay = Regex.Match(lore, @"Time Between Actions: (?:[\d.,]+s ➜ )?([\d.,]+)s").Groups[1].Value;
         var storage = Regex.Match(lore, @"Max Storage: (?:[\d,]+ ➜ )?([\d,]+)").Groups[1].Value;
-        return double.TryParse(delay, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var seconds)
+        return double.TryParse(delay, NumberStyles.AllowDecimalPoint | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var seconds)
             && seconds > 0 && double.IsFinite(seconds)
             && int.TryParse(storage, NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var capacity) && capacity > 0
             ? new(seconds, capacity) : null;
