@@ -56,9 +56,9 @@ public class BazaarSlotProvider : IRecommendationProvider
     {
         Kind = Kind, Id = UpgradeId, Type = RecommendationTypes.Housekeeping,
         Title = $"Upgrade your Bazaar order limit to {BazaarSlots.UpgradedOrderLimit} at Elizabeth",
-        Summary = $"You can have {BazaarSlots.BaseOrderLimit} Bazaar orders open. The Community Shop upgrade at Elizabeth raises that to {BazaarSlots.UpgradedOrderLimit} (it takes a two week wait).",
+        Summary = $"You can have {BazaarSlots.BaseOrderLimit} Bazaar orders open. The Community Shop upgrade at Elizabeth raises that to {BazaarSlots.UpgradedOrderLimit}.",
         OnClick = ElizabethWarp,
-        Steps = [new GuideStep { Text = "Buy the Bazaar order upgrade from Elizabeth in the Community Shop", OnClick = ElizabethWarp, Status = GuideStepStatus.Todo }],
+        Steps = [new GuideStep { Text = "Check Bazaar Flipper I at Elizabeth. Start it when your account upgrade slot is free.", OnClick = ElizabethWarp, Status = GuideStepStatus.Todo }],
         DataState = ctx.DataStateOf(ctx.State.BazaarObservedAt), DataSeenAt = ctx.State.BazaarObservedAt
     };
 
@@ -77,21 +77,26 @@ public class BazaarSlotProvider : IRecommendationProvider
     private static bool HasFreshReading(RecommendationContext ctx)
     {
         var seen = ctx.State.BazaarObservedAt;
-        return seen != default && ctx.Now - seen <= MaxReadingAge && !ctx.IsStale(seen);
+        return CurrentProfileMenu(ctx) && ctx.Now - seen <= MaxReadingAge && !ctx.IsStale(seen);
     }
+
+    // An order list restored on a profile switch still needs a fresh menu reading.
+    private static bool CurrentProfileMenu(RecommendationContext ctx)
+        => ctx.ProfileId != Guid.Empty && ctx.State.BazaarObservedProfileId == ctx.ProfileId
+            && ctx.State.BazaarObservedAt > ReceivedAtGuard.LastProfileSwitch(ctx.State);
 
     private static bool InventoryIsFresh(RecommendationContext ctx)
     {
         if (ctx.State.DataReceivedAt?.TryGetValue(ReceivedAtGuard.Inventory, out var at) != true)
             return false;
-        return ctx.Now - at <= MaxInventoryAge && !ctx.IsStale(at);
+        return at >= ReceivedAtGuard.LastProfileSwitch(ctx.State) && ctx.Now - at <= MaxInventoryAge && !ctx.IsStale(at);
     }
 
     private static string FillTitle(int free) => free == 1 ? "About 1 free Bazaar order slot" : $"About {free} free Bazaar order slots";
 
     private static string Summary(int open, int limit, bool known)
     {
-        return $"{open} of {(known ? "" : "about ")}{limit} Bazaar order slots are in use{(known ? "" : " (assumed: most players have the upgrade to 21)")}. "
+        return $"{open} of {(known ? "" : "about ")}{limit} Bazaar order slots are in use{(known ? "" : " (assumed from the orders seen)")}. "
             + "Sell offers first: they free the goods, buy orders tie up coins.";
     }
 
@@ -119,7 +124,16 @@ public class BazaarSlotProvider : IRecommendationProvider
     private static Recommendation Scan(RecommendationContext ctx)
     {
         var seen = ctx.State.BazaarObservedAt;
-        var opened = OrdersMenus.Any(m => RecentMenu.SeenRecently(m, ctx));
+        var switched = ReceivedAtGuard.LastProfileSwitch(ctx.State);
+        if (ctx.ProfileId == Guid.Empty)
+            return new Recommendation
+            {
+                Kind = Kind, Id = ScanId, Type = RecommendationTypes.Scan, Title = "Confirm your SkyBlock profile",
+                Summary = "The advisor needs your profile ID to match your Bazaar orders.",
+                Steps = [new GuideStep { Text = "Rejoin SkyBlock with the mod, then open Manage Orders", Status = GuideStepStatus.Todo }],
+                DataState = DataStates.Missing
+            };
+        var opened = OrdersMenus.Any(m => RecentMenu.SeenAt(ctx.State, m) > switched && RecentMenu.SeenRecently(m, ctx));
         var inHub = !PassiveSlotSteps.CookieActive(ctx);
         return new Recommendation
         {

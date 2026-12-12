@@ -77,7 +77,8 @@ public class PlayerDataDeletionService
     public async Task<DeletionSummary> DeletePlayer(string playerId, Guid playerUuid)
     {
         var summary = new DeletionSummary();
-        if (!StateObject.IsAnonymous(playerId))
+        var hasName = !StateObject.IsAnonymous(playerId);
+        if (hasName)
         {
             // the profile ids are part of the storage partition key and only known from the state,
             // so the state has to be read before it is dropped
@@ -89,8 +90,12 @@ public class PlayerDataDeletionService
                 && state.McInfo.Uuid != playerUuid)
                 throw new CoflnetException("uuid_mismatch",
                     $"The uuid {playerUuid} does not match the uuid {state.McInfo.Uuid} stored for player {playerId}, refusing to delete");
-
-            // before the state goes: a retry after a failure still needs the profile ids
+        }
+        // Keep the profile IDs available until every partition is deleted, including on retry.
+        if (playerUuid != Guid.Empty)
+            await storageService.DeleteStorage(playerUuid, summary.ProfileIds.Append(Guid.Empty));
+        if (hasName)
+        {
             await TryDeletePlacedMinions(summary.ProfileIds);
             // evict the live copy first, otherwise the next update would just save it again
             backgroundService.States.TryRemove(playerId, out _);
@@ -104,8 +109,6 @@ public class PlayerDataDeletionService
             return summary;
         }
         summary.PlayerUuid = playerUuid;
-        if (summary.ProfileIds.Count > 0)
-            await storageService.DeleteStorage(playerUuid, summary.ProfileIds);
         await accessoryBagService.DeleteBag(playerUuid);
         await skillService.DeleteSkills(playerUuid);
         await transactionService.DeletePlayerTransactions(playerUuid);

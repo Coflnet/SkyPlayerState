@@ -377,7 +377,7 @@ public class RecommendationFocusService
             return new PlanView(mode.Plan, false);
         if (!ctx.IsComplete || !mode.StartsBuild)
             return await Fallback(ctx, ct);
-        var build = engine.GetPlan(ctx, CancellationToken.None);
+        var build = engine.GetOrBuildPlan(ctx, CancellationToken.None);
         await Task.WhenAny(build, Task.Delay(deadline.Remaining, ct));
         ct.ThrowIfCancellationRequested();
         if (build.IsCompletedSuccessfully)
@@ -416,7 +416,7 @@ public class RecommendationFocusService
         var now = evaluation.Items.FirstOrDefault(i => i.Id == current.Id && i.IsDue(ctx.Now));
         if (now != null || evaluation.Ok)
             return now;
-        return engine.IsVisible(current, ctx) && current.IsDue(ctx.Now) ? current : null;
+        return engine.IsVisible(current, ctx) && current.IsDue(ctx.Now) ? MinionPlaceProvider.Recheck(current, ctx) : null;
     }
 
     /// <summary>

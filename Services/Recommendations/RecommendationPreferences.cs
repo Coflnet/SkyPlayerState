@@ -49,10 +49,10 @@ public class RecommendationPreferences
     }
 
     /// <summary>Changes whenever an entry changes; part of the plan cache key, so another pod's write invalidates it.</summary>
-    public string Fingerprint()
+    public string Fingerprint(DateTime now)
         => string.Join("|", Entries
             .OrderBy(e => e.Kind, StringComparer.Ordinal).ThenBy(e => e.ItemId, StringComparer.Ordinal)
-            .Select(e => $"{e.Kind}/{e.ItemId}/{e.Disabled}/{e.SnoozedUntil?.Ticks}/{e.UpdatedAt.Ticks}"));
+            .Select(e => $"{e.Kind}/{e.ItemId}/{e.Disabled}/{e.IsActive(now)}/{e.SnoozedUntil?.Ticks}/{e.UpdatedAt.Ticks}"));
 
     private RecommendationPreference Find(string kind, string itemId)
         => Entries.FirstOrDefault(e => e.Kind == kind && (e.ItemId ?? "") == itemId);

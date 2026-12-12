@@ -115,6 +115,9 @@ public class Startup
         services.AddSingleton<IPlacedMinionCache>(p => new PlacedMinionCache(p.GetRequiredService<IPlacedMinionStore>(), p.GetRequiredService<TimeProvider>()));
         // minion setup advice (kind minion_setup): SkyApi's batch evaluation through the generated client (API_BASE_URL, like IFlipApi)
         services.AddSingleton<Coflnet.Sky.Api.Client.Api.IMinionApiAsync>(context => new Coflnet.Sky.Api.Client.Api.MinionApi(Configuration["API_BASE_URL"]));
+        services.AddSingleton<ITasksApiAsync>(_ => new TasksApi(Configuration["API_BASE_URL"]));
+        services.AddSingleton<Recommendations.GearResalePricing>();
+        services.AddSingleton<IMinionPlacementRanking, ApiMinionPlacementRanking>();
         services.AddSingleton<IMinionSetupEvaluator, ApiMinionSetupEvaluator>();
         services.AddSingleton<IMinionSetupCache>(p => new MinionSetupCache(p.GetRequiredService<IMinionSetupEvaluator>(), p.GetRequiredService<TimeProvider>()));
         services.AddSingleton<Coflnet.Sky.Api.Client.Api.IFlipApi>(context => new Coflnet.Sky.Api.Client.Api.FlipApi(Configuration["API_BASE_URL"]));

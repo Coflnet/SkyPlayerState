@@ -7,6 +7,7 @@ using AwesomeAssertions;
 using Coflnet.Sky.PlayerState.Bazaar;
 using Coflnet.Sky.PlayerState.Models;
 using Coflnet.Sky.PlayerState.Services;
+using Coflnet.Sky.PlayerState.Tests;
 using NUnit.Framework;
 using static Coflnet.Sky.PlayerState.Recommendations.RecommendationFixtures;
 
@@ -22,9 +23,17 @@ public class BazaarSlotProviderTests
     private static StateObject StateWith(int orders, TimeSpan? readingAge = null)
     {
         var state = State();
+        state.BazaarObservedProfileId = state.ExtractedInfo.CurrentProfileId = Guid.NewGuid();
         state.BazaarObservedAt = Now - (readingAge ?? TimeSpan.FromMinutes(10));
         state.BazaarUpdatedAt = state.BazaarObservedAt;
         state.BazaarOffers = Enumerable.Range(0, orders).Select(i => Order($"ITEM_{i}")).ToList();
+        return state;
+    }
+
+    private static StateObject WithoutMenu()
+    {
+        var state = State();
+        state.ExtractedInfo.CurrentProfileId = Guid.NewGuid();
         return state;
     }
 
@@ -43,6 +52,56 @@ public class BazaarSlotProviderTests
 
     private static async Task<IReadOnlyList<Recommendation>> Evaluate(StateObject state, RecommendationPreferences prefs = null)
         => await new BazaarSlotProvider().Evaluate(Context(state, prefs: prefs), default);
+
+    [Test]
+    public async Task OlderStateWithoutReadingTimesCanScanAndShowSlots()
+    {
+        var state = StateWith(3);
+        state.DataReceivedAt = null;
+        (await Evaluate(state)).Should().ContainSingle(x => x.Id == BazaarSlotProvider.FillId);
+        state.BazaarObservedAt = default;
+        (await Evaluate(state)).Should().ContainSingle(x => x.Id == BazaarSlotProvider.ScanId);
+    }
+
+    [Test]
+    public async Task DifferentProfileRequiresItsOwnOrdersMenu()
+    {
+        var state = StateWith(3);
+        state.BazaarObservedProfileId = Guid.NewGuid();
+        state.ExtractedInfo.CurrentProfileId = Guid.NewGuid();
+        (await Evaluate(state)).Should().ContainSingle(x => x.Id == BazaarSlotProvider.ScanId);
+        state.BazaarObservedProfileId = state.ExtractedInfo.CurrentProfileId;
+        (await Evaluate(state)).Should().ContainSingle(x => x.Id == BazaarSlotProvider.FillId);
+    }
+
+    [Test]
+    public async Task ProfileRoundTripAndDelayedMenuRequireANewScan()
+    {
+        var state = StateWith(3);
+        var original = state.ExtractedInfo.CurrentProfileId;
+        async Task Switch(Guid profile, int minutesAgo) => await new ProfileSwitchListener().Process(new MockedUpdateArgs
+        {
+            currentState = state,
+            msg = new UpdateMessage { Kind = UpdateMessage.UpdateKind.CHAT, ReceivedAt = Now.AddMinutes(-minutesAgo),
+                ChatBatch = ["Profile ID: " + profile] }
+        });
+        await Switch(Guid.NewGuid(), 5);
+        BuyOrderTotals.For(state, "ITEM_0", "ITEM_0", Now).Any.Should().BeFalse();
+        var other = Order("OTHER", sell: true, age: TimeSpan.FromMinutes(4));
+        state.BazaarOffers.Add(other);
+        await Switch(original, 3);
+        await Switch(Guid.NewGuid(), 4);
+        state.ExtractedInfo.CurrentProfileId.Should().Be(original);
+        (await Evaluate(state)).Single().Id.Should().Be(BazaarSlotProvider.ScanId);
+        state.BazaarObservedAt = Now.AddMinutes(-4);
+        (await Evaluate(state)).Single().Id.Should().Be(BazaarSlotProvider.ScanId);
+        state.BazaarOffers.Should().NotContain(other);
+        state.BazaarObservedAt = Now;
+        WithInventory(state, InventoryItem("OTHER", 64));
+        state.DataReceivedAt[ReceivedAtGuard.Inventory] = Now;
+        (await Evaluate(state)).Single().Steps.Should().ContainSingle(s => s.OnClick == "/cofl bz list");
+        BazaarSlots.Sellable(state, Now).Should().BeEmpty();
+    }
 
     [Test]
     public async Task FewerThanHalfUsed_EmitsTheFillItem()
@@ -95,6 +154,7 @@ public class BazaarSlotProviderTests
         upgrade.Type.Should().Be(RecommendationTypes.Housekeeping);
         upgrade.Title.Should().Be("Upgrade your Bazaar order limit to 21 at Elizabeth");
         upgrade.OnClick.Should().Be("/warp elizabeth");
+        upgrade.Steps.Single().Text.Should().Contain("when your account upgrade slot is free");
         upgrade.Value.Should().BeNull();
     }
 
@@ -108,9 +168,27 @@ public class BazaarSlotProviderTests
         items[0].Summary.Should().Contain("3 of 14").And.NotContain("assumed");
     }
 
+    [TestCase(21)]
+    [TestCase(28)]
+    public async Task UpgradedLimit_GetsNoFurtherUpgradeAdvice(int limit)
+        => (await Evaluate(WithObservedLimit(StateWith(limit), limit))).Should().BeEmpty();
+
     [Test]
-    public async Task PlayerKnownToHave21_GetsNoUpgradeAdvice()
-        => (await Evaluate(WithObservedLimit(StateWith(21), 21))).Should().BeEmpty();
+    public async Task PendingUpgrade_UsesTheBaseLimitWithoutUpgradeAdvice()
+    {
+        var state = WithObservedLimit(StateWith(3), 14);
+        state.ExtractedInfo.BazaarOrderLimitPending = 21;
+
+        (await Evaluate(state)).Should().ContainSingle().Subject.Title.Should().Be("About 11 free Bazaar order slots");
+    }
+
+    [Test]
+    public void MoreThan21OrdersOpen_SuggestsTheSecondTierWithoutClaimingAnExactReading()
+    {
+        var known = BazaarSlots.KnownLimit(WithObservedLimit(StateWith(22), 21).ExtractedInfo, 22);
+        known.Should().BeNull();
+        BazaarSlots.LimitFor(22, known).Should().Be(28);
+    }
 
     [Test]
     public async Task MoreThan14OrdersOpen_ContradictsTheObservedBaseLimit_AndDropsTheAdvice()
@@ -146,7 +224,7 @@ public class BazaarSlotProviderTests
     }
 
     [Test]
-    public void MoreOrdersThanTheAssumedLimit_RaisesTheLimit() => BazaarSlots.LimitFor(25).Should().Be(25);
+    public void MoreOrdersThanTheAssumedLimit_RaisesTheLimit() => BazaarSlots.LimitFor(25).Should().Be(28);
 
     [Test]
     public async Task HoldingGoodsThatHaveNoSellOffer_AddsSellStepsBeforeTheFlipStep()
@@ -288,7 +366,7 @@ public class BazaarSlotProviderTests
     [Test]
     public async Task ScanWithoutCookie_HasNoBzClick()
     {
-        var item = (await Evaluate(State())).Single();
+        var item = (await Evaluate(WithoutMenu())).Single();
 
         item.OnClick.Should().BeNull();
         item.Steps.Single().Text.Should().Contain("in the Hub");
@@ -297,7 +375,7 @@ public class BazaarSlotProviderTests
     [Test]
     public async Task ScanWithCookie_ClicksBz()
     {
-        (await Evaluate(WithCookie(State()))).Single().OnClick.Should().Be("/bz");
+        (await Evaluate(WithCookie(WithoutMenu()))).Single().OnClick.Should().Be("/bz");
     }
 
     [Test]
@@ -330,10 +408,27 @@ public class BazaarSlotProviderTests
     [Test]
     public async Task OrdersMenuOpenedRecently_MarksTheScanStepDone_AlsoForCoop()
     {
-        var state = State();
+        var state = WithoutMenu();
         state.RecentViews.Enqueue(new ChestView { Name = "Co-op Bazaar Orders", OpenedAt = Now - TimeSpan.FromMinutes(1) });
 
         (await Evaluate(state)).Single().Steps.Single().Status.Should().Be(GuideStepStatus.Done);
+    }
+
+    [Test]
+    public async Task UnattributedDelayedIdDoesNotCompleteTheScanOnAnUnknownProfile()
+    {
+        var state = State();
+        var listener = new ProfileSwitchListener();
+        await listener.Process(new MockedUpdateArgs { currentState = state,
+            msg = new UpdateMessage { Kind = UpdateMessage.UpdateKind.Tab, ReceivedAt = Now.AddMinutes(-2), Tab = ["Profile: Kiwi"] } });
+        await listener.Process(new MockedUpdateArgs { currentState = state,
+            msg = new UpdateMessage { Kind = UpdateMessage.UpdateKind.CHAT, ReceivedAt = Now.AddMinutes(-3),
+                ChatBatch = ["Profile ID: " + Guid.NewGuid()] } });
+        state.RecentViews.Enqueue(new ChestView { Name = "Your Bazaar Orders", OpenedAt = Now.AddMinutes(-1) });
+        state.ExtractedInfo.CurrentProfileId.Should().Be(Guid.Empty);
+        var step = (await Evaluate(state)).Single().Steps.Single();
+        step.Status.Should().Be(GuideStepStatus.Todo);
+        step.Text.Should().Contain("Rejoin SkyBlock");
     }
 
     [Test]

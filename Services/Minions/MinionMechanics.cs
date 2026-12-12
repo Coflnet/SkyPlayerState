@@ -117,20 +117,19 @@ public static class MinionMechanics
         if (productTag == null)
             return 1;
         if (upgrades.Contains("SUPER_COMPACTOR_3000") && EnchantedForms.CompactedFormsOf(productTag).Any())
-            return SuperCompactorRatio;
+            return productTag switch
+            {
+                "HARD_STONE" => 576,
+                "CRUDE_GABAGOOL" => 192,
+                "INK_SACK" or "PRISMARINE_SHARD" or "PRISMARINE_CRYSTALS" => 80,
+                "SPONGE" => 40,
+                "ENDER_PEARL" => 20,
+                "GHAST_TEAR" => 5,
+                "EGG" => 144,
+                _ => SuperCompactorRatio
+            };
         if (!upgrades.Contains("COMPACTOR"))
             return 1;
         return BlockForms.GetValueOrDefault(productTag, 1);
-    }
-
-    /// <summary>
-    /// Slots that stay filled with raw items a compactor has not folded yet: up to ratio - 1 items (159 for a Super Compactor 3000,
-    /// 3 slots). A full minion holds them next to its compacted items, so they are not usable for the compacted output.
-    /// Conservative: the minion may still take up to two slots of raw items after this. Zero without a compactor or a compactable product.
-    /// </summary>
-    public static int CompactorResidueSlots(IReadOnlyCollection<string> upgrades, IEnumerable<string?> productTags)
-    {
-        var ratio = productTags.Select(t => CompactRatio(upgrades, t)).DefaultIfEmpty(1).Max();
-        return ratio <= 1 ? 0 : (int)Math.Ceiling((ratio - 1) / StackSize);
     }
 }

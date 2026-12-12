@@ -58,7 +58,7 @@ public static class InvestmentRecommendations
     };
 
     /// <summary>Advice without a purchase (a speed breakpoint): free, unlike an unpriced item whose cost is unknown.</summary>
-    private static bool NothingToBuy(InvestmentOption option) => option.Cost == null && option.Items is not { Count: > 0 };
+    private static bool NothingToBuy(InvestmentOption option) => option.Cost == null && option.StatDelta is { Count: > 0 } && option.Items is not { Count: > 0 };
 
     /// <summary>False when the known purse is below the known cost; null when either is unknown.</summary>
     internal static bool? Affordable(double? cost, long? purse) => cost == null || purse == null ? null : cost <= purse;
@@ -96,14 +96,23 @@ public static class InvestmentRecommendations
     internal static string PaybackText(InvestmentOption option, Payback payback)
     {
         if (option.Cost == null)
-            return option.Items is { Count: > 0 } ? "Cost unknown (no current price for every item)." : "";
+            return NothingToBuy(option) ? "" : "Cost unknown.";
         if (option.Cost <= 0 && option.OpportunityCost == 0)
             return "You already have what it needs.";
         var text = option.Cost == 0 ? "No coin purchase needed" : $"Costs ~{PassiveBudget.Coins(option.Cost.Value)}";
         if (payback.Hours is not { } hours)
             return text + ".";
-        text += $", pays back after {Hours(hours)} of {option.TaskName}";
-        if (payback.CalendarDays is { } days && option.ActiveHoursPerWeek is { } perWeek)
+        if (option.ResaleValue is { } resale && resale > 0 && payback.HoursFull is { } full)
+        {
+            var net = hours == 0 ? "immediately" : $"after {Hours(hours)}";
+            text += $". Full payback takes {Hours(full)} of {option.TaskName}. "
+                + $"With estimated resale of ~{PassiveBudget.Coins(resale)}, it pays back {net}";
+        }
+        else
+        {
+            text += $", pays back after {Hours(hours)} of {option.TaskName}";
+        }
+        if (hours > 0 && payback.CalendarDays is { } days && option.ActiveHoursPerWeek is { } perWeek)
             text += $" (about {Days(days)} at your ~{perWeek.ToString("0.#", CultureInfo.InvariantCulture)} h a week)";
         return text + ".";
     }

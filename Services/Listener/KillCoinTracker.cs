@@ -48,7 +48,7 @@ public static class KillCoinTracker
         var gain = purse - info.Purse;
         if (gain <= 0 || info.Purse <= 0 || !IsTracked(args, serverChanged))
             return;
-        var elapsed = DateTime.UtcNow - info.CurrentLocationSeenAt;
+        var elapsed = UpdateClock.Now(args) - info.CurrentLocationSeenAt;
         if (elapsed < TimeSpan.Zero || elapsed > MaxReadingGap)
             return;
         if (InCoinSourceAftermath(args))

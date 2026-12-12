@@ -67,6 +67,16 @@ public class CurrentStatResolverTests
     }
 
     [Test]
+    public void ReturningToTheSameProfileKeepsItsBaseStatsWithRefreshedGear()
+    {
+        var state = WithBaseStats(RecommendationFixtures.State());
+        state.DataReceivedAt[Services.ReceivedAtGuard.ProfileSwitch] = Now.AddHours(-2);
+        Resolve(state)!.Source.Should().Be(CurrentStatResolver.BaseGear);
+        state.DataReceivedAt[Services.ReceivedAtGuard.ProfileSwitch] = Now.AddMinutes(-20);
+        Resolve(state).Should().BeNull("the gear now predates the switch");
+    }
+
+    [Test]
     public void BaseStats_OfAnotherProfile_AreIgnored()
         => Resolve(WithBaseStats(RecommendationFixtures.State(), profile: Guid.NewGuid())).Should().BeNull();
 

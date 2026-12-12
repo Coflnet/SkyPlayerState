@@ -1,8 +1,14 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
+using Coflnet.Sky.Api.Client.Api;
+using Moq;
+using BinResponse = Coflnet.Sky.Api.Client.Model.BinResponse;
 using Coflnet.Sky.PlayerState.Models;
+using Coflnet.Sky.PlayerState.Services;
 using NUnit.Framework;
 using static Coflnet.Sky.PlayerState.Recommendations.InvestmentFixtures;
 
@@ -122,6 +128,99 @@ public class ModifierInvestmentSourceTests
     }
 
     [Test]
+    public async Task GemReplacement_MatchesTheActualGemAndPricesItWithoutInventingFees()
+    {
+        var state = Doing();
+        var gear = state.ExtractedInfo.CurrentGear = Armor(OldArmor);
+        gear.Slots[GearSnapshot.Helmet].Gems["JADE_0"] = "FINE_JADE_GEM";
+        var ctx = new RecommendationContext(RecommendationFixtures.Player, state, Now, new(), Prices, TaskSource(Estimate(Rate)),
+            new Dictionary<string, long> { ["PERFECT_JADE_GEM"] = 4_000_000 });
+        var effect = new GearModifierEffect
+        {
+            Changes = [new GearKeyChange { Component = "helmet.gems.JADE_0", From = "FINE_JADE_GEM", To = "PERFECT_JADE_GEM" }],
+            Ratio = 1.25, Players = 12
+        };
+
+        var option = (await Find(ctx, effect)).Should().ContainSingle().Which;
+        option.DeltaCoinsPerHour.Should().BeApproximately(Rate * 0.25, 1e-6);
+        option.Cost.Should().BeNull("observations do not record the Gemstone Grinder fee");
+        var gem = option.Items.Should().ContainSingle().Which;
+        gem.ItemTag.Should().Be("PERFECT_JADE_GEM");
+        gem.EstimatedPrice.Should().Be(4_000_000);
+
+        gear.Slots[GearSnapshot.Helmet].Gems.Clear();
+        (await Find(ctx, effect)).Should().BeEmpty();
+        effect.Changes[0].From = null;
+        (await Find(ctx, effect)).Should().BeEmpty("an empty gemstone slot might be locked or missing");
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void PetVariantRequiresAReadingOnTheCurrentProfile(bool live)
+    {
+        var ctx = Context(Doing(), null);
+        ctx.Info.CurrentProfileId = Guid.NewGuid();
+        ctx.State.DataReceivedAt[ReceivedAtGuard.ProfileSwitch] = Now.AddSeconds(-1);
+        var key = live ? ReceivedAtGuard.LivePet : ReceivedAtGuard.ProfilePets;
+        if (live)
+        {
+            ctx.Info.LivePet = new GearPet { Type = "ELEPHANT", Tier = "MYTHIC", Level = 100 };
+            ctx.Info.CurrentGear = new GearSnapshot { PetAt = Now };
+        }
+        else
+            ctx.Info.Pets = [new() { Type = "ELEPHANT", Tier = "MYTHIC", Level = 100, LastUpdated = Now }];
+
+        var variant = PetVariant.Parse("ELEPHANT:MYTHIC:100+")!;
+        variant.IsOwned(ctx).Should().BeFalse("a legacy reading has no profile evidence");
+
+        ctx.State.DataReceivedAt[key] = Now.AddSeconds(-2);
+        variant.IsOwned(ctx).Should().BeFalse("the pet reading predates the switch");
+
+        ctx.State.DataReceivedAt[key] = Now;
+        variant.IsOwned(ctx).Should().BeTrue();
+    }
+
+    [TestCase("SCATHA:LEGENDARY:100+", true)]
+    [TestCase("SCATHA:LEGENDARY", false)]
+    [TestCase("GOLDEN_DRAGON:LEGENDARY:100+", false)]
+    public async Task PetPrice_RequiresASingleMeasuredLevel(string variant, bool priced)
+    {
+        var state = Doing();
+        var gear = state.ExtractedInfo.CurrentGear = Armor(OldArmor);
+        gear.Pet = new GearPet { Type = "BAT", Tier = "RARE", Level = 50 };
+        gear.PetAt = Now;
+        var task = TaskSource(Estimate(Rate));
+        task.Params.OwnedItemTags.Add("PET_SCATHA");
+        var ctx = Context(state, task, Prices);
+        var effect = new GearModifierEffect
+        {
+            Changes = [new GearKeyChange { Component = "pet", From = "BAT:RARE", To = variant }],
+            Ratio = 1.25, Players = 12
+        };
+        var api = new Mock<IPricesApi>(MockBehavior.Strict);
+        const string auction = "0123456789abcdef0123456789abcdef";
+        if (priced)
+            api.Setup(a => a.ApiItemPriceItemTagBinGetAsync("PET_SCATHA",
+                It.Is<Dictionary<string, string>>(f => f.Count == 2 && f["PetLevel"] == ">99" && f["Rarity"] == "LEGENDARY"),
+                0, It.IsAny<CancellationToken>())).ReturnsAsync(new BinResponse(90_000_000, auction));
+        var source = new ModifierInvestmentSource(new FakeMeasuredEffects(effect), api.Object);
+
+        var option = (await source.Find(ctx, default)).Should().ContainSingle().Which;
+        if (!priced)
+        {
+            option.Cost.Should().BeNull();
+            option.Items.Should().BeEmpty();
+            option.Summary.Should().Contain("different pet levels");
+            PaybackCalculator.Of(option).Hours.Should().BeNull();
+            api.VerifyNoOtherCalls();
+            return;
+        }
+        option.Cost.Should().Be(90_000_000, "base-tag ownership does not prove a qualifying pet variant");
+        option.Items.Should().ContainSingle().Which.Source!.Click.Should().Be($"/viewauction {auction}");
+        api.VerifyAll();
+    }
+
+    [Test]
     public void Upgrade_NeverRemovesAPart()
     {
         var ctx = Wearing(OldArmor);
@@ -169,6 +268,32 @@ public class ModifierCostTests
     {
         ModifierCost.Of(new ModifierStep("tool.applied.tuned_transmission", "0", "2"), Pricing).Cost.Should().BeNull();
         ModifierCost.Of(new ModifierStep("tool.reforge", "fleet", "auspicious"), Pricing).Cost.Should().BeNull();
+    }
+
+    [Test]
+    public void AReforgeWithAVerifiedFee_CostsTheStoneAndApplication()
+    {
+        var pricing = new InvestmentPricing(new Dictionary<string, long> { ["LIVING_ALLOY"] = 100_000 }, null, []);
+        var purchase = ModifierCost.Of(new ModifierStep("tool.reforge", "fleet", "lively"), pricing, "EPIC");
+
+        purchase.Cost.Should().Be(125_000);
+        purchase.Items.Should().Equal(("LIVING_ALLOY", (double?)100_000));
+        ModifierCost.Of(new ModifierStep("tool.reforge", "fleet", "lively"), pricing).Cost.Should().BeNull();
+        ModifierCost.Of(new ModifierStep("tool.reforge", "lively", "fleet"), pricing, "EPIC").Cost.Should().BeNull();
+    }
+
+    [TestCase("heated", "HOT_STUFF", "EPIC", 250_000)]
+    [TestCase("fleet", "DIAMONITE", "LEGENDARY", 250_000)]
+    [TestCase("bountiful", "GOLDEN_BALL", "RARE", 500_000)]
+    public void AToolReforge_UsesTheCurrentNeuApplicationFee(string reforge, string stone, string rarity, int fee)
+    {
+        var step = new ModifierStep("tool.reforge", "other", reforge);
+        var market = new InvestmentPricing(new Dictionary<string, long> { [stone] = 100_000 }, null, []);
+        var owned = new InvestmentPricing(null, null, [stone]);
+
+        ModifierCost.Of(step, market, rarity).Cost.Should().Be(100_000 + fee);
+        ModifierCost.Of(step, owned, rarity).Cost.Should().Be(fee);
+        ModifierCost.Of(step, market, "SPECIAL").Cost.Should().BeNull();
     }
 
     [Test]

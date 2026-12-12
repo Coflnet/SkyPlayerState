@@ -204,7 +204,7 @@ public class DerpyClaimPlannerTests
     [Test]
     public void MinionWithoutARate_IsCounted()
     {
-        var unknown = Minion(1) with { Type = "LILY_PAD", GeneratorTag = "LILY_PAD_GENERATOR_7", SecondsBetweenActions = null };
+        var unknown = Minion(1) with { Type = "UNKNOWN", GeneratorTag = "UNKNOWN_GENERATOR_7", SecondsBetweenActions = null };
 
         Plan(Scheduled(10), null, unknown).WithoutRate.Should().Be(1);
     }

@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Coflnet.Sky.PlayerState.Models;
+using Coflnet.Sky.PlayerState.Services;
 using Microsoft.Extensions.Logging;
 
 namespace Coflnet.Sky.PlayerState.Recommendations;
@@ -83,20 +84,25 @@ public class RecommendationEngine
     /// is not complete (preference outage, no state) is never cached, so no build would finish for it: its missing
     /// sections are <see cref="ProviderStates.Skipped"/>, never pending.
     /// </summary>
-    public async Task<RecommendationPlan> GetPlanWithin(string playerName, StateObject state, TimeSpan budget, CancellationToken ct)
+    public async Task<RecommendationPlan> GetPlanWithin(string playerName, StateObject state, TimeSpan budget, CancellationToken ct, bool reportRefresh = false)
     {
         var watch = Stopwatch.StartNew();
         var ctx = await contexts.Create(playerName, state, CancellationToken.None).WaitAsync(ct);
         if (!ctx.IsComplete)
             return await PartialPlan(ctx, ProviderStates.Skipped, ct); // never cached, so no build would finish it
-        var build = GetPlan(ctx, CancellationToken.None);
+        var build = GetOrBuildPlan(ctx, CancellationToken.None);
         var left = budget - watch.Elapsed;
         if (left > TimeSpan.Zero && !build.IsCompleted)
             await Task.WhenAny(build, Task.Delay(left, ct));
         ct.ThrowIfCancellationRequested();
         if (build.IsCompletedSuccessfully)
-            return WithCurrentOrders(build.Result, ctx);
-        return await PartialPlan(ctx, ProviderStates.Pending, ct);
+        {
+            var plan = await RefreshSlots(build.Result, ctx, ct);
+            if (reportRefresh && plan.Checklist.Any(i => i.MinionSetup?.Pending == true))
+                plan.ProviderStatus.First(s => s.Kinds.Contains(MinionPlaceProvider.Kind)).State = ProviderStates.Pending;
+            return plan;
+        }
+        return await PartialPlan(ctx, ProviderStates.Pending, ct, reportRefresh);
     }
 
     /// <summary>
@@ -106,14 +112,20 @@ public class RecommendationEngine
     /// plan is complete: the refined one replaces it on a later read. Without one, every task-list provider is listed
     /// as <paramref name="missingState"/>.
     /// </summary>
-    private async Task<RecommendationPlan> PartialPlan(RecommendationContext ctx, string missingState, CancellationToken ct)
+    private async Task<RecommendationPlan> PartialPlan(RecommendationContext ctx, string missingState, CancellationToken ct, bool reportRefresh = false)
     {
         var plan = await EvaluateWithoutTasks(ctx, ct);
         var latest = LatestPlan(ctx, PartialFallbackAge);
         if (latest != null)
         {
             FillFromLatest(plan, WithCurrentOrders(ApplyPreferences(latest, ctx), ctx), ctx);
-            return plan;
+            // The chat view can use the previous task list as-is. The web view wants to fetch the replacement.
+            if (!reportRefresh)
+            {
+                var names = TaskListProviders().Select(Name).ToHashSet();
+                plan.ProviderStatus.AddRange(latest.ProviderStatus.Where(s => names.Contains(s.Provider)));
+                return plan;
+            }
         }
         plan.ProviderStatus.AddRange(TaskListProviders().Select(p => ProviderRun.Without(p, missingState, null, 0).Status));
         return plan;
@@ -130,8 +142,6 @@ public class RecommendationEngine
         plan.ActiveTaskAlternatives = latest.ActiveTaskAlternatives;
         plan.Companions = latest.Companions;
         plan.Investments = MergeInvestments(plan.Investments, latest.Investments);
-        var names = TaskListProviders().Select(Name).ToHashSet();
-        plan.ProviderStatus.AddRange(latest.ProviderStatus.Where(s => names.Contains(s.Provider)));
     }
 
     /// <summary>
@@ -149,7 +159,10 @@ public class RecommendationEngine
     /// outlives a cancelled caller. A context that is not <see cref="RecommendationContext.IsComplete"/> is
     /// evaluated without touching the cache.
     /// </summary>
-    public Task<RecommendationPlan> GetPlan(RecommendationContext ctx, CancellationToken ct)
+    public async Task<RecommendationPlan> GetPlan(RecommendationContext ctx, CancellationToken ct)
+        => await RefreshSlots(await GetOrBuildPlan(ctx, ct), ctx, ct);
+
+    internal Task<RecommendationPlan> GetOrBuildPlan(RecommendationContext ctx, CancellationToken ct)
     {
         if (!ctx.IsComplete)
             return Evaluate(ctx, CancellationToken.None).WaitAsync(ct);
@@ -163,7 +176,31 @@ public class RecommendationEngine
     }
 
     internal static string PlanFingerprint(RecommendationContext ctx)
-        => $"{ctx.ProfileId:N};{ctx.Preferences.Fingerprint()};{ctx.EventFingerprint}";
+        => $"{ctx.PlayerUuid:N};{ctx.ProfileId:N};{ctx.Preferences.Fingerprint(ctx.Now)};{ctx.EventFingerprint};"
+            + ReceivedAtGuard.LastProfileSwitch(ctx.State).Ticks;
+
+    // Refresh cheap slot advice when counts change or the market cache warms without
+    // queueing another full task-list build. Focus has its own kind refresher.
+    private async Task<RecommendationPlan> RefreshSlots(RecommendationPlan plan, RecommendationContext ctx, CancellationToken ct)
+    {
+        var slots = providers.Where(p => p is BazaarSlotProvider or MinionPlaceProvider).ToList();
+        if (slots.Count == 0)
+            return WithCurrentOrders(plan, ctx);
+        var fresh = await Evaluate(ctx.WithoutTasks(), slots, FocusProviderTimeout, ct);
+        var refreshed = slots.SelectMany(p => p.Kinds).Select(k => k.Kind).ToHashSet();
+        fresh.Checklist = RecommendationPlanBuilder.SortChecklist(
+            plan.Checklist.Where(i => !refreshed.Contains(i.Kind)).Concat(fresh.Checklist), kinds, ctx.Now);
+        fresh.Scans.AddRange(plan.Scans.Where(i => !refreshed.Contains(i.Kind)));
+        fresh.Suppressed.RemoveAll(i => !refreshed.Contains(i.Kind));
+        fresh.Suppressed.AddRange(plan.Suppressed.Where(i => !refreshed.Contains(i.Kind)));
+        fresh.ProviderStatus.AddRange(plan.ProviderStatus.Where(s => !s.Kinds.Any(refreshed.Contains)));
+        fresh.ActiveTask = plan.ActiveTask;
+        fresh.ActiveTaskAlternatives = plan.ActiveTaskAlternatives;
+        fresh.Companions = plan.Companions;
+        fresh.Investments = plan.Investments;
+        fresh.NextEventAt = RecommendationPlanBuilder.NextEventAt(fresh, ctx.Now);
+        return WithCurrentOrders(fresh, ctx);
+    }
 
     /// <summary>The cached plan if one finished and has not expired; never builds.</summary>
     public RecommendationPlan CachedPlan(string playerName)
@@ -188,7 +225,7 @@ public class RecommendationEngine
     public RecommendationPlan LatestPlan(RecommendationContext ctx, TimeSpan maxAge)
     {
         var latest = Latest(ctx.PlayerName, maxAge);
-        return latest?.ProfileId == ctx.ProfileId && latest.EventFingerprint == ctx.EventFingerprint ? latest.Plan : null;
+        return latest?.PlayerUuid == ctx.PlayerUuid && latest.ProfileId == ctx.ProfileId && latest.EventFingerprint == ctx.EventFingerprint ? latest.Plan : null;
     }
 
     private FinishedPlan Latest(string playerName, TimeSpan maxAge)
@@ -266,13 +303,13 @@ public class RecommendationEngine
     /// (<see cref="OpenBuyOrders.Recheck"/>) and re-sorted: a cached plan is up to <see cref="PlanCacheDuration"/> old and
     /// a fallback up to 10 min, so without this a filled order would only count after the next build. Returns the plan
     /// itself when it has no waiting item and needs no new order, else a copy; the cached plan is never changed. The
-    /// companions stay only while the active task stays the same.
+    /// companions stay only while the active task stays the same. Minion picks are checked against the current purse.
     /// </summary>
     internal RecommendationPlan WithCurrentOrders(RecommendationPlan plan, RecommendationContext ctx)
     {
         if (plan == null || ctx?.State == null)
             return plan;
-        var checklist = plan.Checklist.Select(i => OpenBuyOrders.Recheck(i, ctx)).ToList();
+        var checklist = plan.Checklist.Select(i => MinionPlaceProvider.Recheck(OpenBuyOrders.Recheck(i, ctx), ctx)).OfType<Recommendation>().ToList();
         var tasks = new[] { plan.ActiveTask }.Where(i => i != null).Concat(plan.ActiveTaskAlternatives).ToList();
         var ordered = RecommendationPlanBuilder.OrderActiveTasks(tasks.Select(i => OpenBuyOrders.Recheck(i, ctx)), ctx.Now);
         var checklistChanged = !checklist.SequenceEqual(plan.Checklist);
@@ -410,7 +447,7 @@ public class RecommendationEngine
         try
         {
             var plan = await Evaluate(ctx, CancellationToken.None);
-            entry.Completed = new FinishedPlan(plan, time.GetUtcNow().UtcDateTime, ctx.ProfileId, ctx.EventFingerprint);
+            entry.Completed = new FinishedPlan(plan, time.GetUtcNow().UtcDateTime, ctx.PlayerUuid, ctx.ProfileId, ctx.EventFingerprint);
             return plan;
         }
         catch (Exception e)
@@ -438,7 +475,7 @@ public class RecommendationEngine
                 cache.TryRemove(key, out _);
     }
 
-    private sealed record FinishedPlan(RecommendationPlan Plan, DateTime CompletedAt, Guid ProfileId, string EventFingerprint);
+    private sealed record FinishedPlan(RecommendationPlan Plan, DateTime CompletedAt, Guid PlayerUuid, Guid ProfileId, string EventFingerprint);
 
     private sealed class CacheEntry(string fingerprint, CacheEntry replaced)
     {

@@ -52,6 +52,7 @@ public class RecommendationProviderRegistryTests
         services.AddRecommendations();
         services.AddSingleton(Moq.Mock.Of<Services.IPlacedMinionCache>());
         services.AddSingleton(Moq.Mock.Of<Services.IMinionSetupCache>());
+        services.AddSingleton(Moq.Mock.Of<Services.IMinionPlacementRanking>());
         services.AddSingleton(Moq.Mock.Of<Services.IDerpySchedule>());
         services.AddSingleton(Moq.Mock.Of<Services.IMinionExperience>());
         services.AddSingleton(Moq.Mock.Of<Services.IPetLevelingSource>());

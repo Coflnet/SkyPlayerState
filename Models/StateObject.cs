@@ -64,6 +64,18 @@ public class StateObject
     public DateTime BazaarUpdatedAt;
     [Key(15)]
     public DateTime BazaarObservedAt;
+    /// <summary>Profile shown in the most recent orders menu. The Community Shop limit is account-wide.</summary>
+    [Key(22)]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid BazaarObservedProfileId;
+    /// <summary>Orders parked while another profile is active. The active lists retain their original keys.</summary>
+    [Key(23)]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Dictionary<Guid, (List<Offer> Open, List<Offer> Closed)> InactiveBazaarOrders = new();
+    // A profile tab may arrive while Fabric is still batching the previous profile's final chat lines.
+    [Key(24)]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public (Guid ProfileId, DateTime ObservedAt, DateTime Since) BazaarProfileBeforeTab;
     [Key(9)]
     public ExtractedInfo ExtractedInfo = new();
     [Key(10)]
@@ -189,8 +201,12 @@ public class StateObject
         if (other.KnownItemUuids != null)
             KnownItemUuids = new Queue<long>(other.KnownItemUuids);
         AuthenticatedSince = other.AuthenticatedSince;
+        if (other.InactiveBazaarOrders != null)
+            InactiveBazaarOrders = new(other.InactiveBazaarOrders);
         BazaarUpdatedAt = other.BazaarUpdatedAt;
         BazaarObservedAt = other.BazaarObservedAt;
+        BazaarObservedProfileId = other.BazaarObservedProfileId;
+        BazaarProfileBeforeTab = other.BazaarProfileBeforeTab;
         Settings = other.Settings;
         if (other.DataReceivedAt != null)
             DataReceivedAt = new Dictionary<string, DateTime>(other.DataReceivedAt);

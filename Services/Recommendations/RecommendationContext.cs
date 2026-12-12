@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Coflnet.Sky.PlayerState.Models;
+using Coflnet.Sky.PlayerState.Services;
+using Coflnet.Sky.PlayerState.Services.Gear;
 using Coflnet.Sky.PlayerState.Tasks;
 
 namespace Coflnet.Sky.PlayerState.Recommendations;
@@ -98,6 +100,13 @@ public sealed class RecommendationContext
 
     /// <summary>True when the input was seen before the first login, so an anonymous session may have written it.</summary>
     public bool IsStale(DateTime seenAt) => AuthenticatedSince != null && seenAt < AuthenticatedSince;
+
+    internal List<ExtractedInfo.PetState>? CurrentProfilePets =>
+        ReceivedAtGuard.CurrentProfileReadingAt(State, ReceivedAtGuard.ProfilePets) is { } seen && !IsStale(seen) ? Info.Pets : null;
+
+    internal GearPet? CurrentProfileLivePet =>
+        ReceivedAtGuard.CurrentProfileReadingAt(State, ReceivedAtGuard.LivePet) is { } seen && !IsStale(seen)
+        && Now - seen <= GearObservationBuilder.PetMaxAge ? Info.LivePet : null;
 
     /// <summary>The <see cref="DataStates"/> value of an input with a timestamp.</summary>
     public string DataStateOf(DateTime seenAt) => IsStale(seenAt) ? DataStates.Stale : DataStates.Fresh;

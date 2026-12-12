@@ -75,6 +75,25 @@ public class MinionSetupProviderTests
 
     private static RecommendationPreferences Prefs(params RecommendationPreference[] entries) => new() { Entries = entries.ToList() };
 
+    [Test]
+    public async Task TierPurchaseUsesThePlacedMinionsUpgradeButton()
+    {
+        Rows(Minion(1));
+        Answer(Estimate(1, Change("tier", "COAL_GENERATOR_6", 1000, 800) with { Name = "tier 6" }));
+        var advice = (await Evaluate()).Single();
+        advice.Title.Should().StartWith("Upgrade ").And.EndWith("to tier 6");
+        advice.Steps.Last().Text.Should().Contain("Quick-Upgrade Minion");
+    }
+
+    [TestCase("SUNFLOWER", "SkyMart")]
+    [TestCase("COPPER", "Bulvar")]
+    public async Task ShopTierStepsNameTheVendor(string type, string vendor)
+    {
+        Rows(Minion(1, 11, type));
+        Answer(Estimate(1, Change("tier", $"{type}_GENERATOR_12", 2000000, 10000) with { Name = "tier 12" }));
+        (await Evaluate()).Single().Steps.Last().Text.Should().Contain(vendor);
+    }
+
     // gating and calls
 
     [Test]

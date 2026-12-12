@@ -125,6 +125,7 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
         AddHandler<DungeonRewardListener>(UpdateMessage.UpdateKind.INVENTORY | UpdateMessage.UpdateKind.Scoreboard | UpdateMessage.UpdateKind.CHAT);
         // before CollectionListener: the quest cost lands in the period the quest was started in
         AddHandler<SlayerQuestListener>(UpdateMessage.UpdateKind.Scoreboard | UpdateMessage.UpdateKind.CHAT);
+        AddHandler(new BazaarOrderListener { BeforeProfileSwitch = true }, UpdateMessage.UpdateKind.CHAT);
         AddHandler<ProfileSwitchListener>(UpdateMessage.UpdateKind.CHAT | UpdateMessage.UpdateKind.Tab);
         AddHandler<NucleusRunListener>(UpdateMessage.UpdateKind.CHAT);
         AddHandler<ProfileAndNameUpdate>(UpdateMessage.UpdateKind.CHAT | UpdateMessage.UpdateKind.INVENTORY);
@@ -549,6 +550,13 @@ public class PlayerStateBackgroundService : BackgroundService, IPlayerStateServi
         using var span = activitySource.StartActivity("Update", ActivityKind.Consumer);
         span?.SetTag("playerId", msg.PlayerId);
         span?.SetTag("kind", msg.Kind.ToString());
+        // A queued menu can arrive across a profile switch. Its inventory, gear and
+        // recent-view evidence belong to the same profile as the menu itself.
+        if (msg.Kind == UpdateMessage.UpdateKind.INVENTORY && msg.Tab != null
+            && state.ExtractedInfo.CurrentProfileName is { } current
+            && ProfileSwitchListener.ParseTabProfileName(msg.Tab) is { } captured
+            && !string.Equals(current, captured, StringComparison.OrdinalIgnoreCase))
+            return;
         foreach (var item in Handlers[msg.Kind])
             await RunHandler(item, args);
         state.MarkApplied(DateTime.UtcNow);

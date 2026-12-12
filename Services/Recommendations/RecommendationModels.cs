@@ -158,6 +158,9 @@ public class Recommendation
     /// shows it as the focus. Not serialized.
     /// </summary>
     internal bool IsSlim { get; set; }
+
+    /// <summary>Slot counts and setup cost behind the cached minion reminder.</summary>
+    internal (int Placed, int Max, double Cost, bool Pending)? MinionSetup { get; set; }
 }
 
 /// <summary>A button of a recommendation: what it is (<see cref="Id"/>), its label and a longer hover text.</summary>

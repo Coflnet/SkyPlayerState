@@ -26,8 +26,8 @@ public sealed class StatUpgradeResult
 /// <list type="bullet">
 /// <item>each upgrade setup of the task's gear profile the player does not fully own: its stat totals replace the player's for
 /// the stats the player's reading has (assumption: the setup's researched totals are what the player would reach), the cost is
-/// the current price of the items the player does not have (null when one is unpriced or needs auction filters); a setup with
-/// a missing untradeable piece is skipped (it cannot be bought);</item>
+/// the purchase price of the missing items, with an estimated resale value when all pieces have matching market quotes.
+/// A setup with a missing untradeable piece is skipped;</item>
 /// <item>mining only: the next mining speed breakpoint, "+N speed is worth X/h" (no item, no cost). Mining speed is a step
 /// function, so a setup that adds speed between breakpoints gets exactly nothing for it, never a positive delta.</item>
 /// </list>
@@ -39,12 +39,21 @@ public class GearSetupInvestmentSource : IInvestmentSource
     /// <summary>Gains below this (coins per hour) are rounding noise of the model, not an upgrade.</summary>
     internal const double MinGain = 1;
     private readonly GearProfileCatalog catalog;
+    private readonly GearResalePricing? resalePricing;
 
     public GearSetupInvestmentSource() : this(GearProfileCatalog.Embedded)
     {
     }
 
-    internal GearSetupInvestmentSource(GearProfileCatalog catalog) => this.catalog = catalog;
+    public GearSetupInvestmentSource(GearResalePricing resalePricing) : this(GearProfileCatalog.Embedded, resalePricing)
+    {
+    }
+
+    internal GearSetupInvestmentSource(GearProfileCatalog catalog, GearResalePricing? resalePricing = null)
+    {
+        this.catalog = catalog;
+        this.resalePricing = resalePricing;
+    }
 
     public async Task<IReadOnlyList<InvestmentOption>> Find(RecommendationContext ctx, CancellationToken ct)
         => (await Evaluate(ctx, ct)).Options;
@@ -58,36 +67,64 @@ public class GearSetupInvestmentSource : IInvestmentSource
         var parameters = await ctx.TaskParams();
         var pricing = InvestmentPricing.For(ctx, parameters);
         var levels = parameters?.ProfileSnapshot?.SkillLevels;
+        var candidates = new List<TargetOptions>();
         foreach (var target in targets)
         {
             ct.ThrowIfCancellationRequested();
-            AddTarget(result, target, ctx, pricing, levels);
+            if (EvaluateTarget(result, target, ctx, pricing, levels) is { } options)
+                candidates.Add(options);
+        }
+        if (resalePricing != null)
+        {
+            var setups = candidates.SelectMany(c => c.Setups);
+            var quotes = await resalePricing.GetQuotes(setups.SelectMany(s => s.Missing), ct);
+            if (quotes.Count > 0)
+                foreach (var setup in setups)
+                    ApplyQuotes(setup, quotes);
+        }
+        foreach (var target in candidates)
+        {
+            result.Options.AddRange(InvestmentRanking.Order(target.Setups.Select(s => s.Option)).Take(MaxPerTask));
+            // The breakpoint has no cost and gets its own place.
+            if (target.Breakpoint != null)
+                result.Options.Add(target.Breakpoint);
         }
         return result;
     }
 
-    private void AddTarget(StatUpgradeResult result, UpgradeTarget target, RecommendationContext ctx, InvestmentPricing pricing,
+    private TargetOptions? EvaluateTarget(StatUpgradeResult result, UpgradeTarget target, RecommendationContext ctx, InvestmentPricing pricing,
         IReadOnlyDictionary<string, int>? levels)
     {
         var model = ModelOf(target);
         if (model == null)
-            return;
+            return null;
         var reading = CurrentStatResolver.Resolve(ctx, target.TaskName, model.PrimaryStats);
         var current = new Dictionary<string, double>(reading?.Stats ?? new Dictionary<string, double>(), StringComparer.OrdinalIgnoreCase);
         var missing = model.PrimaryStats.Where(s => !current.ContainsKey(s)).ToList();
         if (reading == null || missing.Count > 0)
         {
             result.MissingStats.Add(new MissingStats(target.TaskName, missing));
-            return;
+            return null;
         }
         var evaluation = new StatEvaluation(target, model, reading, current, pricing);
         var setups = (model.Profile.Setups ?? [])
             .Where(s => s.MeetsKnownSkillLevels(levels))
-            .Select(s => SetupOption(evaluation, s, ctx)).OfType<InvestmentOption>();
-        result.Options.AddRange(InvestmentRanking.Order(setups).Take(MaxPerTask));
-        // the breakpoint has no cost, so it would always rank last: it gets its own place
-        if (BreakpointOption(evaluation) is { } breakpoint)
-            result.Options.Add(breakpoint);
+            .Select(s => SetupOption(evaluation, s, ctx)).OfType<SetupInvestment>().ToList();
+        return new TargetOptions(setups, BreakpointOption(evaluation));
+    }
+
+    private sealed record TargetOptions(List<SetupInvestment> Setups, InvestmentOption? Breakpoint);
+    private sealed record SetupInvestment(InvestmentOption Option, List<GearItem> Missing);
+
+    private static void ApplyQuotes(SetupInvestment setup,
+        IReadOnlyDictionary<(string Tag, string Filters), (double Buy, double? Resale)> quotes)
+    {
+        var prices = setup.Missing.Select(item => quotes.GetValueOrDefault(GearResalePricing.ItemKey(item))).ToList();
+        for (var i = 0; i < prices.Count; i++)
+            if (prices[i].Buy > 0)
+                setup.Option.Items[i].EstimatedPrice = (long)Math.Round(prices[i].Buy);
+        setup.Option.Cost = InvestmentPricing.Total(setup.Option.Items.Select(i => i.EstimatedPrice > 0 ? (double?)i.EstimatedPrice : null));
+        setup.Option.ResaleValue = InvestmentPricing.Total(prices.Select(p => p.Resale));
     }
 
     private StatUpgradeModel? ModelOf(UpgradeTarget target)
@@ -108,7 +145,7 @@ public class GearSetupInvestmentSource : IInvestmentSource
 
     // ── setups ──
 
-    private static InvestmentOption? SetupOption(StatEvaluation e, GearSetup setup, RecommendationContext ctx)
+    private static SetupInvestment? SetupOption(StatEvaluation e, GearSetup setup, RecommendationContext ctx)
     {
         var missing = (setup.Items ?? []).Where(i => !OwnsSetupItem(i, e.Pricing, ctx)).ToList();
         // nothing to buy is no investment; an untradeable piece (crafted, upgraded) cannot be bought, and leaving it out
@@ -121,7 +158,7 @@ public class GearSetupInvestmentSource : IInvestmentSource
             return null;
         var prices = missing.Select(i => ItemPrice(i, e.Pricing)).ToList();
         var unknownStats = (setup.Stats?.Keys ?? Enumerable.Empty<string>()).Where(s => e.Model.ModelStats.Contains(s, StringComparer.OrdinalIgnoreCase) && !e.Current.ContainsKey(s)).ToList();
-        return new InvestmentOption
+        return new SetupInvestment(new InvestmentOption
         {
             Id = InvestmentIds.Bounded($"{StatUpgradeProvider.Kind}:{e.Target.TaskName}:", setup.Id),
             TaskName = e.Target.TaskName,
@@ -135,7 +172,7 @@ public class GearSetupInvestmentSource : IInvestmentSource
             Confidence = Confidence(e, clamped || unknownStats.Count > 0 || e.Pricing.Incomplete),
             Basis = e.Basis,
             DataSeenAt = e.Reading.SeenAt
-        };
+        }, missing);
     }
 
     private static bool OwnsSetupItem(GearItem item, InvestmentPricing pricing, RecommendationContext ctx)
@@ -151,12 +188,9 @@ public class GearSetupInvestmentSource : IInvestmentSource
             "Rarity" => GearRarities.Rank(f.Value) is var rank && rank >= 0 && GearRarities.Rank(tier) >= rank,
             _ => false
         });
-        if (ctx.Info?.Pets?.Any(p => !ctx.IsStale(p.LastUpdated)
-            && (p.Tag == item.ItemTag || "PET_" + p.Type == item.ItemTag) && Matches(p.Tier, p.Level)) == true)
-            return true;
-        var live = ctx.Info?.LivePet;
-        return live != null && ctx.Info?.CurrentGear?.PetAt is { } seen && !ctx.IsStale(seen)
-            && ctx.Now - seen <= GearObservationBuilder.PetMaxAge && "PET_" + live.Type == item.ItemTag && Matches(live.Tier, live.Level);
+        return ctx.CurrentProfilePets?.Any(p =>
+                (p.Tag == item.ItemTag || "PET_" + p.Type == item.ItemTag) && Matches(p.Tier, p.Level)) == true
+            || (ctx.CurrentProfileLivePet is { } live && "PET_" + live.Type == item.ItemTag && Matches(live.Tier, live.Level));
     }
 
     private static RequiredItem SetupItem(GearItem item, double? price, InvestmentPricing pricing)
@@ -167,7 +201,11 @@ public class GearSetupInvestmentSource : IInvestmentSource
             // A plain tag in storage or an auction search cannot confirm a pet's level and rarity.
             var criteria = string.Join(", ", filters.Select(f => $"{(f.Key == "PetLevel" ? "Level" : f.Key)} {f.Value}"));
             required.Owned = null;
-            required.Source = new ItemSource { Text = $"Check your gear for {criteria} before shopping for this variant" };
+            required.Source = new ItemSource
+            {
+                Text = $"Check your gear and the listing for {criteria} before buying",
+                Click = $"/ahs {MinionCollectText.ItemName(item.ItemTag.StartsWith("PET_") ? item.ItemTag[4..] : item.ItemTag)}"
+            };
         }
         return required;
     }
@@ -203,6 +241,10 @@ public class GearSetupInvestmentSource : IInvestmentSource
             .Select(a => $"{a.Key} {Number(e.Current[a.Key])} → {Number(a.Value)}");
         var text = $"Stat model ({e.Model.Kind}) at your {SourceText(e.Reading)}: {string.Join(", ", changes)}. "
             + $"Gear needed: {string.Join(", ", missing.Select(i => i.Name))}.";
+        if (e.Pricing.Incomplete)
+            text += " Check unopened storage before buying. The estimate includes gear we haven’t seen.";
+        if (missing.Any(i => i.PriceFilters is not { Count: > 0 }))
+            text += " Estimated gear costs can include crafting costs or recent sales. Check current listings before buying.";
         if (unknownStats.Count > 0)
             text += $" Your {string.Join(", ", unknownStats)} is unknown and left out.";
         return text;

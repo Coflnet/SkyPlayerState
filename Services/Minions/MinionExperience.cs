@@ -29,6 +29,9 @@ public sealed class MinionExperience(Func<IHypixelItemStore> items, ILogger<Mini
 {
     private const string MinionAction = "MINION_STORAGE";
     private volatile Dictionary<string, ItemExperience>? loaded;
+    private volatile HashSet<string> generators = [];
+
+    internal bool IsGenerator(string tag) => generators.Contains(tag);
 
     public bool IsLoaded => loaded != null;
 
@@ -51,6 +54,7 @@ public sealed class MinionExperience(Func<IHypixelItemStore> items, ILogger<Mini
             var all = await pending.WaitAsync(wait, ct);
             if (all == null)
                 return false;
+            generators = all.Keys.Where(tag => tag.Contains("_GENERATOR_")).ToHashSet();
             loaded = all.Values.Select(ExperienceOf).OfType<(string, ItemExperience)>().ToDictionary(e => e.Item1, e => e.Item2);
             return true;
         }

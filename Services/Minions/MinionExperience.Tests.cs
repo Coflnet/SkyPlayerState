@@ -28,6 +28,15 @@ public class MinionExperienceTests
     }
 
     [Test]
+    public async Task CatalogRecognizesNewGeneratorsBeforeTheirRatesAreKnown()
+    {
+        var experience = Loaded("""{"id":"SVEN_GENERATOR_1"}""");
+        await experience.Load(TimeSpan.FromSeconds(5), default);
+        experience.IsGenerator("SVEN_GENERATOR_1").Should().BeTrue();
+        experience.IsGenerator("IMAGINARY_GENERATOR_1").Should().BeFalse();
+    }
+
+    [Test]
     public void BeforeTheLoad_NothingIsKnown()
     {
         var experience = Loaded("""{"id":"ENCHANTED_ICE","experience":{"mining":{"MINION_STORAGE":80}}}""");

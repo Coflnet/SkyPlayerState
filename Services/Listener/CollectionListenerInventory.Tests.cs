@@ -216,7 +216,7 @@ public class CollectionListenerInventoryTests
             currentState = state,
             msg = new UpdateMessage
             {
-                Kind = UpdateMessage.UpdateKind.INVENTORY, PlayerId = "p1",
+                Kind = UpdateMessage.UpdateKind.INVENTORY, PlayerId = "p1", ReceivedAt = state.ExtractedInfo.LastLocationChange.AddSeconds(-1),
                 Chest = new ChestView { Name = "Master Catacombs - Floor V", Items = new() { new Item { ItemName = "Chest Modifiers" } } }
             }
         };
@@ -823,6 +823,34 @@ public class CollectionListenerInventoryTests
 
         Tasks.DungeonRewardAttribution.ResolveLocation("Dungeon Hub", state.ExtractedInfo.LastDungeonFloor,
             state.ExtractedInfo.LastDungeonFloorAt, state.ExtractedInfo.LastLocationChange).Should().Be("The Catacombs (F7)");
+    }
+
+    [TestCase("Catacombs - Floor VII", -1)]
+    [TestCase("Catacombs - Floor VII", 0)]
+    [TestCase("Kuudra - Basic", -1)]
+    [TestCase("Kuudra - Basic", 0)]
+    public async Task LateCroesusView_KeepsTheRunningClaimAttribution(string title, int secondsFromStart)
+    {
+        var state = new StateObject();
+        var info = state.ExtractedInfo;
+        var start = DateTime.UtcNow.AddMinutes(-1);
+        var claimAt = start.AddSeconds(-2);
+        info.CurrentLocation = "Dungeon Hub";
+        info.LastLocationChange = start;
+        info.LastDungeonFloor = "The Catacombs (M3)";
+        info.LastDungeonFloorAt = claimAt;
+        info.LastKuudraTier = "Kuudra's Hollow (T5)";
+        info.LastKuudraTierAt = claimAt;
+        state.ItemsCollectedRecently["FUMING_POTATO_BOOK"] = 1;
+
+        await ProcessView(state, CroesusMenu(title), start.AddSeconds(secondsFromStart));
+
+        info.LastDungeonFloor.Should().Be("The Catacombs (M3)");
+        info.LastDungeonFloorAt.Should().Be(claimAt);
+        info.LastKuudraTier.Should().Be("Kuudra's Hollow (T5)");
+        info.LastKuudraTierAt.Should().Be(claimAt);
+        info.LastLocationChange.Should().Be(start);
+        state.ItemsCollectedRecently["FUMING_POTATO_BOOK"].Should().Be(1);
     }
 
     /// <summary>

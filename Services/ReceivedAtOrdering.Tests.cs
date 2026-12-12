@@ -196,6 +196,54 @@ public class ReceivedAtOrderingTests
         state.ExtractedInfo.Pets!.Single().Type.Should().Be("WOLF");
     }
 
+    [Test]
+    public async Task ProfileSwitch_InvalidatesPetReadingsAndRejectsLateUploadsFromThePreviousProfile()
+    {
+        var state = new StateObject();
+        state.ExtractedInfo.CurrentProfileId = Guid.NewGuid();
+        var menu = new ActivePetListener();
+        Task ReadTab(string pet, DateTime at) => new TabStatsListener().Process(new MockedUpdateArgs
+        {
+            currentState = state,
+            msg = new UpdateMessage { Kind = UpdateMessage.UpdateKind.Tab, ReceivedAt = at, Tab = [$" [Lvl 50] {pet}"] }
+        });
+
+        await menu.Process(Update(state, "Pets", [Pet("Wolf", true)], Older));
+        await ReadTab("Wolf", Older);
+        state.ExtractedInfo.LivePet!.Tier.Should().Be("LEGENDARY");
+
+        await new ProfileSwitchListener().Process(new MockedUpdateArgs
+        {
+            currentState = state,
+            msg = new UpdateMessage
+            {
+                Kind = UpdateMessage.UpdateKind.CHAT,
+                ReceivedAt = Newer,
+                ChatBatch = ["You are playing on profile: Pear", $"Profile ID: {Guid.NewGuid()}"]
+            }
+        });
+        await menu.Process(Update(state, "Pets", [Pet("Cat", true)], Newer.AddSeconds(-1)));
+        await ReadTab("Cat", Newer.AddSeconds(-1));
+
+        ReceivedAtGuard.CurrentProfileReadingAt(state, ReceivedAtGuard.ProfilePets).Should().BeNull();
+        ReceivedAtGuard.CurrentProfileReadingAt(state, ReceivedAtGuard.LivePet).Should().BeNull();
+        await new GearSnapshotListener().Process(Update(state, "Pets", [Pet("Wolf", true)], Newer.AddSeconds(-1)));
+        state.ExtractedInfo.Pets.Should().BeNull();
+        state.ExtractedInfo.LivePet.Should().BeNull();
+        state.ExtractedInfo.CurrentGear.Should().BeNull();
+
+        await ReadTab("Wolf", Newer.AddSeconds(1));
+        state.ExtractedInfo.CurrentGear!.Pet!.Tier.Should().BeNull();
+        state.ExtractedInfo.LivePet!.Tier.Should().BeNull("the tab cannot take its rarity from the previous profile's menu");
+        await menu.Process(Update(state, "Pets", [Pet("Cat", true)], Newer.AddSeconds(2)));
+        await ReadTab("Cat", Newer.AddSeconds(3));
+
+        ReceivedAtGuard.CurrentProfileReadingAt(state, ReceivedAtGuard.ProfilePets).Should().Be(Newer.AddSeconds(2));
+        ReceivedAtGuard.CurrentProfileReadingAt(state, ReceivedAtGuard.LivePet).Should().Be(Newer.AddSeconds(3));
+        state.ExtractedInfo.LivePet!.Type.Should().Be("CAT");
+        state.ExtractedInfo.LivePet.Tier.Should().Be("LEGENDARY");
+    }
+
     private static List<Item> WornMenu(string helmet)
         => GearTestItems.ChestView(new Dictionary<int, Item> { [11] = GearTestItems.Armor(helmet, "HELMET") });
 

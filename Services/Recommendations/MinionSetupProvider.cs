@@ -146,6 +146,7 @@ public class MinionSetupProvider(IPlacedMinionCache cache, IMinionSetupCache set
         return advice.Kind switch
         {
             ReplaceKind => $"Replace {minions} with a {advice.Name}",
+            "tier" => $"Upgrade {minions} to {advice.Name}",
             "fuel" => $"Use {advice.Name} on {minions}",
             "shipping" => $"Add a {advice.Name} to {minions}",
             _ => replaces == null ? $"Add {advice.Name} to {minions}" : $"Use {advice.Name} on {minions} instead of {MinionCollectText.ItemName(replaces)}"
@@ -170,5 +171,13 @@ public class MinionSetupProvider(IPlacedMinionCache cache, IMinionSetupCache set
     };
 
     private static string Verb(Advice advice)
-        => advice.Replaces == null ? $"add {advice.Name}" : $"swap {MinionCollectText.ItemName(advice.Replaces)} for {advice.Name}";
+        => advice switch
+        {
+            { Kind: "tier", Tag: "SUNFLOWER_GENERATOR_12" } => "upgrade to tier 12 at SkyMart",
+            { Kind: "tier", Tag: "COPPER_GENERATOR_12" } => "trade for tier 12 with Bulvar",
+            { Kind: "tier" } when advice.Tag.EndsWith("_12") => "check the tier 12 upgrade requirements in Minion Recipes",
+            { Kind: "tier" } => $"use Quick-Upgrade Minion to reach {advice.Name}",
+            { Replaces: null } => $"add {advice.Name}",
+            _ => $"swap {MinionCollectText.ItemName(advice.Replaces)} for {advice.Name}"
+        };
 }

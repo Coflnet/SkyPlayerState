@@ -32,10 +32,12 @@ public class GearSnapshotListener : UpdateListener
     public override Task Process(UpdateArgs args)
     {
         var chest = args.msg.Chest;
-        if (chest?.Items == null || chest.Items.Count == 0)
+        if (chest?.Items == null || chest.Items.Count == 0 || IsAlphaNetwork(args))
             return Task.CompletedTask;
         var info = args.currentState.ExtractedInfo;
         var now = args.msg.ReceivedAt == default ? DateTime.UtcNow : args.msg.ReceivedAt;
+        if (!ReceivedAtGuard.IsAtOrAfterProfileSwitch(args.currentState, now))
+            return Task.CompletedTask;
         var gear = info.CurrentGear == null ? new GearSnapshot() : new GearSnapshot(info.CurrentGear);
         var changed = ReadMenus(gear, chest, info, now);
         changed |= ReadPlayerInventory(gear, info, chest, now);

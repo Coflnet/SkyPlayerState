@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using AwesomeAssertions;
+using Coflnet.Sky.PlayerName.Client.Api;
 using Coflnet.Sky.PlayerState.Models;
 using Coflnet.Sky.PlayerState.Recommendations;
 using Microsoft.AspNetCore.Mvc;
@@ -20,6 +21,7 @@ public class RecommendationControllerTests
     private FlakyPreferenceStore prefs;
     private FakeContextFactory contexts;
     private Mock<IPersistenceService> persistence;
+    private Mock<IPlayerNameApi> names;
     private RecommendationController controller;
     private InMemoryFocusSessionStore sessions;
     private ManualTimeProvider clock;
@@ -30,13 +32,15 @@ public class RecommendationControllerTests
         provider = new StubProvider(Kind("forge")).Returning(Item("forge", "fill"));
         (engine, contexts, prefs, var time) = Engine(provider);
         persistence = new Mock<IPersistenceService>();
+        names = new Mock<IPlayerNameApi>();
+        names.Setup(n => n.PlayerNameNameUuidGetAsync(Uuid.ToString("N"), 0, default)).ReturnsAsync($"\"{Player}\"");
         persistence.Setup(p => p.GetStateObject(Player)).ReturnsAsync(State());
         // the real store answers an unknown name with an empty state, not null
         persistence.Setup(p => p.GetStateObject("Nobody")).ReturnsAsync(new StateObject { PlayerId = "Nobody" });
         sessions = new InMemoryFocusSessionStore();
         var focus = new RecommendationFocusService(engine, contexts, sessions, null, time);
         clock = time;
-        controller = new RecommendationController(engine, focus, prefs, persistence.Object, time, new StubDerpy());
+        controller = new RecommendationController(engine, focus, prefs, persistence.Object, time, new StubDerpy(), names.Object);
     }
 
     private static RecommendationPreferenceUpdate Snooze(int minutes) => new() { SnoozeMinutes = minutes };
@@ -59,6 +63,8 @@ public class RecommendationControllerTests
         (await controller.PinFocus("Nobody", new FocusPin { Kind = "forge" }, default)).Result.Should().BeOfType<NotFoundObjectResult>();
         (await controller.UnpinFocus("Nobody", default)).Result.Should().BeOfType<NotFoundObjectResult>();
         (await controller.ClearPreferences("Nobody")).Result.Should().BeOfType<NotFoundObjectResult>();
+        (await controller.GetPreferences(Guid.Empty.ToString("N"))).Result.Should().BeOfType<NotFoundObjectResult>();
+        names.VerifyNoOtherCalls();
     }
 
     [TestCase(0)]
@@ -91,6 +97,65 @@ public class RecommendationControllerTests
         var plan = await engine.GetPlan(Player, default);
         provider.Runs.Should().Be(2);
         plan.Suppressed.Should().ContainSingle(s => s.ItemId == "forge:fill");
+    }
+
+    [TestCase("N")]
+    [TestCase("D")]
+    public async Task UuidPlanAndPreferences_UseTheNameKeyedStateAndCache(string format)
+    {
+        var playerId = Uuid.ToString(format);
+        var plan = await controller.GetPlan(playerId, default);
+        plan.Value.Checklist.Should().ContainSingle(x => x.Id == "forge:fill");
+        engine.IsCached(Player).Should().BeTrue();
+        engine.IsCached(playerId).Should().BeFalse();
+        await engine.GetPlan(Player, default);
+        await StampStored();
+
+        var set = await controller.SetItemPreference(playerId, "forge", "forge:fill", Snooze(60));
+        set.Value.Entries.Should().ContainSingle(e => e.ItemId == "forge:fill" && e.SnoozedUntil == Now.AddHours(1));
+        engine.CachedPlan(Player).Should().BeNull();
+        (await controller.GetStoredFocus(Player)).Result.Should().BeOfType<NoContentResult>();
+        (await controller.GetPreferences(playerId)).Value.Entries.Should().BeEquivalentTo(set.Value.Entries);
+
+        (await controller.ClearItemPreference(playerId, "forge", "forge:fill")).Value.Entries.Should().BeEmpty();
+        await controller.SetKindPreference(playerId, "forge", Snooze(60));
+        (await controller.ClearKindPreference(playerId, "forge")).Value.Entries.Should().BeEmpty();
+        await controller.SetKindPreference(playerId, "forge", Snooze(60));
+        (await controller.ClearPreferences(playerId)).Value.Entries.Should().BeEmpty();
+        persistence.Verify(p => p.GetStateObject(Player), Times.Exactly(8));
+        persistence.VerifyNoOtherCalls();
+    }
+
+    [Test]
+    public async Task UuidLookup_WhenNameStateBelongsToAnotherPlayer_RejectsReadsAndWrites()
+    {
+        var playerId = Uuid.ToString("N");
+        (await controller.GetPlan(playerId, default)).Value.Should().NotBeNull();
+        var otherUuid = Guid.NewGuid();
+        persistence.Setup(p => p.GetStateObject(Player)).ReturnsAsync(State(otherUuid));
+        await prefs.Set(otherUuid, "forge", "", true, null);
+        var readsBefore = prefs.Reads;
+
+        (await controller.GetPlan(playerId, default)).Result.Should().BeOfType<NotFoundObjectResult>();
+        (await controller.GetPreferences(playerId)).Result.Should().BeOfType<NotFoundObjectResult>();
+        (await controller.SetKindPreference(playerId, "forge", Snooze(60))).Result.Should().BeOfType<NotFoundObjectResult>();
+        (await controller.ClearPreferences(playerId)).Result.Should().BeOfType<NotFoundObjectResult>();
+
+        contexts.Creates.Should().Be(1);
+        prefs.Reads.Should().Be(readsBefore);
+        (await prefs.Get(otherUuid)).Entries.Should().ContainSingle(e => e.Disabled);
+        (await prefs.Get(Uuid)).Entries.Should().BeEmpty();
+    }
+
+    [TestCase(null)]
+    [TestCase("")]
+    [TestCase("11111111222233334444555555555555")]
+    public async Task UuidLookup_WithoutAResolvedName_RejectsBeforeReadingState(string name)
+    {
+        names.Setup(n => n.PlayerNameNameUuidGetAsync(Uuid.ToString("N"), 0, default)).ReturnsAsync(name);
+
+        (await controller.GetPreferences(Uuid.ToString("N"))).Result.Should().BeOfType<NotFoundObjectResult>();
+        persistence.VerifyNoOtherCalls();
     }
 
     [Test]
@@ -134,6 +199,7 @@ public class RecommendationControllerTests
         contexts.Creates.Should().Be(0);
         provider.Runs.Should().Be(0);
         persistence.Verify(p => p.GetStateObject(It.IsAny<string>()), Times.Never);
+        names.VerifyNoOtherCalls();
         (await sessions.LastRead(Uuid)).Should().Be(clock.Now, "a stored read does not count as a read by the mod");
     }
 
@@ -180,7 +246,7 @@ public class RecommendationControllerTests
         var failing = new Mock<IFocusSessionStore>();
         failing.Setup(s => s.FindPlayer(It.IsAny<string>())).ThrowsAsync(new InvalidOperationException("redis down"));
         var focus = new RecommendationFocusService(engine, contexts, failing.Object, null, clock);
-        var broken = new RecommendationController(engine, focus, prefs, persistence.Object, clock, new StubDerpy());
+        var broken = new RecommendationController(engine, focus, prefs, persistence.Object, clock, new StubDerpy(), names.Object);
 
         (await broken.GetStoredFocus(Player)).Result.Should().BeOfType<NoContentResult>();
     }
@@ -192,7 +258,7 @@ public class RecommendationControllerTests
         failing.Setup(s => s.FindPlayer(It.IsAny<string>())).ReturnsAsync(Uuid);
         failing.Setup(s => s.GetStored(It.IsAny<Guid>())).ThrowsAsync(new InvalidOperationException("redis down"));
         var focus = new RecommendationFocusService(engine, contexts, failing.Object, null, clock);
-        var broken = new RecommendationController(engine, focus, prefs, persistence.Object, clock, new StubDerpy());
+        var broken = new RecommendationController(engine, focus, prefs, persistence.Object, clock, new StubDerpy(), names.Object);
 
         (await broken.GetStoredFocus(Player)).Result.Should().BeOfType<NoContentResult>();
     }
@@ -204,7 +270,7 @@ public class RecommendationControllerTests
         sessions.Setup(s => s.FindPlayer(It.IsAny<string>())).ReturnsAsync(Uuid);
         sessions.Setup(s => s.GetStored(It.IsAny<Guid>())).Returns(new TaskCompletionSource<StoredFocus>().Task);
         var focus = new RecommendationFocusService(engine, contexts, sessions.Object, null, clock) { StoredReadTimeout = TimeSpan.FromMilliseconds(100) };
-        var slow = new RecommendationController(engine, focus, prefs, persistence.Object, clock, new StubDerpy());
+        var slow = new RecommendationController(engine, focus, prefs, persistence.Object, clock, new StubDerpy(), names.Object);
 
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var result = await slow.GetStoredFocus(Player);
@@ -332,7 +398,7 @@ public class RecommendationControllerTests
         (engine, contexts, prefs, var time) = Engine(provider, tasks);
         engine.ProviderTimeout = TimeSpan.FromSeconds(30);
         var focus = new RecommendationFocusService(engine, contexts, new InMemoryFocusSessionStore());
-        controller = new RecommendationController(engine, focus, prefs, persistence.Object, time, new StubDerpy());
+        controller = new RecommendationController(engine, focus, prefs, persistence.Object, time, new StubDerpy(), names.Object);
 
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var plan = (await controller.GetPlan(Player, default)).Value;

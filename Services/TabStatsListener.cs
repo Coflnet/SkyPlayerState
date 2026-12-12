@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Coflnet.Sky.PlayerState.Models;
@@ -21,12 +22,17 @@ public class TabStatsListener : UpdateListener
 
     public override Task Process(UpdateArgs args)
     {
-        if (args.msg.Tab == null)
+        if (args.msg.Tab == null || IsAlphaNetwork(args))
             return Task.CompletedTask;
         var info = args.currentState.ExtractedInfo;
         var now = args.msg.ReceivedAt == default ? DateTime.UtcNow : args.msg.ReceivedAt;
         var reading = TabStatsParser.Parse(args.msg.Tab, info.CurrentSession?.DetectedTask ?? info.CurrentTask);
-        ApplyPet(info, reading.Pet, reading.PetName, now);
+        if (reading.Pet is { } live && ReceivedAtGuard.TryClaimProfileReading(args, ReceivedAtGuard.LivePet))
+        {
+            var menuAt = ReceivedAtGuard.CurrentProfileReadingAt(args.currentState, ReceivedAtGuard.ProfilePets);
+            var menuPets = menuAt <= now && menuAt >= (args.currentState.AuthenticatedSince ?? default) ? info.Pets : null;
+            ApplyPet(info, live, reading.PetName, now, menuPets);
+        }
         var values = TabStatsParser.SampleValues(reading);
         if (values.Count == 0)
             return Task.CompletedTask;
@@ -41,11 +47,10 @@ public class TabStatsListener : UpdateListener
     /// only has the display name: a Pets menu entry of the same level and name supplies the real petInfo type, the tier
     /// and the held item, and a gear pet whose type spells the display name is confirmed, not replaced.
     /// </summary>
-    internal static void ApplyPet(ExtractedInfo info, GearPet? live, string? displayName, DateTime now)
+    private static void ApplyPet(ExtractedInfo info, GearPet live, string? displayName, DateTime now,
+        List<ExtractedInfo.PetState>? menuPets)
     {
-        if (live == null)
-            return;
-        var pet = ResolveFromPetsMenu(info, live, displayName);
+        var pet = ResolveFromPetsMenu(menuPets, live, displayName);
         info.LivePet = pet;
         var gear = info.CurrentGear ??= new GearSnapshot();
         if (gear.Pet != null && IsSamePet(gear.Pet, pet, displayName))
@@ -67,9 +72,9 @@ public class TabStatsListener : UpdateListener
 
     private static string Letters(string text) => new(text.Where(char.IsLetter).Select(char.ToUpperInvariant).ToArray());
 
-    private static GearPet ResolveFromPetsMenu(ExtractedInfo info, GearPet live, string? displayName)
+    private static GearPet ResolveFromPetsMenu(List<ExtractedInfo.PetState>? menuPets, GearPet live, string? displayName)
     {
-        var known = info.Pets?.FirstOrDefault(p => p.Level == live.Level && MatchesName(p, live, displayName));
+        var known = menuPets?.FirstOrDefault(p => p.Level == live.Level && MatchesName(p, live, displayName));
         if (known?.Type == null)
             return live;
         return new GearPet { Type = known.Type.ToUpperInvariant(), Level = live.Level, Tier = known.Tier?.ToUpperInvariant(), HeldItem = known.HeldItem };

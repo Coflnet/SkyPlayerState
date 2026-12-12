@@ -38,13 +38,32 @@ public static class MinionFillModel
         var data = MinionData.ForType(TypeOf(minion));
         var delay = DelaySeconds(minion, data);
         var products = ProductsOf(minion, data);
-        var capacity = CapacitySlots(minion, data, products);
-        if (delay == null || capacity == null)
+        var slots = KnownSlots(minion, data) + (minion.Chest?.UnlockedSlots ?? 0);
+        if (delay == null || slots == null)
             return null;
         var harvestSeconds = delay.Value * MinionMechanics.ActionsPerHarvest(TypeOf(minion));
-        var rate = products.Sum(p => ItemsPerSecond(minion, p, harvestSeconds) / (MinionMechanics.StackSize * MinionMechanics.CompactRatio(UpgradeSet(minion), p.Tag)));
+        var available = slots.Value - (products.Count - 1) * MinionMechanics.PartialSlotSlack;
+        var upgrades = UpgradeSet(minion);
+        var occupied = OccupiedSlots(minion);
+        double rate = 0, residue = 0;
+        foreach (var product in products)
+        {
+            var ratio = MinionMechanics.CompactRatio(upgrades, product.Tag);
+            // Repeated compaction needs room for a raw batch beside the compacted output.
+            if (Math.Ceiling(ratio / MinionMechanics.StackSize) >= available)
+                ratio = 1;
+            if (ratio > 1 && occupied < slots.Value)
+            {
+                // Capacity already reserves the raw stacks. Count only their progress toward the next output.
+                var raw = minion.AllStorage.Where(s => s.Tag == product.Tag).Sum(s => s.Count);
+                occupied -= raw * (1 - 1 / ratio) / MinionMechanics.StackSize;
+            }
+            rate += ItemsPerSecond(minion, product, harvestSeconds) / (MinionMechanics.StackSize * ratio);
+            residue = Math.Max(residue, Math.Ceiling((ratio - 1) / MinionMechanics.StackSize));
+        }
+        var capacity = Math.Max(MinionMechanics.PartialSlotSlack, available - residue);
         var confidence = data == null ? RateConfidence.Low : RateConfidence.Normal;
-        return new MinionFill(minion, rate, capacity.Value, OccupiedSlots(minion), confidence);
+        return new MinionFill(minion, rate, capacity, occupied, confidence);
     }
 
     private static string TypeOf(PlacedMinion minion)
@@ -63,9 +82,9 @@ public static class MinionFillModel
             var missing = MinionMechanics.SpeedBoostOf(minion.Fuel, minion.Upgrades, !MinionMechanics.LoreIncludesFuelSpeed, !MinionMechanics.LoreIncludesUpgradeSpeed);
             return minion.SecondsBetweenActions.Value / (1 + missing);
         }
-        if (data == null || data.TierDelay.Count == 0 || minion.Tier < 1)
+        if (data == null || minion.Tier < 1 || minion.Tier > data.TierDelay.Count)
             return null;
-        var tierDelay = data.TierDelay[Math.Min(minion.Tier, data.TierDelay.Count) - 1];
+        var tierDelay = data.TierDelay[minion.Tier - 1];
         return tierDelay / (1 + MinionMechanics.SpeedBoostOf(minion.Fuel, minion.Upgrades, true, true));
     }
 
@@ -75,19 +94,8 @@ public static class MinionFillModel
             ? data.Products.Select(p => new Product(p.Tag, p.PerTime))
             : [new Product(null, MinionMechanics.UnknownTypePerTime)];
         var extra = MinionMechanics.ExtraProductsOf(minion.Upgrades).Select(e => new Product(e.Tag, e.PerHarvest));
-        return own.Concat(extra).ToList();
-    }
-
-    /// <summary>The unlocked slots from the menu, else the max storage, else the tier's storage; less slack for each product after the first and the compactor's raw residue.</summary>
-    private static double? CapacitySlots(PlacedMinion minion, MinionData.Minion? data, List<Product> products)
-    {
-        var own = KnownSlots(minion, data);
-        if (own == null)
-            return null;
-        var slots = own.Value + (minion.Chest?.UnlockedSlots ?? 0);
-        var slack = (products.Count - 1) * MinionMechanics.PartialSlotSlack;
-        var residue = MinionMechanics.CompactorResidueSlots(UpgradeSet(minion), products.Select(p => p.Tag));
-        return Math.Max(MinionMechanics.PartialSlotSlack, slots - slack - residue);
+        return own.Concat(extra).GroupBy(p => p.Tag)
+            .Select(g => new Product(g.Key, g.Sum(p => p.PerHarvest))).ToList();
     }
 
     private static double? KnownSlots(PlacedMinion minion, MinionData.Minion? data)
@@ -96,9 +104,9 @@ public static class MinionFillModel
             return minion.UnlockedSlots;
         if (minion.MaxStorage is > 0)
             return (double)minion.MaxStorage.Value / MinionMechanics.StackSize;
-        if (data == null || data.Storage.Count == 0 || minion.Tier < 1)
+        if (data == null || minion.Tier < 1 || minion.Tier > data.Storage.Count)
             return null;
-        return (double)data.Storage[Math.Min(minion.Tier, data.Storage.Count) - 1] / MinionMechanics.StackSize;
+        return (double)data.Storage[minion.Tier - 1] / MinionMechanics.StackSize;
     }
 
     /// <summary>Filled slots of the view: the items of every stack in units of a full stack.</summary>

@@ -209,7 +209,7 @@ public class TaskExecutionService
             BazaarPrices = bazaarPrices,
             Names = names,
             LocationProfit = locationProfit,
-            MaxAvailableCoins = state?.ExtractedInfo?.Purse > 0 ? state.ExtractedInfo.Purse : 1_000_000_000,
+            MaxAvailableCoins = PlayerTaskContext.PurseOf(state) ?? 1_000_000_000,
             CurrentMayor = mayor?.Name,
             Mayor = mayor,
             // Superseded by ServerEstimates: unlike SkyModCommands' in-memory-only global averages
@@ -241,18 +241,6 @@ public class TaskExecutionService
             "profile snapshot", uuid, OptionalReadTimeout, cancellationToken);
     }
 
-    /// <summary>
-    /// Builds the owned item tag set once per request (see <see cref="GearOwnership.BuildOwnedTags"/>).
-    /// Null when there is no player state. The persisted storage containers (ender chest, backpacks)
-    /// live in <see cref="StorageService"/> keyed by (player, active profile); when they cannot be read
-    /// the set is flagged incomplete so absent items stay unknown instead of "missing".
-    /// </summary>
-    /// <summary>
-    /// An empty list is what a failed or not yet uploaded storage looks like too, so only a non empty one lets absent items
-    /// count as missing; otherwise they stay unknown.
-    /// </summary>
-    internal static bool StorageIsComplete(List<StorageService.StorageItem> items) => items is { Count: > 0 };
-
     internal sealed record PlayerReads(List<TrackedProfitService.Period> History, HashSet<string> OwnedTags, bool OwnedIncomplete,
         PlayerProfileSnapshot Snapshot);
 
@@ -276,13 +264,14 @@ public class TaskExecutionService
             return (null, false);
         var storage = serviceProvider?.GetService(typeof(StorageService)) as StorageService;
         var uuid = state.McInfo?.Uuid ?? Guid.Empty;
-        var profile = state.Profiles?.FirstOrDefault()?.Uuid ?? Guid.Empty;
+        var profile = state.ExtractedInfo?.CurrentProfileId ?? Guid.Empty;
         // storage and the upgrade map are independent: both reads run at the same time
         var upgradeTask = LoadUpgradeBases(state, cancellationToken);
         var containers = await LoadContainers(state, storage, uuid, profile, cancellationToken);
-        var incomplete = containers == null;
         var upgradeBases = await upgradeTask;
-        return (GearOwnership.BuildOwnedTags(state, containers, upgradeBases), incomplete);
+        // The mod reports individual containers, never a complete storage scan. A seen
+        // item proves ownership, but an unseen item can still be in another backpack.
+        return (GearOwnership.BuildOwnedTags(state, containers, upgradeBases), Incomplete: true);
     }
 
     private async Task<List<IEnumerable<Models.Item>>> LoadContainers(StateObject state, StorageService storage, Guid uuid, Guid profile,
@@ -292,9 +281,7 @@ public class TaskExecutionService
             return null;
         var items = await LoadOptional(() => storage.GetStorageItems(uuid, profile), (List<StorageService.StorageItem>)null,
             "player storage", state.PlayerId, PlayerDataReadTimeout, cancellationToken);
-        if (!StorageIsComplete(items))
-            return null;
-        return items.Select(i => (IEnumerable<Models.Item>)i.Items).ToList();
+        return items?.Select(i => (IEnumerable<Models.Item>)i.Items).ToList();
     }
 
     /// <summary>Upgraded gear (Storm's Chestplate) counts as its base; without the map ownership works as before.</summary>

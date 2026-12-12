@@ -36,7 +36,7 @@ public class TabListUpdate : UpdateListener
                 // stale relative to the player's current zone - stamp when it was received so the
                 // classifier can tell whether it is still fresh enough to trust (see
                 // TaskClassifier.Classify / ExtractedInfo.CurrentIslandAt).
-                args.currentState.ExtractedInfo.CurrentIslandAt = DateTime.UtcNow;
+                args.currentState.ExtractedInfo.CurrentIslandAt = UpdateClock.Now(args);
             }
         }
 

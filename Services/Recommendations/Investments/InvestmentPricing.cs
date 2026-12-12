@@ -16,24 +16,26 @@ public sealed class InvestmentPricing
     private readonly IReadOnlyDictionary<string, long> prices;
     private readonly IReadOnlyDictionary<string, string> names;
     private readonly HashSet<string> owned;
+    private readonly IReadOnlyDictionary<string, long> buyPrices;
 
     public InvestmentPricing(IReadOnlyDictionary<string, long>? prices, IReadOnlyDictionary<string, string>? names, IEnumerable<string> owned,
-        bool incomplete = false)
+        bool incomplete = false, IReadOnlyDictionary<string, long>? buyPrices = null)
     {
         this.prices = prices ?? new Dictionary<string, long>();
         this.names = names ?? new Dictionary<string, string>();
         this.owned = new HashSet<string>(owned.Where(t => !string.IsNullOrEmpty(t)), StringComparer.OrdinalIgnoreCase);
         Incomplete = incomplete;
+        this.buyPrices = buyPrices ?? new Dictionary<string, long>();
     }
 
-    /// <summary>Storage could not be read (<see cref="TaskParams.OwnedItemsIncomplete"/>): an item may be owned without showing up.</summary>
+    /// <summary>Storage coverage is incomplete (<see cref="TaskParams.OwnedItemsIncomplete"/>): an item may be owned without showing up.</summary>
     public bool Incomplete { get; }
 
     public static async Task<InvestmentPricing> For(RecommendationContext ctx)
         => For(ctx, await ctx.TaskParams());
 
     internal static InvestmentPricing For(RecommendationContext ctx, TaskParams? parameters)
-        => new(ctx.Prices, parameters?.Names, OwnedTags(ctx, parameters), parameters?.OwnedItemsIncomplete ?? true);
+        => new(ctx.Prices, parameters?.Names, OwnedTags(ctx, parameters), parameters?.OwnedItemsIncomplete ?? true, ctx.BuyPrices);
 
     private static IEnumerable<string> OwnedTags(RecommendationContext ctx, TaskParams? parameters)
     {
@@ -48,6 +50,11 @@ public sealed class InvestmentPricing
 
     /// <summary>The clean price of one item, null when unknown or not positive.</summary>
     public double? Price(string tag) => tag != null && prices.TryGetValue(tag, out var price) && price > 0 ? price : null;
+
+    /// <summary>What the player can buy now. A Bazaar item with no offer has no buy price.</summary>
+    public double? BuyPrice(string tag) => buyPrices.ContainsKey(tag) ? BazaarBuyPrice(tag) : Price(tag);
+
+    public double? BazaarBuyPrice(string tag) => buyPrices.TryGetValue(tag, out var price) && price > 0 ? price : null;
 
     /// <summary>The item list's name, else <paramref name="fallback"/> (e.g. a gear profile's name), else one made from the tag.</summary>
     public string Name(string tag, string? fallback = null)
@@ -76,7 +83,7 @@ public sealed class InvestmentPricing
         Name = Name(tag, name),
         Reason = reason,
         EstimatedPrice = price is { } p ? (long)Math.Round(p) : 0,
-        Owned = false
+        Owned = Incomplete ? null : false
     };
 }
 

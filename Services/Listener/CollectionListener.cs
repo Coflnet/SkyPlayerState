@@ -963,7 +963,7 @@ public class CollectionListener : UpdateListener
         if (Tasks.SkyblockZones.Canonical(info.CurrentLocation) != DragonZone)
             return;
         var current = args.msg.Chest;
-        if (IsTransferView(current) || (current.Name != null && !StorageListener.IsNotStorage(current)) || IsLocationStale(info, DateTime.UtcNow))
+        if (IsTransferView(current) || (current.Name != null && !StorageListener.IsNotStorage(current)) || IsLocationStale(info, UpdateClock.Now(args)))
             return;
         long Count(Dictionary<string, List<Models.Item>> items) =>
             items.TryGetValue(SummoningEyeTag, out var list) ? list.Sum(i => (long)(i.Count ?? 0)) : 0;
@@ -1405,7 +1405,7 @@ public class CollectionListener : UpdateListener
         if (onAlpha == null)
             return;
         if (onAlpha.Value)
-            info.OnAlphaNetworkSeenAt = DateTime.UtcNow;
+            info.OnAlphaNetworkSeenAt = UpdateClock.Now(args);
         if (onAlpha.Value == info.OnAlphaNetwork)
             return;
         info.OnAlphaNetwork = onAlpha.Value;
@@ -1428,6 +1428,14 @@ public class CollectionListener : UpdateListener
 
     private async Task HandleScoreboard(UpdateArgs args)
     {
+        var info = args.currentState.ExtractedInfo;
+        var scoreboardAt = ReceivedAtGuard.BaseTime(args);
+        // A fresh state is constructed after the first batch was received.
+        if (info.CurrentLocationSeenAt == default && info.CurrentLocation == UnknownLocation && scoreboardAt < info.LastLocationChange)
+            info.LastLocationChange = scoreboardAt;
+        // A late zone change must not relabel the running period or its collected items.
+        if (info.CurrentLocationSeenAt != default && (scoreboardAt < info.CurrentLocationSeenAt || scoreboardAt <= info.LastLocationChange))
+            return;
         UpdateAlphaNetwork(args);
         // 07/14/15
         var currentDate = DateTime.UtcNow.ToString("MM/dd/yy");
@@ -1441,11 +1449,17 @@ public class CollectionListener : UpdateListener
         // parse currencies before the area early-return below so the purse/bits stay current
         // even on scoreboards without an area line (e.g. hub, island)
         var purse = ScoreboardParser.ParsePurse(args.msg.Scoreboard);
-        if (purse.HasValue)
+        var switchedAt = ReceivedAtGuard.LastProfileSwitch(args.currentState);
+        if (purse.HasValue && !args.currentState.ExtractedInfo.OnAlphaNetwork && scoreboardAt >= switchedAt)
         {
-            // before the purse and the location move on: the gain is measured against the previous reading
-            KillCoinTracker.Track(args, purse.Value, ServerChanged(server, previousServer), Logger);
-            args.currentState.ExtractedInfo.Purse = purse.Value;
+            var previousPurseAt = args.currentState.DataReceivedAt?.GetValueOrDefault(ReceivedAtGuard.Purse) ?? default;
+            if (ReceivedAtGuard.TryClaim(args.currentState, ReceivedAtGuard.Purse, scoreboardAt))
+            {
+                // The previous reading is a gain baseline only while it belongs to this profile.
+                if (previousPurseAt >= switchedAt)
+                    KillCoinTracker.Track(args, purse.Value, ServerChanged(server, previousServer), Logger);
+                args.currentState.ExtractedInfo.Purse = purse.Value;
+            }
         }
         var bits = ScoreboardParser.ParseBits(args.msg.Scoreboard);
         if (bits.HasValue)
@@ -1466,7 +1480,8 @@ public class CollectionListener : UpdateListener
         {
             currentLocation = "The Rift";
         }
-        var now = DateTime.UtcNow;
+        // the message's time, not the processing time: see UpdateClock
+        var now = UpdateClock.Now(args);
         var previousLocation = args.currentState.ExtractedInfo.CurrentLocation;
         var zoneChanged = previousLocation != null && previousLocation != currentLocation;
         // Players requeue straight from one dungeon/Kuudra run into the next without leaving the zone: inside an
@@ -1552,7 +1567,7 @@ public class CollectionListener : UpdateListener
         // completion line can still arrive just after the zone change, so the stay is kept for a moment.
         if (!completed)
         {
-            RunLengthCredit.Remember(info, key, length, DateTime.UtcNow);
+            RunLengthCredit.Remember(info, key, length, UpdateClock.Now(args));
             return;
         }
         info.UnrecordedRunKey = null;
@@ -1591,7 +1606,7 @@ public class CollectionListener : UpdateListener
     private async Task HandleKuudraEnd(UpdateArgs args)
     {
         var info = args.currentState.ExtractedInfo;
-        var now = DateTime.UtcNow;
+        var now = UpdateClock.Now(args);
         var inTier = Tasks.KuudraRewardAttribution.IsTierZone(info.CurrentLocation);
         // a win while still in the tier zone is picked up when the zone is left; one that arrives after the
         // scoreboard moved on credits the stay that just ended
@@ -1680,7 +1695,7 @@ public class CollectionListener : UpdateListener
         if (tier == null)
             return;
         var info = args.currentState.ExtractedInfo;
-        var stamp = DateTime.UtcNow;
+        var stamp = UpdateClock.Now(args);
         // like the floor reading: the claim period is the one the player is in right now, so stamp it with that
         // period's start (KuudraRewardAttribution.ResolveLocation measures the delay from there)
         if (Tasks.SkyblockZones.Canonical(info.CurrentLocation) == "Dungeon Hub"
@@ -1696,6 +1711,10 @@ public class CollectionListener : UpdateListener
     /// </summary>
     private async Task<bool> HandleCroesusChest(UpdateArgs args)
     {
+        var info = args.currentState.ExtractedInfo;
+        // A view at or before the period start cannot split pending loot into its own period.
+        if (UpdateClock.Now(args) <= info.LastLocationChange && args.currentState.ItemsCollectedRecently.Any(c => c.Value != 0))
+            return false;
         HandleCroesusKuudraChest(args);
         var floor = TryParseCroesusFloor(args.msg.Chest);
         if (floor == null)
@@ -1703,7 +1722,6 @@ public class CollectionListener : UpdateListener
         // Information (not Debug) so log analysis can count the recognised Croesus floor menus.
         args.GetService<ILogger<CollectionListener>>().LogInformation(
             "Croesus menu {title} for {playerId} resolved to {floor}", args.msg.Chest?.Name, args.currentState.PlayerId, floor);
-        var info = args.currentState.ExtractedInfo;
         var split = IsClaimOfAnotherFloor(info, floor, args.currentState.ItemsCollectedRecently);
         if (split)
         {
@@ -1711,7 +1729,7 @@ public class CollectionListener : UpdateListener
                 args.currentState.PlayerId, info.LastDungeonFloor, floor);
             await StoreLocationProfit(args, info.CurrentLocation);
         }
-        StampCroesusFloor(info, floor);
+        StampCroesusFloor(info, floor, UpdateClock.Now(args));
         return split;
     }
 
@@ -1731,9 +1749,8 @@ public class CollectionListener : UpdateListener
         return collected.Any(e => e.Value != 0);
     }
 
-    private static void StampCroesusFloor(Models.ExtractedInfo info, string floor)
+    private static void StampCroesusFloor(Models.ExtractedInfo info, string floor, DateTime stamp)
     {
-        var stamp = DateTime.UtcNow;
         // DungeonRewardAttribution.ResolveLocation rejects a floor reading stamped after the period
         // start (right for scoreboard floor readings: a Dungeon Hub period before entering a floor
         // must not be attributed to it). A Croesus reading however always lands mid-period (enter the
@@ -1762,7 +1779,7 @@ public class CollectionListener : UpdateListener
         {
             if (args.GetService<Microsoft.Extensions.Configuration.IConfiguration>()["TASKS:CLASSIFY"] == "false")
                 return;
-            var now = DateTime.UtcNow;
+            var now = UpdateClock.Now(args);
             // measure the window from the session start (spans locations) so live doer
             // attribution of multi-location tasks is not reset on every area change
             var sessionStart = state.ExtractedInfo.CurrentSession?.StartTime;
@@ -1779,7 +1796,7 @@ public class CollectionListener : UpdateListener
             var previous = state.ExtractedInfo.CurrentTask;
             state.ExtractedInfo.CurrentTask = classification?.TaskName;
             if (classification?.TaskName != previous)
-                state.ExtractedInfo.CurrentTaskSince = DateTime.UtcNow;
+                state.ExtractedInfo.CurrentTaskSince = now;
             if (classification != null && state.McInfo.Uuid != default)
             {
                 var activityService = args.GetService<Tasks.TaskActivityService>();
@@ -1860,7 +1877,8 @@ public class CollectionListener : UpdateListener
 
     private async Task StoreLocationProfit(UpdateArgs args, string previousLocation)
     {
-        var now = DateTime.UtcNow;
+        // the message's time, not the processing time: see UpdateClock
+        var now = UpdateClock.Now(args);
         if (args.currentState.ExtractedInfo.OnAlphaNetwork)
         {
             // alpha network: nothing counts, treat the flush like an empty one
@@ -1869,9 +1887,18 @@ public class CollectionListener : UpdateListener
             args.currentState.ExtractedInfo.PeriodSplitPending = false;
             return;
         }
+        var collected = args.currentState.ItemsCollectedRecently;
+        if (now <= args.currentState.ExtractedInfo.LastLocationChange && collected.Any(c => c.Value != 0))
+        {
+            // an update older than the running period (delivered late, see UpdateClock) ends no period: one of no length
+            // has no rate, and stored it would replace the period that ended at the same time (history rows are keyed by
+            // their end). Its items stay in the running period.
+            Logger.LogInformation("Not ending the period of {playerId} at {location}: update from {now} is not after its start {start}",
+                args.currentState.PlayerId, previousLocation, now, args.currentState.ExtractedInfo.LastLocationChange);
+            return;
+        }
         var periodEnd = PeriodEnd(args.currentState.ExtractedInfo, now);
         var profit = 0L;
-        var collected = args.currentState.ItemsCollectedRecently;
         // an item that came and went again (FISH_BAIT:0) is no collection: it must neither store a period
         // nor make an empty Kuudra run look like one with loot (its time is handed to the claim period)
         foreach (var zero in collected.Where(c => c.Value == 0).Select(c => c.Key).ToList())

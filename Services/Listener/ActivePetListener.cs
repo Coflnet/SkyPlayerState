@@ -17,10 +17,7 @@ public class ActivePetListener : UpdateListener
 
     public override Task Process(UpdateArgs args)
     {
-        if (args.msg.Chest?.Name != "Pets")
-            return Task.CompletedTask;
-
-        if (!ReceivedAtGuard.TryClaim(args, ReceivedAtGuard.Pets))
+        if (args.msg.Chest?.Name != "Pets" || IsAlphaNetwork(args))
             return Task.CompletedTask;
 
         var items = args.msg.Chest.Items ?? new();
@@ -40,6 +37,9 @@ public class ActivePetListener : UpdateListener
                 }
             }
         }
+
+        if (!ReceivedAtGuard.TryClaimProfileReading(args, ReceivedAtGuard.ProfilePets, ReceivedAtGuard.Pets))
+            return Task.CompletedTask;
 
         args.currentState.ExtractedInfo.Pets = pets;
         args.currentState.ExtractedInfo.ActivePet = activePet is not null ? new ActivePet

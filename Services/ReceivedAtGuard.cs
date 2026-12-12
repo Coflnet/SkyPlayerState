@@ -13,10 +13,17 @@ namespace Coflnet.Sky.PlayerState.Services;
 /// </summary>
 public static class ReceivedAtGuard
 {
+    public const string ProfileSignal = "profileSignal";
+    public const string ProfileSwitch = "profileSwitch";
+    public const string Purse = "purse";
     public const string Inventory = "inventory";
     public const string RecentViews = "recentViews";
     public const string Pets = "pets";
+    public const string ProfilePets = "profilePets";
+    public const string LivePet = "livePet";
     public const string Forge = "forge";
+    public const string ProfileMenu = "profileMenu";
+    public const string BazaarOrderLimit = "bazaarOrderLimit";
     public const string KatStatus = "katStatus";
     public const string Attributes = "attributes";
     public const string ElectionVote = "electionVote";
@@ -52,6 +59,33 @@ public static class ReceivedAtGuard
             DropOldest(claimed);
         return true;
     }
+
+    /// <summary>Claims a reading after the last switch and records profile evidence only when its time and profile are known.</summary>
+    internal static bool TryClaimProfileReading(UpdateArgs args, string key, string? orderingKey = null)
+    {
+        var state = args.currentState;
+        var receivedAt = args.msg.ReceivedAt;
+        if (!IsAtOrAfterProfileSwitch(state, receivedAt) || (orderingKey != null && !TryClaim(args, orderingKey)))
+            return false;
+        if (receivedAt != default && state.ExtractedInfo.CurrentProfileId != Guid.Empty)
+            return TryClaim(args, key);
+        state.DataReceivedAt?.Remove(key);
+        return true;
+    }
+
+    internal static DateTime? CurrentProfileReadingAt(StateObject? state, string key)
+    {
+        if (state == null || state.ExtractedInfo?.CurrentProfileId is not { } profile || profile == Guid.Empty
+            || state.DataReceivedAt?.TryGetValue(key, out var at) != true || at == default || !IsAtOrAfterProfileSwitch(state, at))
+            return null;
+        return at;
+    }
+
+    internal static bool IsAtOrAfterProfileSwitch(StateObject state, DateTime at)
+        => at >= LastProfileSwitch(state);
+
+    internal static DateTime LastProfileSwitch(StateObject? state)
+        => state?.DataReceivedAt?.GetValueOrDefault(ProfileSwitch) ?? default;
 
     /// <summary>How far ahead of this pod's clock a stamp may be before it is treated as clock skew of the sender.</summary>
     public static readonly TimeSpan MaxClockSkew = TimeSpan.FromSeconds(5);

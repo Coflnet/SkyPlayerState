@@ -12,8 +12,12 @@ public class InventoryChangeUpdate : UpdateListener
     /// <inheritdoc/>
     public override Task Process(UpdateArgs args)
     {
-        if (!ReceivedAtGuard.TryClaim(args, ReceivedAtGuard.Inventory))
+        if (IsAlphaNetwork(args) || !ReceivedAtGuard.TryClaim(args, ReceivedAtGuard.Inventory))
             return Task.CompletedTask; // a deferred older upload must not replace the newer inventory
+        // RunHandlers already rejects any mismatch. Keep this evidence if the join chat arrives later.
+        if (args.msg.Tab != null && ProfileSwitchListener.ParseTabProfileName(args.msg.Tab) != null
+            && args.currentState.ExtractedInfo.CurrentProfileName != null)
+            ReceivedAtGuard.TryClaim(args, ReceivedAtGuard.ProfileMenu);
         args.currentState.Inventory = InventoryLayout.PlayerInventory(args.msg.Chest.Items);
         return Task.CompletedTask;
     }

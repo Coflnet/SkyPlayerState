@@ -66,6 +66,26 @@ public class MinionFillModelTests
         (plain.SlotsPerSecond / compacting.SlotsPerSecond).Should().BeApproximately(MinionMechanics.SuperCompactorRatio, 1e-6);
     }
 
+    [Test]
+    public void CompactorNeedsRoomToMakeTheFirstItem()
+    {
+        var minion = Redstone(type: "HARD_STONE", tier: 5, unlocked: 6, lore: 10, fuel: null, upgrades: ["SUPER_COMPACTOR_3000"]);
+        var small = MinionFillModel.Create(minion)!;
+        MinionFillModel.FullAt(small).Should().Be(Seen.AddMinutes(64));
+        MinionFillModel.Create(minion with { UnlockedSlots = 9 })!.SlotsPerSecond.Should().Be(small.SlotsPerSecond);
+        var expanded = MinionFillModel.Create(minion with
+        {
+            Chest = new PlacedMinion { UnlockedSlots = 6 },
+            Storage = Enumerable.Repeat(new MinionStack("HARD_STONE", 64), 3).ToArray()
+        })!;
+        expanded.OccupiedSlots.Should().BeApproximately(3d / 576, 1e-6);
+        (small.SlotsPerSecond / expanded.SlotsPerSecond).Should().BeApproximately(576, 1e-6);
+    }
+
+    [Test]
+    public void MissingTierDoesNotBorrowThePreviousTiersStats()
+        => MinionFillModel.Create(Redstone(type: "SALMON", tier: 12, lore: null)).Should().BeNull();
+
     [TestCase("COMPACTOR", "REDSTONE", 9)]
     [TestCase("COMPACTOR", "SNOW_BALL", 4)]
     [TestCase("COMPACTOR", "NOT_COMPACTABLE", 1)]
@@ -74,10 +94,24 @@ public class MinionFillModelTests
     [TestCase("COMPACTOR", "PUMPKIN", 1)]
     [TestCase("COMPACTOR", "UNKNOWN_FUTURE_DROP", 1)]
     [TestCase("SUPER_COMPACTOR_3000", "LOG_2:1", 160)]
+    [TestCase("SUPER_COMPACTOR_3000", "HARD_STONE", 576)]
+    [TestCase("SUPER_COMPACTOR_3000", "CRUDE_GABAGOOL", 192)]
+    [TestCase("SUPER_COMPACTOR_3000", "INK_SACK", 80)]
+    [TestCase("SUPER_COMPACTOR_3000", "SPONGE", 40)]
     [TestCase("SUPER_COMPACTOR_3000", "NOT_COMPACTABLE", 1)]
     [TestCase("MINION_EXPANDER", "REDSTONE", 1)]
     public void CompactRatio_DependsOnTheUpgradeAndTheProduct(string upgrade, string product, double ratio)
         => MinionMechanics.CompactRatio([upgrade], product).Should().Be(ratio);
+
+    [Test]
+    public void DiamondSpreadingSharesExistingDiamondStacks()
+    {
+        var minion = Redstone(type: "DIAMOND", upgrades: ["DIAMOND_SPREADING", "SUPER_COMPACTOR_3000"],
+            storage: [new MinionStack("DIAMOND", 64)]);
+        var fill = MinionFillModel.Create(minion)!;
+        fill.OccupiedSlots.Should().BeApproximately(1d / 160, 1e-6);
+        fill.CapacitySlots.Should().Be(9);
+    }
 
     [Test]
     public void SecondProduct_AddsItsRateAndCostsSlackOnTheCapacity()
@@ -154,16 +188,26 @@ public class MinionFillModelTests
     [Test]
     public void UnknownType_FallsBackToOnePerHarvestWithLowConfidence()
     {
-        var lily = MinionFillModel.Create(Redstone(type: "LILY_PAD", lore: 18.9, tier: 7))!;
+        var unknown = MinionFillModel.Create(Redstone(type: "UNKNOWN", lore: 18.9, tier: 7))!;
 
-        lily.Confidence.Should().Be(RateConfidence.Low);
-        lily.SlotsPerSecond.Should().BeApproximately(1 / (18.9 * 2) / 64, 1e-12);
+        unknown.Confidence.Should().Be(RateConfidence.Low);
+        unknown.SlotsPerSecond.Should().BeApproximately(1 / (18.9 * 2) / 64, 1e-12);
+    }
+
+    [Test]
+    public void LilyPadUsesItsVerifiedTierWhenTheLoreIsMissing()
+    {
+        var lily = Redstone(type: "LILY_PAD", tier: 7, lore: null, fuel: null, unlocked: 0) with { MaxStorage = null };
+        var fill = MinionFillModel.Create(lily)!;
+        fill.Confidence.Should().Be(RateConfidence.Normal);
+        fill.CapacitySlots.Should().Be(9);
+        fill.SlotsPerSecond.Should().BeApproximately(1 / (25.5 * 2) / 64, 1e-12);
     }
 
     [Test]
     public void NoDelayAndNoData_IsSkipped()
     {
-        MinionFillModel.Create(Redstone(lore: null, type: "LILY_PAD", tier: 7)).Should().BeNull();
+        MinionFillModel.Create(Redstone(lore: null, type: "UNKNOWN", tier: 7)).Should().BeNull();
         MinionFillModel.Create(Redstone(lore: null, tier: 0)).Should().BeNull();
     }
 
@@ -173,7 +217,7 @@ public class MinionFillModelTests
         var noSlots = Redstone(unlocked: 0) with { MaxStorage = null };
         MinionFillModel.Create(noSlots)!.CapacitySlots.Should().Be(12, "storage of tier IX is 768 items");
 
-        MinionFillModel.Create(noSlots with { Type = "LILY_PAD", GeneratorTag = "LILY_PAD_GENERATOR_7" }).Should().BeNull();
+        MinionFillModel.Create(noSlots with { Type = "UNKNOWN", GeneratorTag = "UNKNOWN_GENERATOR_7" }).Should().BeNull();
     }
 
     [Test]

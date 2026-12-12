@@ -31,6 +31,7 @@ public sealed class StaleWhileRevalidate<T>
 
     /// <summary>Whether a load succeeded yet.</summary>
     public bool HasValue { get; private set; }
+    internal bool IsLoading { get { lock (sync) return running != null; } }
     private T? value;
 
     /// <summary>Makes the next read load again, keeping the old value meanwhile.</summary>

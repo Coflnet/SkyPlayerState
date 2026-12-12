@@ -22,7 +22,7 @@ public sealed class GearChangeKey
 /// <summary>
 /// The key <see cref="GearModifierEffects"/> compares between a player's adjacent periods: tool tag, armor tags, the pet
 /// (type, rarity, a level 100 flag) and, for gathering categories, the rate relevant modifiers the category keeps (the
-/// observation's gear is already narrowed to them, Turbo to the task's crop): enchant levels of every piece, the tool's
+/// observation's gear is already narrowed to them, Turbo to the task's crop): enchant levels and installed gems of every piece, the tool's
 /// reforge, parts and applied counts, and the equipment tags. Combat categories stop at the pet (no per-modifier rates).
 /// Earned counters are never part of the key: the counter enchants carry their level in the enchant, the remaining
 /// counters grow while an item is used and would split one setup.
@@ -96,7 +96,7 @@ public static class GearChangeKeys
             AddToolModifiers(parts, tool);
         foreach (var slot in GearSnapshot.ArmorSlots.Concat(GearSnapshot.EquipmentSlots))
             if (slots.TryGetValue(slot, out var piece))
-                AddEnchants(parts, slot, piece);
+                AddPieceModifiers(parts, slot, piece);
         return parts;
     }
 
@@ -127,7 +127,7 @@ public static class GearChangeKeys
         AddToolModifiers(parts, slots[GearSnapshot.Tool]);
         foreach (var slot in GearSnapshot.ArmorSlots.Concat(GearSnapshot.EquipmentSlots))
             if (slots.TryGetValue(slot, out var piece))
-                AddEnchants(parts, slot, piece);
+                AddPieceModifiers(parts, slot, piece);
         return true;
     }
 
@@ -135,17 +135,19 @@ public static class GearChangeKeys
     {
         if (!string.IsNullOrEmpty(tool.Reforge))
             parts["tool.reforge"] = tool.Reforge;
-        AddEnchants(parts, GearSnapshot.Tool, tool);
+        AddPieceModifiers(parts, GearSnapshot.Tool, tool);
         foreach (var (key, tag) in tool.Parts ?? new())
             parts[$"tool.parts.{key}"] = tag;
         foreach (var (key, count) in tool.Applied ?? new())
             parts[$"tool.applied.{key}"] = count.ToString();
     }
 
-    private static void AddEnchants(SortedDictionary<string, string> parts, string slot, GearPiece piece)
+    private static void AddPieceModifiers(SortedDictionary<string, string> parts, string slot, GearPiece piece)
     {
         foreach (var (name, level) in piece.Enchants ?? new())
             parts[$"{slot}.enchants.{name}"] = level.ToString();
+        foreach (var (gemSlot, tag) in piece.Gems ?? new())
+            parts[$"{slot}.gems.{gemSlot}"] = tag;
     }
 
     private static string JoinTags(Dictionary<string, GearPiece> slots, string[] order)

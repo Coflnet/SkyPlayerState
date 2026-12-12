@@ -26,11 +26,88 @@ public class ProfileSwitchListener : UpdateListener
     /// <inheritdoc/>
     public override Task Process(UpdateArgs args)
     {
+        if (IsAlphaNetwork(args))
+            return Task.CompletedTask;
         var state = args.currentState;
+        var previous = state.ExtractedInfo.CurrentProfileId;
+        var previousName = state.ExtractedInfo.CurrentProfileName;
         if (args.msg.Kind == UpdateMessage.UpdateKind.CHAT)
-            ApplyChat(state, args.msg.ChatBatch ?? []);
-        else if (args.msg.Kind == UpdateMessage.UpdateKind.Tab)
-            ApplyTabName(state, ParseTabProfileName(args.msg.Tab ?? []));
+        {
+            var lines = args.msg.ChatBatch ?? [];
+            if (lines.Any(l => ParseChatProfileName(l) != null || ParseProfileId(l) != null))
+            {
+                state.BazaarProfileBeforeTab = default;
+                if (ReceivedAtGuard.TryClaim(args, ReceivedAtGuard.ProfileSignal))
+                    ApplyChat(state, lines);
+                else if (previous == Guid.Empty && previousName != null)
+                    ApplyMatchingJoin(state, lines, previousName, args.msg.ReceivedAt);
+            }
+        }
+        else if (args.msg.Kind == UpdateMessage.UpdateKind.Tab && ParseTabProfileName(args.msg.Tab ?? []) is { } name
+            && ReceivedAtGuard.TryClaim(args, ReceivedAtGuard.ProfileSignal))
+        {
+            ApplyTabName(state, name);
+            // Returning from Alpha, the main join can precede its scoreboard. Only recover a
+            // recent matching join after the last Alpha reading, once the main tab confirms it.
+            var alpha = state.ExtractedInfo.OnAlphaNetworkSeenAt;
+            if (state.ExtractedInfo.CurrentProfileId == Guid.Empty && alpha != default)
+            {
+                var join = state.ChatHistory?.LastOrDefault(m => m.Time > alpha && m.Time <= args.msg.ReceivedAt
+                    && args.msg.ReceivedAt - m.Time < TimeSpan.FromSeconds(30) && ParseProfileId(m.Content) != null);
+                if (join != null)
+                    ApplyMatchingJoin(state, state.ChatHistory.Where(m => m.Time > alpha && m.Time <= join.Time
+                        && join.Time - m.Time <= TimeSpan.FromSeconds(5)).Select(m => m.Content), name, join.Time);
+            }
+        }
+        var nameChanged = previous == Guid.Empty
+            && !string.Equals(previousName, state.ExtractedInfo.CurrentProfileName, StringComparison.OrdinalIgnoreCase);
+        if (previous != state.ExtractedInfo.CurrentProfileId || nameChanged)
+        {
+            if (args.msg.Kind == UpdateMessage.UpdateKind.Tab)
+                state.BazaarProfileBeforeTab = (previous, state.BazaarObservedAt, ReceivedAtGuard.LastProfileSwitch(state));
+            var switchedAt = ReceivedAtGuard.BaseTime(args);
+            var confirmed = state.DataReceivedAt?.GetValueOrDefault(ReceivedAtGuard.ProfileMenu) ?? default;
+            // Keep readings taken since the tab selected this name if its ID arrives separately.
+            if (previous != Guid.Empty || nameChanged || string.IsNullOrEmpty(previousName))
+            {
+                ReceivedAtGuard.TryClaim(state, ReceivedAtGuard.ProfileSwitch, switchedAt);
+                state.DataReceivedAt?.Remove(ReceivedAtGuard.ProfilePets);
+                state.DataReceivedAt?.Remove(ReceivedAtGuard.LivePet);
+                // A bare tab name or item must not confirm gear details from the previous profile.
+                state.ExtractedInfo.CurrentGear = null;
+                state.ExtractedInfo.WornGearTags?.Clear();
+                state.ExtractedInfo.LivePet = null;
+                state.ExtractedInfo.ActivePet = null;
+                state.ExtractedInfo.Pets = null;
+                if (confirmed > switchedAt && state.DataReceivedAt?.GetValueOrDefault(ReceivedAtGuard.Inventory) == confirmed)
+                    state.DataReceivedAt.Remove(ReceivedAtGuard.Inventory);
+            }
+
+            // Preserve order identities on a switch. A newer menu can overtake its join,
+            // but explicit profile evidence takes precedence over request arrival time.
+            var orders = state.InactiveBazaarOrders ??= new();
+            var incoming = previous != Guid.Empty && state.BazaarUpdatedAt > switchedAt
+                ? state.BazaarOffers.Where(o => o != null && !o.ProfileConfirmed && o.Created >= switchedAt).ToList() : [];
+            var old = incoming.Count == 0 ? state.BazaarOffers : state.BazaarOffers.Except(incoming).ToList();
+            if (previous != Guid.Empty && (old.Count > 0 || state.ClosedBazaarOffers.Count > 0))
+                orders[previous] = (old, state.ClosedBazaarOffers);
+            // The join ID can arrive after chat orders or a menu on the same, just-named profile.
+            orders.Remove(state.ExtractedInfo.CurrentProfileId, out var saved);
+            if (previous != Guid.Empty || (nameChanged && !string.IsNullOrEmpty(previousName)))
+            {
+                // Prefer existing identities when returning to an already known ledger.
+                state.BazaarOffers = saved.Open ?? incoming;
+                if (incoming.Count > 0 && saved.Open != null && state.BazaarObservedAt < switchedAt)
+                    state.BazaarOffers.AddRange(incoming);
+                state.ClosedBazaarOffers = saved.Closed ?? [];
+            }
+            else if (saved.Open != null)
+            {
+                state.BazaarOffers.AddRange(saved.Open);
+                state.ClosedBazaarOffers.AddRange(saved.Closed);
+            }
+            state.BazaarObservedAt = default;
+        }
         return Task.CompletedTask;
     }
 
@@ -53,11 +130,33 @@ public class ProfileSwitchListener : UpdateListener
         }
     }
 
+    // A tab can name a newly joined profile before the matching join chat arrives.
+    private static void ApplyMatchingJoin(StateObject state, IEnumerable<string> lines, string current, DateTime at)
+    {
+        if (lines.Select(ParseProfileId).LastOrDefault(id => id != null) is not { } id)
+            return;
+        var name = lines.Select(ParseChatProfileName).LastOrDefault(n => n != null);
+        // Fabric can drain the name and ID in different batches. Accept a lone, unlisted ID
+        // only next to the switch, never across an Alpha transition or a conflicting name.
+        if (name == null && at > state.ExtractedInfo.OnAlphaNetworkSeenAt
+            && state.DataReceivedAt?.GetValueOrDefault(ReceivedAtGuard.ProfileSignal) - at <= TimeSpan.FromSeconds(5))
+        {
+            var recent = state.ChatHistory?.LastOrDefault(m => m.Time <= at && at - m.Time <= TimeSpan.FromSeconds(5)
+                && ParseChatProfileName(m.Content) != null);
+            if (recent != null && recent.Time <= state.ExtractedInfo.OnAlphaNetworkSeenAt)
+                return;
+            name = state.Profiles.FirstOrDefault(p => p.Uuid == id)?.Name
+                ?? (recent == null ? current : ParseChatProfileName(recent.Content));
+        }
+        if (string.Equals(name, current, StringComparison.OrdinalIgnoreCase))
+            ApplyProfileId(state, id, current);
+    }
+
     private static void ApplyProfileId(StateObject state, Guid id, string? name)
     {
         var info = state.ExtractedInfo;
         name ??= state.Profiles.FirstOrDefault(p => p.Uuid == id)?.Name;
-        name ??= info.CurrentProfileId == id ? info.CurrentProfileName : null;
+        name ??= info.CurrentProfileId == id || info.CurrentProfileId == Guid.Empty ? info.CurrentProfileName : null;
         info.CurrentProfileId = id;
         info.CurrentProfileName = name;
         if (!string.IsNullOrEmpty(name))

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Coflnet.Sky.PlayerState.Models;
+using Coflnet.Sky.PlayerState.Services;
 using NUnit.Framework;
 
 namespace Coflnet.Sky.PlayerState.Tasks;
@@ -21,6 +22,19 @@ public class GearOwnershipTests
 
     private static TaskParams Params(StateObject state, IEnumerable<IEnumerable<Item>> storage = null, bool incomplete = false) =>
         new() { OwnedItemTags = state == null ? null : GearOwnership.BuildOwnedTags(state, storage), OwnedItemsIncomplete = incomplete };
+
+    [Test]
+    public void ProfileSwitchRequiresCurrentInventoryBeforeCreditingUpgradeMaterials()
+    {
+        var state = new StateObject { Inventory = [Tag("BLESSED_FRUIT")], Storage = [[Tag("FINE_JADE_GEM")]] };
+        var now = DateTime.UtcNow;
+        state.DataReceivedAt[ReceivedAtGuard.Inventory] = now.AddSeconds(-1);
+        state.DataReceivedAt[ReceivedAtGuard.ProfileSwitch] = now;
+        GearOwnership.BuildOwnedTags(state).Should().BeEmpty();
+
+        state.DataReceivedAt[ReceivedAtGuard.Inventory] = now.AddSeconds(1);
+        GearOwnership.BuildOwnedTags(state, [[Tag("FINE_RUBY_GEM")]]).Should().BeEquivalentTo("BLESSED_FRUIT", "FINE_RUBY_GEM");
+    }
 
     [Test]
     public void ItemInInventory_IsOwned()
@@ -207,14 +221,12 @@ public class GearOwnershipTests
     }
 
     [Test]
-    public void EmptyStorageList_IsIncomplete_SoMissingGearStaysUnknown()
+    public void OneStoragePageConfirmsOnlyTheItemsItContains()
     {
-        TaskExecutionService.StorageIsComplete(null).Should().BeFalse();
-        TaskExecutionService.StorageIsComplete([]).Should().BeFalse();
-        TaskExecutionService.StorageIsComplete([new Coflnet.Sky.PlayerState.Services.StorageService.StorageItem()]).Should().BeTrue();
-        var result = Result(Req("GEMSTONE_GAUNTLET", 5_000_000));
-        GearOwnership.Annotate(result, Params(new StateObject(), incomplete: true));
+        var result = Result(Req("GEMSTONE_GAUNTLET", 5_000_000), Req("TERMINATOR", 1));
+        GearOwnership.Annotate(result, Params(new StateObject(), [[Tag("TERMINATOR")]], incomplete: true));
         result.Breakdown.RequiredItems[0].Owned.Should().BeNull();
+        result.Breakdown.RequiredItems[1].Owned.Should().BeTrue();
         result.Breakdown.MissingItemsCost.Should().BeNull();
     }
 }

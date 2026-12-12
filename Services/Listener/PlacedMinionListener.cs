@@ -64,7 +64,8 @@ public class PlacedMinionListener : UpdateListener
 
     private static bool CanStore(UpdateArgs args)
         => !string.IsNullOrEmpty(args.msg.UserId) && !StateObject.IsAnonymous(args.currentState.PlayerId) && !IsAlphaNetwork(args)
-           && args.currentState.ExtractedInfo.CurrentProfileId != Guid.Empty;
+           && args.currentState.ExtractedInfo.CurrentProfileId != Guid.Empty
+           && ReceivedAtGuard.IsAtOrAfterProfileSwitch(args.currentState, args.msg.ReceivedAt);
 
     internal const double MinY = -64, MaxY = 320;
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Coflnet.Sky.PlayerState.Models;
+using Coflnet.Sky.PlayerState.Services;
 using Coflnet.Sky.PlayerState.Services.Gear;
 
 namespace Coflnet.Sky.PlayerState.Recommendations;
@@ -62,7 +63,8 @@ public static class CurrentStatResolver
     {
         var info = ctx.Info;
         var reading = info?.BaseStats;
-        if (reading?.Stats is not { Count: > 0 } || reading.ProfileId != info.CurrentProfileId || !IsUsable(ctx, reading.At, BaseMaxAge))
+        if (reading?.Stats is not { Count: > 0 } || reading.ProfileId != info.CurrentProfileId
+            || !IsUsable(ctx, reading.At, BaseMaxAge, profileBound: reading.ProfileId != Guid.Empty))
             return null;
         var gear = TaskGear.Current(ctx, task);
         if (gear == null || !IsComplete(info.CurrentGear!, gear))
@@ -89,8 +91,9 @@ public static class CurrentStatResolver
     private static bool IsDoing(ExtractedInfo info, string task)
         => string.Equals(info.CurrentSession?.DetectedTask ?? info.CurrentTask, task, StringComparison.OrdinalIgnoreCase);
 
-    internal static bool IsUsable(RecommendationContext ctx, DateTime seenAt, TimeSpan maxAge)
-        => seenAt != default && ctx.Now - seenAt <= maxAge && !ctx.IsStale(seenAt);
+    internal static bool IsUsable(RecommendationContext ctx, DateTime seenAt, TimeSpan maxAge, bool profileBound = false)
+        => seenAt != default && ctx.Now - seenAt <= maxAge && !ctx.IsStale(seenAt)
+            && (profileBound || seenAt >= ReceivedAtGuard.LastProfileSwitch(ctx.State));
 
     internal static string CategoryOf(string task) => GearCategories.ForTask(task) ?? GearModifierTable.Other;
 }

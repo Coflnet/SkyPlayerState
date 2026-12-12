@@ -74,7 +74,8 @@ mod ──HTTP──────> SkyApi ───────────┘  c
   (`AccessoryBagService`, `StorageService`, `SkillService`).
 - Minion advice (WP8b): `Services/Minions/` holds the pure model (`MinionFillModel`, `MinionMechanics`, `Derpy*` calendar/schedule/claim and term planners, `MinionChest`/`MinionChests`, `MinionRowFilter`) and the singletons `PlacedMinionCache`, `MinionExperience` (+ warm-up), `PetLevelingSource`; providers `MinionCollectProvider` (`minion_collect`) and `MinionPlaceProvider` (`minion_place`, from the tab count `ExtractedInfo.MinionCounts`, key 90, written by `PlacedMinionListener` on `UpdateKind.Tab`). Minion Chest rows are stored in `placed_minions` under key `chest:x,y,z`. Per-item "until Derpy" marker via `RecommendationPreferenceUpdate.Until`; `Recommendation.Actions` carries the buttons. Registered in `Startup.cs` (resolution pinned by `MinionStartupWiring.Tests.cs`).
 - Minion setup advice (WP8c): `MinionSetupProvider` (`minion_setup`, type investment) reads the rows through `PlacedMinionCache` and asks `IMinionSetupCache` (`Services/Minions/MinionSetupCache.cs`, stale-while-revalidate per profile and query, never waits for the remote call, one call per 2 min, failure cache) for the SkyApi evaluation behind `IMinionSetupEvaluator`; `ApiMinionSetupEvaluator` calls `POST /api/minions/evaluate` through the generated client (Api.Client 0.9.0, `API_BASE_URL`). SkyApi owns the effect data (`MinionSetupData`), the provider only ranks and words the answer.
-- Bazaar slot advice (WP5): `Services/Recommendations/BazaarSlotProvider.cs` (`bazaar_slots`) and `BazaarSlots.cs` (open-order count, assumed limit 14, sellable goods) read `StateObject.BazaarOffers`/`BazaarObservedAt` (freshness only from a menu view; chat updates don't count), which `Bazaar/BazaarListener.cs` (menus "Your Bazaar Orders" and "Co-op Bazaar Orders") and `Bazaar/BazaarOrderListener.cs` (chat) keep. State only, no own listener or state field; click `/cofl bz list` is SkyModCommands `BazaarCommand`.
+- `MinionPlaceProvider` uses the shared `ApiMinionPlacementRanking` for free slots and links to `/cofl minion`.
+- `BazaarListener` reads the Community Shop limit and pending upgrade into `ExtractedInfo` keys 97 and 115. The orders menu stamps `BazaarObservedAt` and `BazaarObservedProfileId` (state key 22). `BazaarSlotProvider` requires a menu after the last profile switch. It assumes 21 slots without a current limit and raises that estimate if more orders are open.
 - Placed minions (WP8a): `PlacedMinionListener` parses the minion menu (`PlacedMinionParser`) and writes table
   `placed_minions` (partition `profile_id` uuid, clustering `minion_key`, TTL 180 days: players regularly go that long between collecting, across mayor terms) through `IPlacedMinionStore`
   (`CassandraPlacedMinionStore`, created lazily; `InMemoryPlacedMinionStore`). Writes are single-partition batches with
@@ -267,7 +268,7 @@ view and all controls are `/cofl optimize` (alias `op`, `Commands/Guide/`), opt-
 | Minion setup advice (WP8c) | SkyApi `Controllers/MinionController.cs` `POST api/minions/evaluate`, `Services/MinionSetupEvaluator.cs`, `MinionSetupData.cs` (named fuel/upgrade/hopper effects, UNVERIFIED), `MinionMarketService.cs`; SkyUserState `MinionSetupProvider`, `MinionSetupCache`, `IMinionSetupEvaluator` | Api.Client 0.9.0 |
 | Pet leveling | SkyApi `Services/PetLevelingService.cs` | Api.Client `api/flip/pet/leveling` |
 | Gear payback, resale | SkyApi `Services/Tasks/Setups/` | `api/tasks/{slug}/setups[/details]` |
-| Per-player upgrade payback (advisor) | SkyUserState `Services/Recommendations/Investments/` (no resale yet: `ResaleMath` is SkyApi only) | recommendation plan `investments` |
+| Per-player upgrade payback (advisor) | SkyUserState `Services/Recommendations/Investments/` via SkyApi `POST /api/tasks/gear/resale` and the generated client | recommendation plan `investments` |
 
 `minion_data.json` exists as byte-identical copies in BFF and in SkyUserState `Services/Tasks/`.
 
@@ -294,7 +295,9 @@ view and all controls are `/cofl optimize` (alias `op`, `Commands/Guide/`), opt-
 
 ### Deploy order
 
-SkyUserState (publishes its client) → SkyApi → SkyModCommands with BFF → website.
+Publish the shared minion catalog and deploy the profile-aware SkyBazaar endpoint first.
+
+The advisor release uses the published PlayerState.Client 0.32.0 in SkyApi. Publish SkyApi’s Api.Client 0.10.0, then build SkyUserState against it. Deploy both services before enabling the website route. The SkyApi controller uses the verified UUID for the upstream request. A UUID lookup verifies the matching name-keyed state, and mod requests by name remain supported.
 
 ### SkyApi rules for per-user data
 

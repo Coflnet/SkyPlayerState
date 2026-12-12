@@ -1,10 +1,18 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json.Nodes;
+using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
+using Coflnet.Sky.Api.Client.Api;
+using GearResaleItem = Coflnet.Sky.Api.Client.Model.GearResaleItem;
+using GearResaleQuote = Coflnet.Sky.Api.Client.Model.GearResaleQuote;
 using Coflnet.Sky.PlayerState.Models;
+using Coflnet.Sky.PlayerState.Services;
 using Coflnet.Sky.PlayerState.Tasks;
 using Coflnet.Sky.PlayerState.Tasks.Gear;
+using Moq;
 using NUnit.Framework;
 using static Coflnet.Sky.PlayerState.Recommendations.InvestmentFixtures;
 
@@ -34,8 +42,8 @@ public class GearSetupInvestmentSourceTests
         return estimate;
     }
 
-    private static GearSetupInvestmentSource Source(string? profile = null)
-        => new(GearFixtures.Catalog(profile ?? GearFixtures.Mining));
+    private static GearSetupInvestmentSource Source(string? profile = null, GearResalePricing? resale = null)
+        => new(GearFixtures.Catalog(profile ?? GearFixtures.Mining), resale);
 
     private static RecommendationContext At(Dictionary<string, double>? live, FakeTaskSource? tasks = null, Dictionary<string, long>? prices = null)
         => Context(Doing(CoalMining, live), tasks ?? TaskSource(PersonalEstimate()), prices ?? Prices);
@@ -129,10 +137,11 @@ public class GearSetupInvestmentSourceTests
         options.Single(o => o.Id.EndsWith(":mid")).Items.Should().Contain(i => i.ItemTag == "TITANIUM_DRILL_2");
     }
 
-    [TestCase(99, "LEGENDARY", false)]
-    [TestCase(100, "RARE", false)]
-    [TestCase(100, "MYTHIC", true)]
-    public async Task AFilteredPetNeedsTheModeledLevelAndRarity(int level, string tier, bool qualifies)
+    [TestCase(99, "LEGENDARY", true, false)]
+    [TestCase(100, "RARE", true, false)]
+    [TestCase(100, "MYTHIC", true, true)]
+    [TestCase(100, "MYTHIC", false, false)]
+    public async Task AFilteredPetNeedsTheModeledLevelAndRarityOnTheCurrentProfile(int level, string tier, bool afterSwitch, bool qualifies)
     {
         var profile = GearFixtures.Mutable(GearFixtures.Mining);
         var pet = profile["setups"]![1]!["items"]![1]!;
@@ -142,6 +151,11 @@ public class GearSetupInvestmentSourceTests
         var tasks = TaskSource(PersonalEstimate());
         tasks.Params.OwnedItemTags = ["PET_ELEPHANT"];
         var ctx = At(Stats(1000), tasks);
+        ctx.Info.CurrentProfileId = Guid.NewGuid();
+        ctx.State.DataReceivedAt[ReceivedAtGuard.ProfileSwitch] = ctx.Now.AddSeconds(-1);
+        CurrentStatResolver.Resolve(ctx, CoalMining).Should().BeNull("stats from the previous profile cannot establish a baseline");
+        ctx.Info.LiveStatsAt = ctx.Now;
+        ctx.State.DataReceivedAt[ReceivedAtGuard.ProfilePets] = afterSwitch ? ctx.Now : ctx.Now.AddSeconds(-2);
         ctx.Info.Pets = [new() { Type = "ELEPHANT", Tier = tier, Level = level, LastUpdated = ctx.Now }];
 
         var recs = await new StatUpgradeProvider(Source(profile.ToJsonString())).Evaluate(ctx, default);
@@ -152,7 +166,9 @@ public class GearSetupInvestmentSourceTests
         else
         {
             elephant.Source.Text.Should().Contain("Level 100").And.Contain("LEGENDARY");
-            mid.Steps.Single(s => s.Text.Contains("Elephant")).Purchase.Should().BeNull();
+            var step = mid.Steps.Single(s => s.Text.Contains("Elephant"));
+            step.OnClick.Should().Be("/ahs Elephant");
+            step.Purchase.Should().BeNull();
             mid.Value.UpfrontCost.Should().BeNull();
         }
     }
@@ -193,6 +209,84 @@ public class GearSetupInvestmentSourceTests
 
         options.Single(o => o.Id.EndsWith(":mid")).Cost.Should().BeNull("one item has no current price");
         options[0].Id.Should().EndWith(":endgame");
+    }
+
+    [Test]
+    public async Task ResaleUsesOneBatchOfDistinctVariantsAndRanksByNetPayback()
+    {
+        var profile = GearFixtures.Mutable(GearFixtures.Mining);
+        var setups = profile["setups"]!;
+        setups[0]!["stats"]![Speed] = 1200;
+        for (var i = 0; i < 3; i++)
+        {
+            setups[i]!["items"]![1]!["tag"] = "PET_ELEPHANT";
+            setups[i]!["items"]![1]!["priceFilters"] = i == 0
+                ? new JsonObject { ["Rarity"] = "EPIC", ["PetLevel"] = "100" }
+                : new JsonObject { ["PetLevel"] = "100", ["Rarity"] = i == 1 ? "EPIC" : "LEGENDARY" };
+        }
+        var tasks = TaskSource(PersonalEstimate());
+        tasks.Params.OwnedItemTags = ["SYNTHETIC_HELMET_BUDGET", "SYNTHETIC_HELMET_MID"];
+        var api = new Mock<ITasksApiAsync>();
+        List<GearResaleItem>? batch = null;
+        api.Setup(a => a.ApiTasksGearResalePostAsync(It.IsAny<List<GearResaleItem>>(), 0, It.IsAny<CancellationToken>()))
+            .Callback<List<GearResaleItem>, int, CancellationToken>((request, _, _) => batch = request)
+            .ReturnsAsync([
+                new GearResaleQuote { Buy = 30_000_000, Resale = 10_000_000 },
+                new GearResaleQuote { Buy = 50_000_000, Resale = 49_000_000 },
+                new GearResaleQuote { Buy = 40_000_000, Resale = 39_000_000 }
+            ]);
+        var source = Source(profile.ToJsonString(), new GearResalePricing(api.Object));
+
+        var result = await new StatUpgradeProvider(source).Evaluate(At(Stats(1000), tasks), default);
+
+        api.Verify(a => a.ApiTasksGearResalePostAsync(It.IsAny<List<GearResaleItem>>(), 0, It.IsAny<CancellationToken>()), Times.Once);
+        batch!.Select(i => i.Tag).Should().Equal("PET_ELEPHANT", "SYNTHETIC_HELMET_ENDGAME", "PET_ELEPHANT");
+        batch![0].Filters.Should().BeEquivalentTo(new Dictionary<string, string> { ["PetLevel"] = "100", ["Rarity"] = "EPIC" });
+        batch[2].Filters.Should().BeEquivalentTo(new Dictionary<string, string> { ["PetLevel"] = "100", ["Rarity"] = "LEGENDARY" });
+        var endgame = result[0];
+        endgame.Id.Should().EndWith(":endgame");
+        endgame.Value!.UpfrontCost.Should().Be(90_000_000);
+        endgame.Value.ResaleValue.Should().Be(88_000_000);
+        endgame.Value.PaybackHours.Should().Be(0.5);
+        endgame.Value.PaybackHoursFull.Should().Be(22.5);
+        endgame.RequiredItems.Select(i => i.EstimatedPrice).Should().Equal(50_000_000L, 40_000_000L);
+        endgame.Summary.Should().Contain("Full payback").And.Contain("estimated resale").And.Contain("30 min");
+    }
+
+    [Test]
+    public async Task FilteredBuyPriceCombinesWithCleanPriceOfUnquotedPiece()
+    {
+        var profile = GearFixtures.Mutable(GearFixtures.Mining);
+        var pet = profile["setups"]![1]!["items"]![1]!;
+        pet["tag"] = "PET_ELEPHANT";
+        pet["priceFilters"] = new JsonObject { ["PetLevel"] = "100" };
+        var api = new Mock<ITasksApiAsync>();
+        api.Setup(a => a.ApiTasksGearResalePostAsync(It.IsAny<List<GearResaleItem>>(), 0, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((List<GearResaleItem> items, int _, CancellationToken _) => items.Select(i =>
+                i.Tag == "PET_ELEPHANT" ? new GearResaleQuote { Buy = 8_000_000, Resale = 7_000_000 } : new GearResaleQuote()).ToList());
+        var result = await Source(profile.ToJsonString(), new GearResalePricing(api.Object)).Evaluate(At(Stats(1000)), default);
+        var mid = result.Options.Single(o => o.Id.EndsWith(":mid"));
+        mid.Cost.Should().Be(18_000_000);
+        mid.ResaleValue.Should().BeNull();
+    }
+
+    [Test]
+    public async Task MissingHistoryKeepsCurrentBuyPricesForFullPayback()
+    {
+        var api = new Mock<ITasksApiAsync>();
+        api.Setup(a => a.ApiTasksGearResalePostAsync(It.IsAny<List<GearResaleItem>>(), 0, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new GearResaleQuote { Buy = 8_000_000, Resale = 6_000_000 },
+                new GearResaleQuote { Buy = 15_000_000 },
+                new GearResaleQuote(), new GearResaleQuote()
+            ]);
+
+        var result = await Source(resale: new GearResalePricing(api.Object)).Evaluate(At(Stats(1000)), default);
+
+        var mid = result.Options.Single(o => o.Id.EndsWith(":mid"));
+        mid.Cost.Should().Be(23_000_000);
+        mid.ResaleValue.Should().BeNull();
+        mid.Items.Select(i => i.EstimatedPrice).Should().Equal(8_000_000L, 15_000_000L);
     }
 
     [Test]

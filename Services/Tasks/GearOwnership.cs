@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Coflnet.Sky.PlayerState.Models;
+using Coflnet.Sky.PlayerState.Services;
 
 namespace Coflnet.Sky.PlayerState.Tasks;
 
@@ -95,17 +96,22 @@ public static class GearOwnership
                 if (!string.IsNullOrEmpty(item?.Tag))
                     owned.Add(item.Tag);
         }
-        AddAll(state?.Inventory);
-        if (state?.Storage != null)
+        var switched = ReceivedAtGuard.LastProfileSwitch(state);
+        bool Current(string source) => (state?.DataReceivedAt?.GetValueOrDefault(source) ?? default) >= switched;
+        if (Current(ReceivedAtGuard.Inventory))
+            AddAll(state?.Inventory);
+        // Legacy in-memory containers do not carry a profile ID.
+        if (switched == default && state?.Storage != null)
             foreach (var container in state.Storage)
                 AddAll(container);
         if (storage != null)
             foreach (var container in storage)
                 AddAll(container);
         var info = state?.ExtractedInfo;
-        if (info?.WeaponInHuntaxe?.Tag != null)
+        if (Current(ReceivedAtGuard.Huntaxe) && info?.WeaponInHuntaxe?.Tag != null)
             owned.Add(info.WeaponInHuntaxe.Tag);
-        AddAll(info?.HuntingToolkitItems);
+        if (Current(ReceivedAtGuard.HuntingToolkit))
+            AddAll(info?.HuntingToolkitItems);
         foreach (var worn in (info?.WornGearTags ?? []).Concat(CurrentGearTags(info?.CurrentGear)))
         {
             owned.Add(worn);

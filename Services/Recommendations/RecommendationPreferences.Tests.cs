@@ -33,12 +33,13 @@ public class RecommendationPreferencesTests
     public void Fingerprint_ChangesWithAnyEntry()
     {
         var prefs = new RecommendationPreferences { Entries = [Entry("forge:fill", until: Now.AddHours(1))] };
-        var before = prefs.Fingerprint();
+        var before = prefs.Fingerprint(Now);
+        prefs.Fingerprint(Now.AddHours(1)).Should().NotBe(before, "the snooze expired without another write");
 
         prefs.Entries[0].SnoozedUntil = Now.AddHours(2);
 
-        prefs.Fingerprint().Should().NotBe(before);
-        new RecommendationPreferences().Fingerprint().Should().BeEmpty();
+        prefs.Fingerprint(Now).Should().NotBe(before);
+        new RecommendationPreferences().Fingerprint(Now).Should().BeEmpty();
     }
 
     [Test]

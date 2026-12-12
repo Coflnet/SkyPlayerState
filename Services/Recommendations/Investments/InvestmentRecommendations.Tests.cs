@@ -47,6 +47,14 @@ public class InvestmentRecommendationsTests
     }
 
     [Test]
+    public void UnpricedFeesWithoutAPurchase_AreNotFree()
+    {
+        var item = From(Option("reforge", cost: null, gain: 100)).Single();
+        item.Value!.UpfrontCost.Should().BeNull();
+        item.Summary.Should().Contain("Cost unknown.");
+    }
+
+    [Test]
     public void AFreeUpgrade_SaysSo()
         => InvestmentRecommendations.PaybackText(Option("a", 0, 100), PaybackCalculator.Of(0, null, 100, null))
             .Should().Be("You already have what it needs.");

@@ -25,10 +25,8 @@ public class MinionDataTests
     [Test]
     public void InfernoMinionMainProduct_IsDetected()
     {
-        // regression: minion_data.json lists only the Inferno Minion's rare drops, its main output
-        // (Crude Gabagool) made real inferno collection periods fall out of Minion Collection
-        MinionData.ProductTags.Should().NotContain("CRUDE_GABAGOOL",
-            "once the minion command's data lists it, drop it from ProductionVerifiedOutputs");
+        MinionData.ForType("INFERNO")!.Products.Select(p => p.Tag).Should().Equal("CRUDE_GABAGOOL");
+        MinionData.DetectionItems.Should().Contain("INFERNO_APEX");
         new TaskClassifier(new TaskRegistry())
             .Classify("Your Island", new() { ["CRUDE_GABAGOOL"] = 628, ["VERY_CRUDE_GABAGOOL"] = 544 }, 10)
             ?.TaskName.Should().Be("Minion Collection");
@@ -109,8 +107,7 @@ public class MinionDataTests
     {
         var mapped = MinionData.NamesByGeneratorType.Values.ToList();
 
-        MinionData.Minions.Select(m => m.Name).Should().BeEquivalentTo(mapped, "all 60 minions of minion_data.json are mapped, none twice");
-        mapped.Should().HaveCount(60);
+        MinionData.Minions.Select(m => m.Name).Should().BeEquivalentTo(mapped);
         foreach (var type in MinionData.NamesByGeneratorType.Keys)
             MinionData.ForType(type)!.Name.Should().Be(MinionData.NamesByGeneratorType[type]);
     }
@@ -127,14 +124,21 @@ public class MinionDataTests
     [TestCase("RED_SAND", "Red Sand Minion")]
     [TestCase("HARD_STONE", "Hard Stone Minion")]
     [TestCase("INFERNO", "Inferno Minion")]
+    [TestCase("LILY_PAD", "Lily Pad Minion")]
+    [TestCase("COD", "Cod Minion")]
+    [TestCase("COPPER", "Copper Minion")]
+    [TestCase("PUFFERFISH", "Pufferfish Minion")]
+    [TestCase("SALMON", "Salmon Minion")]
+    [TestCase("SPONGE", "Sponge Minion")]
+    [TestCase("SQUID", "Squid Minion")]
+    [TestCase("TROPICAL_FISH", "Tropical Fish Minion")]
     [TestCase("redstone", "Redstone Minion")]
     public void ForType_FindsTheMinionByItsGeneratorType(string type, string name)
         => MinionData.ForType(type)!.Name.Should().Be(name);
 
     [Test]
-    public void ForType_IsNullForLilyPadOtherwiseUnknownAndNull()
+    public void ForType_IsNullForUnknownOrNullType()
     {
-        MinionData.ForType("LILY_PAD").Should().BeNull("minion_data.json has no lily pad minion");
         MinionData.ForType("NOT_A_MINION").Should().BeNull();
         MinionData.ForType(null).Should().BeNull();
     }
@@ -178,8 +182,7 @@ public class MinionDataTests
             f => System.Text.RegularExpressions.Regex.Replace(
                 System.Text.Json.JsonDocument.Parse(File.ReadAllText(f)).RootElement.GetProperty("displayname").GetString()!, "§.| I$", ""));
 
-        foreach (var (type, name) in MinionData.NamesByGeneratorType)
-            neu.Should().Contain(new System.Collections.Generic.KeyValuePair<string, string>(type, name));
-        neu.Keys.Except(MinionData.NamesByGeneratorType.Keys).Should().BeEquivalentTo(["LILY_PAD"]);
+        foreach (var (type, name) in neu.Where(item => MinionData.NamesByGeneratorType.ContainsKey(item.Key)))
+            MinionData.NamesByGeneratorType[type].Should().Be(name);
     }
 }

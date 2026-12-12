@@ -79,7 +79,7 @@ public class ExtractedInfo
     public TaskSession? CurrentSession { get; set; }
     /// <summary>
     /// Coins currently in the players purse, parsed from the sidebar scoreboard.
-    /// 0 when not yet known (e.g. never seen in skyblock). -1 while outside skyblock.
+    /// Defaults to 0 until observed. The purse timestamp distinguishes an observed zero. -1 while outside SkyBlock.
     /// </summary>
     [Key(24)]
     public long Purse { get; set; }
@@ -342,6 +342,7 @@ public class ExtractedInfo
         MinionScans = extractedInfo.MinionScans == null ? new() : extractedInfo.MinionScans.ToDictionary(c => c.Key, c => new MinionScanPass(c.Value));
         AuctionSlots = extractedInfo.AuctionSlots == null ? new() : extractedInfo.AuctionSlots.ToDictionary(c => c.Key, c => new AuctionSlotsReading(c.Value));
         ObservedBazaarOrderLimit = extractedInfo.ObservedBazaarOrderLimit;
+        BazaarOrderLimitPending = extractedInfo.BazaarOrderLimitPending;
         ForgeSlots = extractedInfo.ForgeSlots == null ? new() : extractedInfo.ForgeSlots.ToDictionary(c => c.Key, c => new ForgeSlotsReading(c.Value));
         HotmTiers = extractedInfo.HotmTiers == null ? new() : extractedInfo.HotmTiers.ToDictionary(c => c.Key, c => new HotmTierReading(c.Value));
         Bank = extractedInfo.Bank == null ? new() : extractedInfo.Bank.ToDictionary(c => c.Key, c => new BankReading(c.Value));
@@ -563,8 +564,7 @@ public class ExtractedInfo
     [Key(95)]
     public Dictionary<Guid, AuctionSlotsReading> AuctionSlots { get; set; } = new();
     /// <summary>
-    /// The Bazaar order limit the player is known to have (14 without the Community Shop upgrade, 21 with it), null while unknown. Key 96 stays reserved.
-    /// Nothing writes it yet: no menu or chat sample shows the limit (see <c>BazaarSlots</c>); the advisor reads it once a parser does.
+    /// The account's Bazaar order limit (14, 21 or 28) read from the Community Shop. Null while unknown. Key 96 stays reserved.
     /// </summary>
     [Key(97)]
     public int? ObservedBazaarOrderLimit { get; set; }
@@ -601,6 +601,9 @@ public class ExtractedInfo
     /// </summary>
     [Key(114)]
     public DateTime LastCoinSourceAt { get; set; }
+    /// <summary>The order limit granted by a Bazaar Flipper upgrade underway for this account, until its completion is seen.</summary>
+    [Key(115)]
+    public int? BazaarOrderLimitPending { get; set; }
 }
 
 /// <summary>

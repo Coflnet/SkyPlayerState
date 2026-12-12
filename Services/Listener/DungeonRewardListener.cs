@@ -274,12 +274,12 @@ public class DungeonRewardListener : UpdateListener
                 var previousCompletion = args.currentState.ExtractedInfo.LastDungeonRunCompletedAt;
                 if (HandleFloorHeader(args, header)
                     && (!Tasks.DungeonRewardAttribution.IsFloorZone(args.currentState.ExtractedInfo.CurrentLocation)
-                        || RunLengthCredit.BelongsToPreviousRun(args.currentState.ExtractedInfo, "dungeon:", DateTime.UtcNow)))
+                        || RunLengthCredit.BelongsToPreviousRun(args.currentState.ExtractedInfo, "dungeon:", UpdateClock.Now(args))))
                 {
                     // a header that lands right after a direct requeue ended the previous run, not the new one
                     if (Tasks.DungeonRewardAttribution.IsFloorZone(args.currentState.ExtractedInfo.CurrentLocation))
                         args.currentState.ExtractedInfo.LastDungeonRunCompletedAt = previousCompletion;
-                    await RunLengthCredit.TryCredit(args, "dungeon:", DateTime.UtcNow, Logger);
+                    await RunLengthCredit.TryCredit(args, "dungeon:", UpdateClock.Now(args), Logger);
                 }
                 continue;
             }
@@ -311,7 +311,7 @@ public class DungeonRewardListener : UpdateListener
             zone = $"The Catacombs ({(header.Groups[1].Success ? "M" : "F")}{number})";
         }
         var info = args.currentState.ExtractedInfo;
-        var now = DateTime.UtcNow;
+        var now = UpdateClock.Now(args);
         var key = args.msg.PlayerId ?? args.currentState.PlayerId ?? string.Empty;
         // persisted (shared by all pods) check: a run was already completed in this very stay a moment ago. The time limit
         // keeps runs counting when requeues are not seen as a new stay (scoreboard without server id).
@@ -441,7 +441,7 @@ public class DungeonRewardListener : UpdateListener
             // a reward chest viewed inside the tier zone means the run was won, the same signal as "KUUDRA DOWN!"
             // (which does not always reach us); at Croesus' hub it is just a claim and completes nothing
             if (Tasks.KuudraRewardAttribution.IsTierZone(info.CurrentLocation))
-                info.LastKuudraRunCompletedAt = DateTime.UtcNow;
+                info.LastKuudraRunCompletedAt = UpdateClock.Now(args);
             RememberKuudraChest(args, chest);
             return;
         }

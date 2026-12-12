@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Coflnet.Sky.PlayerState.Models;
+using Coflnet.Sky.PlayerState.Services;
 
 namespace Coflnet.Sky.PlayerState.Tasks;
 
@@ -43,12 +45,14 @@ public sealed class PlayerTaskContext
     public Task<TaskParams> Parameters() => parameters.Value;
 
     /// <summary>
-    /// The purse from the scoreboard: 0 means never seen and -1 outside SkyBlock (see
-    /// <see cref="ExtractedInfo.Purse"/>), both unknown.
+    /// The most recent purse reading on the current profile. A timestamp distinguishes an observed zero
+    /// from a missing reading in older state.
     /// </summary>
     public static long? PurseOf(StateObject state)
     {
-        var purse = state?.ExtractedInfo?.Purse ?? 0;
-        return purse > 0 ? purse : null;
+        var purse = state?.ExtractedInfo?.Purse ?? -1;
+        var seenAt = state?.DataReceivedAt?.GetValueOrDefault(ReceivedAtGuard.Purse) ?? default;
+        var switchedAt = ReceivedAtGuard.LastProfileSwitch(state);
+        return seenAt >= switchedAt && (purse > 0 || purse == 0 && seenAt != default) ? purse : null;
     }
 }

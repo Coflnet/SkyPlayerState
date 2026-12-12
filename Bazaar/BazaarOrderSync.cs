@@ -83,7 +83,7 @@ public class BazaarOrderSync(HttpClient client)
     };
 
     /// <summary>What the server last accepted for a player: hashes of open and closed orders plus when the full set was last sent.</summary>
-    private sealed record SyncedView(HashSet<long> Open, HashSet<long> Closed, DateTime FullSentAt);
+    private sealed record SyncedView(Guid ProfileId, HashSet<long> Open, HashSet<long> Closed, DateTime FullSentAt);
 
     internal static void ResetSyncCache() => lastSynced.Clear();
 
@@ -193,7 +193,9 @@ public class BazaarOrderSync(HttpClient client)
         var offers = args.currentState.BazaarOffers.Concat(args.currentState.ClosedBazaarOffers ?? new())
             .Where(o => o != null && (!o.ClosedAt.HasValue || o.ClosedAt >= args.msg.ReceivedAt.AddDays(-7)))
             .DistinctBy(o => (o.Created, o.IsSell, o.ItemName)).ToList();
-        foreach (var offer in offers.Where(o => string.IsNullOrWhiteSpace(o.ItemTag)))
+        var parked = args.currentState.InactiveBazaarOrders?.Values.SelectMany(v => v.Open)
+            .Where(o => o != null && !o.ClosedAt.HasValue).ToList() ?? [];
+        foreach (var offer in offers.Concat(parked).Where(o => string.IsNullOrWhiteSpace(o.ItemTag)))
             offer.ItemTag = await BazaarOrderListener.GetTagForName(args, offer.ItemName);
         // An item name the search still can't resolve (see GetTagForName) must never be posted with
         // a blank item id - drop it from this sync rather than sending a garbage order book entry.
@@ -216,7 +218,8 @@ public class BazaarOrderSync(HttpClient client)
             (order.ClosedAt.HasValue ? closed : open).Add(hash);
         var receivedAt = args.msg.ReceivedAt;
         lastSynced.TryGetValue(syncKey, out var previous);
-        var full = previous == null || receivedAt - previous.FullSentAt >= FullResendInterval;
+        var profile = args.currentState.ExtractedInfo.CurrentProfileId;
+        var full = previous == null || previous.ProfileId != profile || receivedAt - previous.FullSentAt >= FullResendInterval;
         if (!full && previous.Open.SetEquals(open) && closed.IsSubsetOf(previous.Closed))
         {
             OrderSyncs.WithLabels("skipped").Inc();
@@ -225,9 +228,15 @@ public class BazaarOrderSync(HttpClient client)
         }
         if (!full)
             orders = fingerprints.Where(f => !f.Order.ClosedAt.HasValue || !previous.Closed.Contains(f.Hash)).Select(f => f.Order).ToList();
+        // Preserve other profiles' order identities without claiming to have observed their fill counts.
+        var retained = parked.Where(o => !string.IsNullOrWhiteSpace(o.ItemTag))
+            .Select(o => new { ItemId = o.ItemTag, Timestamp = o.Created, o.IsSell }).ToList();
+        // An older server would delete missing orders. Use its registration fallback on 404 instead.
+        var incomplete = retained.Count != parked.Count;
+        var route = retained.Count > 0 ? "OrderBook/player/profiles" : "OrderBook/player";
         var observation = new {
             args.msg.UserId, PlayerName = args.currentState.McInfo.Name,
-            Timestamp = args.msg.ReceivedAt, Orders = orders
+            Timestamp = args.msg.ReceivedAt, Orders = orders, RetainedOrders = retained
         };
         logger.LogDebug("Synchronizing personal Bazaar view for {UserId}/{PlayerName}: {OrderCount} orders at {ObservedAt:o}",
             args.msg.UserId, observation.PlayerName, orders.Count, observation.Timestamp);
@@ -236,10 +245,11 @@ public class BazaarOrderSync(HttpClient client)
         try
         {
         await Retry(async () => {
-            using var response = await client.PostAsJsonAsync("OrderBook/player", observation);
-            if (response.StatusCode == HttpStatusCode.NotFound)
+            // An incomplete list of retained identities would close real orders on another profile.
+            using var response = incomplete ? null : await client.PostAsJsonAsync(route, observation);
+            if (response == null || response.StatusCode == HttpStatusCode.NotFound)
             {
-                logger.LogDebug("Using legacy Bazaar registration for {UserId}; personal reconciliation endpoint is unavailable", args.msg.UserId);
+                logger.LogDebug("Using legacy Bazaar registration for {UserId}; personal reconciliation unavailable", args.msg.UserId);
                 // Older SkyBazaar instances support registration but not full reconciliation.
                 foreach (var order in orders.Where(o => !o.IsExpired))
                 {
@@ -257,7 +267,8 @@ public class BazaarOrderSync(HttpClient client)
             throw; // nothing is recorded, so the next view sends again
         }
         OrderSyncs.WithLabels("sent").Inc();
-        lastSynced[syncKey] = new SyncedView(open, closed, full ? receivedAt : previous.FullSentAt);
+        if (incomplete) return; // Retry reconciliation on the next view even if the active orders are unchanged.
+        lastSynced[syncKey] = new SyncedView(profile, open, closed, full ? receivedAt : previous.FullSentAt);
         SweepCache(receivedAt);
     }
 }

@@ -6,8 +6,10 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Coflnet.Sky.Api.Client.Api;
 using Coflnet.Sky.PlayerState.Models;
 using Coflnet.Sky.PlayerState.Services.Gear;
+using Coflnet.Sky.PlayerState.Tasks;
 
 namespace Coflnet.Sky.PlayerState.Recommendations;
 
@@ -17,13 +19,15 @@ namespace Coflnet.Sky.PlayerState.Recommendations;
 /// <see cref="IMeasuredGearEffects"/>): an effect applies when the player's current gear for the task has exactly its "from"
 /// values (or its "to" values, then the inverse direction with the inverted ratio), and is worth
 /// <c>personalRate × (ratio − 1)</c>. Only improvements (ratio &gt; 1) and only additions or swaps, never removing a part on its
-/// own (parts of a swapped piece go with it; enchants both pieces share are not in the change and not priced). Gems
-/// are not part of the change keys, so there is no gem advice. Cost from <see cref="ModifierCost"/>. At most
+/// own (parts of a swapped piece go with it; shared modifiers are not part of the change). Gem replacements use the
+/// observed slot. A gem in an otherwise empty slot is only suggested when that exact target piece is part of the swap.
+/// Cost from <see cref="ModifierCost"/>. At most
 /// <see cref="MaxPerTask"/> options per task, best payback first. Basis <see cref="Basis"/>.
 /// </summary>
-public class ModifierInvestmentSource(IMeasuredGearEffects effects) : IInvestmentSource
+public class ModifierInvestmentSource(IMeasuredGearEffects effects, IPricesApi? pricesApi = null) : IInvestmentSource
 {
     public const int MaxPerTask = 3;
+    private const int MaxPetQuotes = 6;
     public const string Basis = "measured-effect";
     /// <summary>Effects measured over at least this many players are high confidence (below 5 they are rounded and low).</summary>
     internal const int HighConfidencePlayers = 10;
@@ -34,43 +38,76 @@ public class ModifierInvestmentSource(IMeasuredGearEffects effects) : IInvestmen
         if (targets.Count == 0)
             return [];
         var pricing = await InvestmentPricing.For(ctx);
-        var options = new List<InvestmentOption>();
-        foreach (var target in targets)
-        {
-            ct.ThrowIfCancellationRequested();
-            options.AddRange(ForTarget(target, ctx, pricing));
-        }
-        return options;
+        var candidates = targets.SelectMany(target => ForTarget(target, ctx)).ToList();
+        var pets = candidates.OrderByDescending(c => c.Gain).SelectMany(c => c.Steps)
+            .Where(s => s.Component == "pet").Select(s => PetVariant.Parse(s.To)).OfType<PetVariant>()
+            .Distinct().Where(p => p.SingleLevel && !p.IsOwned(ctx)).Take(MaxPetQuotes);
+        var quotes = await PetQuotes(pets, ct);
+        return candidates.GroupBy(c => c.Target.TaskName)
+            .SelectMany(group => InvestmentRanking.Order(group.Select(c => Option(c, pricing, ctx, quotes))).Take(MaxPerTask))
+            .ToList();
     }
 
-    private IEnumerable<InvestmentOption> ForTarget(UpgradeTarget target, RecommendationContext ctx, InvestmentPricing pricing)
+    private IEnumerable<Candidate> ForTarget(UpgradeTarget target, RecommendationContext ctx)
     {
         var measured = effects.For(target.TaskName);
         if (measured.Count == 0 || PlayerGearParts.Of(ctx, target.TaskName) is not { } gear)
-            return [];
-        var options = measured.Select(e => Option(e, target, gear, pricing)).OfType<InvestmentOption>();
-        return InvestmentRanking.Order(options).Take(MaxPerTask).ToList();
+            yield break;
+        foreach (var effect in measured)
+        {
+            if (Upgrade(effect, gear) is not { } upgrade)
+                continue;
+            var gain = target.Rate * (upgrade.Ratio - 1);
+            if (double.IsFinite(gain) && gain >= GearSetupInvestmentSource.MinGain)
+                yield return new Candidate(target, gear, effect, upgrade.Steps, upgrade.Ratio, gain);
+        }
     }
 
-    private static InvestmentOption? Option(GearModifierEffect effect, UpgradeTarget target, PlayerGearParts gear, InvestmentPricing pricing)
+    private sealed record Candidate(UpgradeTarget Target, PlayerGearParts Gear, GearModifierEffect Effect,
+        List<ModifierStep> Steps, double Ratio, double Gain);
+
+    private async Task<Dictionary<PetVariant, PetQuote?>> PetQuotes(IEnumerable<PetVariant> pets, CancellationToken ct)
     {
-        if (Upgrade(effect, gear) is not { } upgrade)
-            return null;
-        var gain = target.Rate * (upgrade.Ratio - 1);
-        if (!double.IsFinite(gain) || gain < GearSetupInvestmentSource.MinGain)
-            return null;
-        var purchases = upgrade.Steps.Select(s => ModifierCost.Of(s, pricing)).ToList();
+        ct.ThrowIfCancellationRequested();
+        if (pricesApi == null)
+            return new();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(1));
+        var quotes = await Task.WhenAll(pets.Select(async pet =>
+            (Pet: pet, Price: await pet.BuyPrice(pricesApi, timeout.Token))));
+        ct.ThrowIfCancellationRequested();
+        return quotes.ToDictionary(q => q.Pet, q => q.Price);
+    }
+
+    private static InvestmentOption Option(Candidate candidate, InvestmentPricing pricing, RecommendationContext ctx,
+        Dictionary<PetVariant, PetQuote?> quotes)
+    {
+        var (target, gear, effect, steps, ratio, gain) = candidate;
+        var rarity = steps.Any(s => s.Component == "tool") ? null : gear.ToolRarity;
+        var pet = steps.Where(s => s.Component == "pet").Select(s => PetVariant.Parse(s.To)).FirstOrDefault();
+        var quote = pet == null ? null : quotes.GetValueOrDefault(pet);
+        var purchases = steps.Select(s => s.Component == "pet" && pet != null
+            ? ModifierCost.Pet(pet, pet.IsOwned(ctx), quote?.Price)
+            : ModifierCost.Of(s, pricing, rarity)).ToList();
+        var items = purchases.SelectMany(p => p.Items).Select(i => pricing.Item(i.Tag, "Measured upgrade", i.Price)).ToList();
+        if (pet != null && items.FirstOrDefault(i => i.ItemTag == pet.Tag) is { } petItem)
+            petItem.Source = new ItemSource
+            {
+                Text = quote == null ? $"Search for {pet.Name}" : $"View a matching level 100 listing (~{PassiveBudget.Coins(quote.Price)})",
+                Click = quote == null ? $"/ahs {petItem.Name}" : $"/viewauction {quote.AuctionId}"
+            };
         return new InvestmentOption
         {
-            Id = InvestmentIds.Bounded($"{ModifierUpgradeProvider.Kind}:{target.TaskName}:", StepsId(upgrade.Steps)),
+            Id = InvestmentIds.Bounded($"{ModifierUpgradeProvider.Kind}:{target.TaskName}:", StepsId(steps)),
             TaskName = target.TaskName,
             Title = string.Join(" + ", purchases.Select(p => p.Text)),
-            Summary = Summary(effect, upgrade.Ratio, target.TaskName),
-            Items = purchases.SelectMany(p => p.Items).Select(i => pricing.Item(i.Tag, "Measured upgrade", i.Price)).ToList(),
+            Summary = Summary(effect, ratio, target.TaskName) + (pet is { SingleLevel: false }
+                ? " The measurements group different pet levels, so the gain for a specific pet and its payback are unknown." : ""),
+            Items = items,
             Cost = InvestmentPricing.Total(purchases.Select(p => p.Cost)),
             DeltaCoinsPerHour = gain,
             ActiveHoursPerWeek = ActiveHours.PerWeek(target.Estimate),
-            Confidence = Confidence(effect, target, pricing),
+            Confidence = pet is { SingleLevel: false } ? "low" : Confidence(effect, target, pricing),
             Basis = Basis,
             DataSeenAt = gear.SeenAt
         };
@@ -88,7 +125,8 @@ public class ModifierInvestmentSource(IMeasuredGearEffects effects) : IInvestmen
             return null;
         var ratio = forward ? effect.Ratio : 1 / effect.Ratio;
         var moves = changes.Select(c => forward ? new Move(c.Component, c.From, c.To) : new Move(c.Component, c.To, c.From)).ToList();
-        if (ratio <= 1 || moves.Any(m => m.To == null && !IsSwappedAway(m.Component, moves)))
+        if (ratio <= 1 || moves.Any(m => (m.To == null || m.From == null && m.Component.Contains(".gems.", StringComparison.Ordinal))
+            && !IsPieceSwapped(m.Component, moves)))
             return null;
         return (moves.Where(m => m.To != null).Select(m => new ModifierStep(m.Component, m.From, m.To!)).ToList(), ratio);
     }
@@ -105,8 +143,16 @@ public class ModifierInvestmentSource(IMeasuredGearEffects effects) : IInvestmen
         return null;
     }
 
-    private static bool IsSwappedAway(string component, List<Move> moves)
-        => SwapOf(component) is { } swap && moves.Any(m => m.Component == swap && m.To != null);
+    private static bool IsPieceSwapped(string component, List<Move> moves)
+    {
+        var swap = SwapOf(component);
+        var move = moves.FirstOrDefault(m => m.Component == swap && m.To != null);
+        if (move == null || swap == "tool")
+            return move != null;
+        var slots = swap == "armor" ? GearSnapshot.ArmorSlots : GearSnapshot.EquipmentSlots;
+        var index = Array.IndexOf(slots, component.Split('.')[0]);
+        return move.From?.Split(',').ElementAtOrDefault(index) != move.To!.Split(',').ElementAtOrDefault(index);
+    }
 
     /// <summary>The swap component of the piece a part belongs to ("helmet.enchants.x" → "armor"), null for a whole piece.</summary>
     internal static string? SwapOf(string component)
@@ -155,6 +201,8 @@ public sealed class PlayerGearParts
 
     /// <summary>The oldest read time of the gear groups (armor, equipment, tool, pet) that are known.</summary>
     public DateTime? SeenAt { get; }
+
+    internal string? ToolRarity => gear.Slots.GetValueOrDefault(GearSnapshot.Tool)?.Rarity;
 
     /// <summary>
     /// The task's current gear (<see cref="TaskGear"/>) narrowed to the task's category like an observation, null when nothing

@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using AwesomeAssertions;
+using Coflnet.Sky.PlayerName.Client.Api;
 using Coflnet.Sky.PlayerState.Models;
 using Coflnet.Sky.PlayerState.Recommendations;
 using Coflnet.Sky.PlayerState.Services;
@@ -31,7 +32,7 @@ public class RecommendationControllerUntilTests
         var focus = new RecommendationFocusService(engine, contexts, new InMemoryFocusSessionStore(), null, time);
         termStart = Now.AddDays(35);
         derpy = new StubDerpy(new DerpyOutlook(DerpyStatus.Scheduled, 536, termStart, termStart.AddHours(124)));
-        controller = new RecommendationController(engine, focus, prefs, persistence.Object, time, derpy);
+        controller = new RecommendationController(engine, focus, prefs, persistence.Object, time, derpy, Mock.Of<IPlayerNameApi>());
     }
 
     private static RecommendationPreferenceUpdate Until(string until = "derpy") => new() { Until = until };

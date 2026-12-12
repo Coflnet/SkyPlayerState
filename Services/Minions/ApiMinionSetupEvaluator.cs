@@ -38,10 +38,14 @@ public sealed class ApiMinionSetupEvaluator(IMinionApiAsync api, ILogger<ApiMini
     private static MinionSetupInput Input(MinionSetupQuery q)
         => new(q.Id, q.GeneratorTag, q.Tier, q.Fuel, q.Upgrades.ToList(), q.Shipping);
 
-    internal static MinionSetupEstimate Map(MinionSetupResult result) => new(
-        result.Id, result.Known, result.CoinsPerHour,
-        (result.Options ?? []).Select(Map).ToList(),
-        (result.Replacements ?? []).Select(Map).ToList());
+    internal static MinionSetupEstimate Map(MinionSetupResult result)
+    {
+        if (result.UnreliableFigure == true || result.UnpricedFuel == true || result.UnknownItems is { Count: > 0 })
+            return new(result.Id, result.Known, null, [], []);
+        return new(result.Id, result.Known, result.CoinsPerHour,
+            (result.Options ?? []).Select(Map).ToList(),
+            (result.Replacements ?? []).Select(Map).ToList());
+    }
 
     private static MinionSetupChange Map(MinionSetupOption o)
         => new(o.Kind, o.Tag, o.Name, o.Replaces, o.ItemCost, o.DeltaCoinsPerHour, o.PaybackHours, o.Recurring);

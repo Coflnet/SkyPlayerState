@@ -179,6 +179,26 @@ public class PlacedMinionListenerTests
     }
 
     [Test]
+    public async Task DelayedTabAndMenuCannotPopulateTheNewProfilesMinions()
+    {
+        var (args, state) = Args();
+        var next = Guid.NewGuid();
+        var profiles = new ProfileSwitchListener();
+        await profiles.Process(new MockedUpdateArgs { currentState = state,
+            msg = new UpdateMessage { Kind = UpdateMessage.UpdateKind.CHAT, ReceivedAt = args.msg.ReceivedAt.AddSeconds(5),
+                ChatBatch = ["You are playing on profile: Pear", "Profile ID: " + next] } });
+        var minions = new PlacedMinionListener();
+        await minions.Process(args);
+        args.msg.Kind = UpdateMessage.UpdateKind.Tab;
+        args.msg.Tab = ["Profile: Apple", "Minions: 1/30"];
+        await profiles.Process(args);
+        await minions.Process(args);
+        state.ExtractedInfo.CurrentProfileId.Should().Be(next);
+        state.ExtractedInfo.MinionCounts.Should().NotContainKey(next);
+        state.ExtractedInfo.MinionsSeenAt.Should().NotContainKey(next);
+    }
+
+    [Test]
     public async Task TabUpdate_StoresTheMinionCountOfTheProfile()
     {
         var (args, state) = Args();

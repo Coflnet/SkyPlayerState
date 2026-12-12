@@ -398,6 +398,35 @@ public class RecommendationEngineTests
         act.Should().Throw<ArgumentException>();
     }
 
+    [Test]
+    public async Task BazaarChangesRefreshOnlySlotAdviceUntilTheProfileChanges()
+    {
+        var provider = new StubProvider(Kind("task", needsTaskList: true)).Returning(Item("task", "work", RecommendationTypes.ActiveTask));
+        var (engine, contexts, _, _) = Engine(provider, new BazaarSlotProvider());
+        var state = contexts.States[Player];
+        state.BazaarObservedProfileId = state.ExtractedInfo.CurrentProfileId = Guid.NewGuid();
+        var original = await engine.GetPlan(Player, default);
+        original.Scans.Should().ContainSingle(i => i.Id == BazaarSlotProvider.ScanId);
+        state.BazaarObservedAt = Now.AddSeconds(-4);
+        var fresh = await engine.GetPlanWithin(Player, state, TimeSpan.Zero, default);
+        fresh.Scans.Should().BeEmpty();
+        fresh.Checklist.Single().Title.Should().Contain("21");
+        state.BazaarOffers.Add(new() { ItemTag = "COAL", Created = Now });
+        state.ExtractedInfo.ObservedBazaarOrderLimit = 14;
+        var limited = await engine.GetPlan(Player, default);
+        limited.Checklist.Should().Contain(i => i.Id == BazaarSlotProvider.UpgradeId);
+        limited.Checklist.Single(i => i.Id == BazaarSlotProvider.FillId).Title.Should().Contain("13");
+        state.ExtractedInfo.BazaarOrderLimitPending = 21;
+        var pending = await engine.GetPlan(Player, default);
+        pending.Checklist.Should().NotContain(i => i.Id == BazaarSlotProvider.UpgradeId);
+        pending.ActiveTask.Id.Should().Be("task:work");
+        original.Scans.Should().ContainSingle("refresh must not mutate the cached plan");
+        provider.Runs.Should().Be(1);
+        state.DataReceivedAt[Services.ReceivedAtGuard.ProfileSwitch] = Now;
+        await engine.GetPlan(Player, default);
+        provider.Runs.Should().Be(2);
+    }
+
     /// <summary>Task values include the bonuses of the events running now: a plan from before an event ended must not be reused.</summary>
     [Test]
     public async Task PlanCache_IsNotReused_OnceTheRunningEventsChange()
@@ -814,6 +843,9 @@ public class RecommendationEngineTests
         stale.ActiveTask.Id.Should().Be("task:mithril");
         stale.ProviderStatus.Should().NotContain(s => s.State == ProviderStates.Pending, "nothing is left to calculate for the chat view");
         stale.ProviderStatus.Single(s => s.Kinds.Contains("task")).State.Should().Be(ProviderStates.Ok);
+        var web = await engine.GetPlanWithin(Player, null, TimeSpan.Zero, default, reportRefresh: true);
+        web.ActiveTask.Id.Should().Be("task:mithril");
+        web.ProviderStatus.Single(s => s.Kinds.Contains("task")).State.Should().Be(ProviderStates.Pending);
         tasks.Runs.Should().Be(2, "the refined build started in the background");
 
         release.SetResult([Item("task", "gold", RecommendationTypes.ActiveTask)]);
@@ -875,14 +907,18 @@ public class RecommendationEngineTests
         plan.ProviderStatus.Should().NotContain(s => s.State == ProviderStates.Pending);
     }
 
-    [Test]
-    public async Task PartialPlan_AfterAProfileSwitch_BorrowsNothingFromTheOtherProfilesPlan()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Plan_AfterAProfileOrNameOwnerChange_NeverReusesThePreviousPlan(bool newOwner)
     {
         var slots = new StubProvider(Kind("forge")).Returning(Item("forge", "fill", oneOff: 50_000));
         var tasks = new StubProvider(Kind("task", needsTaskList: true)).Returning(Item("task", "mithril", RecommendationTypes.ActiveTask));
         var (engine, contexts, _, _) = Engine(slots, tasks);
         await engine.GetPlan(Player, default);
-        contexts.States[Player].ExtractedInfo.CurrentProfileId = Guid.NewGuid(); // switched profile
+        if (newOwner)
+            contexts.States[Player] = State(Guid.NewGuid()); // same name, neither profile known
+        else
+            contexts.States[Player].ExtractedInfo.CurrentProfileId = Guid.NewGuid();
         slots.Returning(Item("forge", "fill"));
         tasks.Body = (_, _) => new TaskCompletionSource<IReadOnlyList<Recommendation>>().Task;
 

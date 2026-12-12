@@ -42,15 +42,10 @@ public static class MinionData
     /// </summary>
     public static IReadOnlySet<string> DetectionItems => LazyDetectionItems.Value;
 
-    /// <summary>
-    /// Minion outputs that minion_data.json does not list but production "Your Island" periods
-    /// show being collected (Profit summary logs 2026-09-27): the Inferno Minion's main product
-    /// (Crude Gabagool and its compacted form - the json only has its rare drops) and the
-    /// Corrupt Soil upgrade outputs of mob minions.
-    /// </summary>
+    /// <summary>Additional drops enabled by Inferno fuel or the Corrupt Soil upgrade.</summary>
     internal static readonly HashSet<string> ProductionVerifiedOutputs =
     [
-        "CRUDE_GABAGOOL", "VERY_CRUDE_GABAGOOL",
+        "CAPSAICIN_EYEDROPS", "CHILI_PEPPER", "INFERNO_VERTEX", "INFERNO_APEX", "REAPER_PEPPER", "GABAGOOL_THE_FISH",
         "CORRUPTED_FRAGMENT", "SULPHUR_ORE", "ENCHANTED_SULPHUR",
     ];
 
@@ -76,8 +71,7 @@ public static class MinionData
 
     /// <summary>
     /// minion_data.json name of each generator type ("REDSTONE_GENERATOR_9" is type "REDSTONE"). Source: the displayname
-    /// of the <c>*_GENERATOR_1.json</c> item files of NotEnoughUpdates-REPO (upstream/master, 2026-12-07) without the
-    /// "Minion I" tier. NEU lists a Lily Pad minion that minion_data.json lacks, so it has no entry (<see cref="ForType"/> is null).
+    /// of the tier I items in NotEnoughUpdates-REPO and Hypixel's public SkyBlock item catalog.
     /// </summary>
     internal static readonly IReadOnlyDictionary<string, string> NamesByGeneratorType = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
@@ -96,6 +90,9 @@ public static class MinionData
         ["SKELETON"] = "Skeleton Minion", ["SLIME"] = "Slime Minion", ["SNOW"] = "Snow Minion", ["SPIDER"] = "Spider Minion",
         ["SPRUCE"] = "Spruce Minion", ["SUGAR_CANE"] = "Sugar Cane Minion", ["SUNFLOWER"] = "Sunflower Minion", ["TARANTULA"] = "Tarantula Minion",
         ["VAMPIRE"] = "Vampire Minion", ["VOIDLING"] = "Voidling Minion", ["WHEAT"] = "Wheat Minion", ["ZOMBIE"] = "Zombie Minion",
+        ["COD"] = "Cod Minion", ["COPPER"] = "Copper Minion", ["LILY_PAD"] = "Lily Pad Minion",
+        ["PUFFERFISH"] = "Pufferfish Minion", ["SALMON"] = "Salmon Minion", ["SPONGE"] = "Sponge Minion",
+        ["SQUID"] = "Squid Minion", ["TROPICAL_FISH"] = "Tropical Fish Minion",
     };
 
     private static readonly Lazy<Dictionary<string, Minion>> LazyByType = new(() => NamesByGeneratorType
@@ -128,34 +125,28 @@ public static class MinionData
 }
 
 /// <summary>
-/// Maps a minion's RAW product tag to its "compacted"/enchanted forms - the items a player actually
-/// collects when they craft the raw drops into their enchanted/block tier before selling (the minion
-/// command only tracks the raw production rate, but a player's inventory/collection log sees the
-/// compacted items instead). Verified against
-/// <c>NotEnoughUpdates-REPO/items/&lt;TAG&gt;.json</c> (see <c>MinionData.EnchantedForms.Tests.cs</c>) -
-/// entries that turned out not to exist (ENCHANTED_COOKED_CHICKEN, ENCHANTED_COOKED_BEEF,
-/// ENCHANTED_CHILI_PEPPER) were dropped rather than guessed at. ENCHANTED_WHEAT and
-/// ENCHANTED_SUNFLOWER are missing from that repo but are real production tags (seen in the
-/// "Profit summary" logs 2026-09-27) - see <see cref="ProductionVerified"/>. A raw tag with no entry here either has no enchanted form (e.g. RED_ROSE, YELLOW_FLOWER)
-/// or is tracked as itself only (the INFERNO_*/HEMOVIBE/GABAGOOL_THE_FISH/REAPER_PEPPER/
-/// CAPSAICIN_EYEDROPS group, and now CHILI_PEPPER) - either way <see cref="MinionData"/>
-/// already includes the raw tag itself in DetectionItems, so no entry is needed for those.
+/// Maps raw minion drops to compacted items observed in collections. Item IDs are verified against
+/// NotEnoughUpdates-REPO, Hypixel's item catalog, or production collection records.
 /// </summary>
 internal static class EnchantedForms
 {
     /// <summary>
-    /// Tags that are absent from NotEnoughUpdates-REPO/items but occur in production periods, the
-    /// logs are the authority for what the collection tracking actually reports.
+    /// Tags independently verified in production periods or Hypixel's public SkyBlock item catalog.
     /// </summary>
-    internal static readonly HashSet<string> ProductionVerified = ["ENCHANTED_WHEAT", "ENCHANTED_SUNFLOWER"];
+    internal static readonly HashSet<string> ProductionVerified =
+    [
+        "ENCHANTED_WHEAT", "ENCHANTED_SUNFLOWER",
+        "ENCHANTED_COPPER_INGOT", "ENCHANTED_COPPER_BLOCK", "ENCHANTED_COOKED_PUFFERFISH",
+        "ENCHANTED_COOKED_TROPICAL_FISH", "ENCHANTED_INK_PUDDLE",
+    ];
 
     private static readonly Dictionary<string, string[]> Map = new(StringComparer.OrdinalIgnoreCase)
     {
         ["SLIME_BALL"] = ["ENCHANTED_SLIME_BALL", "ENCHANTED_SLIME_BLOCK"],
         ["RAW_FISH"] = ["ENCHANTED_RAW_FISH", "ENCHANTED_COOKED_FISH"],
         ["RAW_FISH:1"] = ["ENCHANTED_RAW_SALMON", "ENCHANTED_COOKED_SALMON"],
-        ["RAW_FISH:2"] = ["ENCHANTED_CLOWNFISH"],
-        ["RAW_FISH:3"] = ["ENCHANTED_PUFFERFISH"],
+        ["RAW_FISH:2"] = ["ENCHANTED_CLOWNFISH", "ENCHANTED_COOKED_TROPICAL_FISH"],
+        ["RAW_FISH:3"] = ["ENCHANTED_PUFFERFISH", "ENCHANTED_COOKED_PUFFERFISH"],
         ["INK_SACK:4"] = ["ENCHANTED_LAPIS_LAZULI", "ENCHANTED_LAPIS_LAZULI_BLOCK"],
         ["INK_SACK:3"] = ["ENCHANTED_COCOA"],
         ["LOG"] = ["ENCHANTED_OAK_LOG"],
@@ -180,7 +171,7 @@ internal static class EnchantedForms
         ["QUARTZ"] = ["ENCHANTED_QUARTZ", "ENCHANTED_QUARTZ_BLOCK"],
         ["CLAY_BALL"] = ["ENCHANTED_CLAY_BALL"],
         ["WOOL"] = ["ENCHANTED_WOOL"],
-        ["HARD_STONE"] = ["ENCHANTED_HARD_STONE"],
+        ["HARD_STONE"] = ["ENCHANTED_HARD_STONE", "CONCENTRATED_STONE"],
         ["MITHRIL_ORE"] = ["ENCHANTED_MITHRIL"],
         ["BROWN_MUSHROOM"] = ["ENCHANTED_BROWN_MUSHROOM", "ENCHANTED_HUGE_MUSHROOM_2"],
         ["RED_MUSHROOM"] = ["ENCHANTED_RED_MUSHROOM", "ENCHANTED_HUGE_MUSHROOM_1"],
@@ -206,7 +197,11 @@ internal static class EnchantedForms
         ["FLINT"] = ["ENCHANTED_FLINT"],
         ["PRISMARINE_SHARD"] = ["ENCHANTED_PRISMARINE_SHARD"],
         ["PRISMARINE_CRYSTALS"] = ["ENCHANTED_PRISMARINE_CRYSTALS"],
-        ["SPONGE"] = ["ENCHANTED_SPONGE"],
+        ["COPPER_INGOT"] = ["ENCHANTED_COPPER_INGOT", "ENCHANTED_COPPER_BLOCK"],
+        ["CRUDE_GABAGOOL"] = ["VERY_CRUDE_GABAGOOL"],
+        ["INK_SACK"] = ["ENCHANTED_INK_SACK", "ENCHANTED_INK_PUDDLE"],
+        ["SPONGE"] = ["ENCHANTED_SPONGE", "ENCHANTED_WET_SPONGE"],
+        ["WATER_LILY"] = ["ENCHANTED_WATER_LILY", "CONDENSED_WATER_LILY"],
         ["ROTTEN_FLESH"] = ["ENCHANTED_ROTTEN_FLESH"],
         ["BONE"] = ["ENCHANTED_BONE", "ENCHANTED_BONE_BLOCK"],
         ["STRING"] = ["ENCHANTED_STRING"],
@@ -225,7 +220,8 @@ internal static class EnchantedForms
         ["MUTTON"] = ["ENCHANTED_MUTTON", "ENCHANTED_COOKED_MUTTON"],
         ["POISONOUS_POTATO"] = ["ENCHANTED_POISONOUS_POTATO"],
         // CHILI_PEPPER -> ENCHANTED_CHILI_PEPPER does NOT exist - dropped, tracked as itself only.
-        ["DOUBLE_PLANT"] = ["ENCHANTED_SUNFLOWER"],
+        ["DOUBLE_PLANT"] = ["ENCHANTED_SUNFLOWER", "COMPACTED_SUNFLOWER"],
+        ["MOONFLOWER"] = ["ENCHANTED_MOONFLOWER", "COMPACTED_MOONFLOWER"],
     };
 
     /// <summary>Compacted/enchanted forms of <paramref name="rawTag"/>, or empty if it has none tracked.</summary>

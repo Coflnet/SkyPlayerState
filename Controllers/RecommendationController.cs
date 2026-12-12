@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Coflnet.Sky.PlayerName.Client.Api;
 using Coflnet.Sky.PlayerState.Models;
 using Coflnet.Sky.PlayerState.Recommendations;
 using Coflnet.Sky.PlayerState.Services;
@@ -14,7 +15,7 @@ namespace Coflnet.Sky.PlayerState.Controllers;
 /// <summary>
 /// What one player should do next for profit (prem+ feature; callers do the premium check). Every response is
 /// per player, so nothing may be cached (response caching is enabled in Startup).
-/// <c>playerId</c> is the Minecraft name: state is keyed by name, the uuid for preferences and focus comes from it.
+/// State is keyed by Minecraft name. State-backed requests also accept a Minecraft UUID and verify it against the state.
 /// </summary>
 [ApiController]
 [Route("[controller]")]
@@ -36,17 +37,19 @@ public class RecommendationController : ControllerBase
     private readonly RecommendationFocusService focus;
     private readonly IRecommendationPreferenceStore preferences;
     private readonly IPersistenceService persistence;
+    private readonly IPlayerNameApi names;
     private readonly TimeProvider time;
     private readonly IDerpySchedule derpy;
 
     public RecommendationController(RecommendationEngine engine, RecommendationFocusService focus,
-        IRecommendationPreferenceStore preferences, IPersistenceService persistence, TimeProvider time, IDerpySchedule derpy)
+        IRecommendationPreferenceStore preferences, IPersistenceService persistence, TimeProvider time, IDerpySchedule derpy, IPlayerNameApi names)
     {
         this.derpy = derpy;
         this.engine = engine;
         this.focus = focus;
         this.preferences = preferences;
         this.persistence = persistence;
+        this.names = names;
         this.time = time;
     }
 
@@ -65,7 +68,7 @@ public class RecommendationController : ControllerBase
         var player = await ResolvePlayer(playerId);
         if (player.Error != null)
             return player.Error;
-        return await engine.GetPlanWithin(playerId, player.State, PlanBudget, cancellationToken);
+        return await engine.GetPlanWithin(player.Name, player.State, PlanBudget, cancellationToken, reportRefresh: playerId != player.Name);
     }
 
     /// <summary>Every kind that can be snoozed or disabled.</summary>
@@ -116,7 +119,7 @@ public class RecommendationController : ControllerBase
         var player = await ResolvePlayer(playerId);
         if (player.Error != null)
             return player.Error;
-        await engine.ClearPreferences(playerId, player.Uuid);
+        await engine.ClearPreferences(player.Name, player.Uuid);
         await ForgetStoredFocus(player.Uuid);
         return await preferences.Get(player.Uuid);
     }
@@ -149,7 +152,7 @@ public class RecommendationController : ControllerBase
         var player = await ResolvePlayer(playerId);
         if (player.Error != null)
             return player.Error;
-        return await focus.Get(playerId, player.State, cancellationToken);
+        return await focus.Get(player.Name, player.State, cancellationToken);
     }
 
     /// <summary>
@@ -184,7 +187,7 @@ public class RecommendationController : ControllerBase
         var player = await ResolvePlayer(playerId);
         if (player.Error != null)
             return player.Error;
-        return await focus.Pin(playerId, player.State, pin.Kind, pin.ItemId, cancellationToken);
+        return await focus.Pin(player.Name, player.State, pin.Kind, pin.ItemId, cancellationToken);
     }
 
     /// <summary>Returns to the automatic focus.</summary>
@@ -197,7 +200,7 @@ public class RecommendationController : ControllerBase
         var player = await ResolvePlayer(playerId);
         if (player.Error != null)
             return player.Error;
-        return await focus.Unpin(playerId, player.State, cancellationToken);
+        return await focus.Unpin(player.Name, player.State, cancellationToken);
     }
 
     private async Task<ActionResult<RecommendationPreferences>> SetPreference(string playerId, string kind, string itemId,
@@ -215,7 +218,7 @@ public class RecommendationController : ControllerBase
         var current = await preferences.Get(player.Uuid);
         if (ExceedsRowCap(current, kind, itemId))
             return BadRequest($"at most {MaxPreferenceRows} preferences per player, clear some first");
-        await engine.SetPreference(playerId, player.Uuid, kind, itemId, update.Disabled, snoozeEnd.Until);
+        await engine.SetPreference(player.Name, player.Uuid, kind, itemId, update.Disabled, snoozeEnd.Until);
         await ForgetStoredFocus(player.Uuid);
         return await preferences.Get(player.Uuid);
     }
@@ -261,7 +264,7 @@ public class RecommendationController : ControllerBase
         var player = await ResolvePlayer(playerId);
         if (player.Error != null)
             return player.Error;
-        await engine.ClearPreference(playerId, player.Uuid, kind, itemId);
+        await engine.ClearPreference(player.Name, player.Uuid, kind, itemId);
         await ForgetStoredFocus(player.Uuid);
         return await preferences.Get(player.Uuid);
     }
@@ -308,26 +311,36 @@ public class RecommendationController : ControllerBase
     private static string NullIfEmpty(string value) => string.IsNullOrEmpty(value) ? null : value;
 
     /// <summary>
-    /// The player's state and uuid, or the error to answer: 504 when the state read timed out, 404 without state or
-    /// uuid. The state is passed on, so a request reads it once.
+    /// The player's name and state, or 504 on timeout and 404 when no matching state exists.
     /// </summary>
     private async Task<PlayerLookup> ResolvePlayer(string playerId)
     {
-        StateObject state;
+        var name = playerId;
+        var byUuid = Guid.TryParse(playerId, out var requestedUuid);
         try
         {
-            state = await persistence.GetStateObject(playerId).WaitAsync(StateReadTimeout);
+            if (byUuid)
+            {
+                if (requestedUuid == Guid.Empty)
+                    return new PlayerLookup(null, null, NotFound("unknown player"));
+                name = (await names.PlayerNameNameUuidGetAsync(requestedUuid.ToString("N")).WaitAsync(StateReadTimeout))?.Trim('"');
+                if (string.IsNullOrWhiteSpace(name) || Guid.TryParse(name, out _))
+                    return new PlayerLookup(null, null, NotFound("unknown player"));
+            }
+
+            var state = await persistence.GetStateObject(name).WaitAsync(StateReadTimeout);
+            var stateUuid = state?.McInfo?.Uuid ?? Guid.Empty;
+            if (stateUuid == Guid.Empty || (byUuid && stateUuid != requestedUuid))
+                return new PlayerLookup(null, null, NotFound("unknown player: no matching state under this name"));
+            return new PlayerLookup(name, state, null);
         }
         catch (TimeoutException)
         {
-            return new PlayerLookup(null, StatusCode(StatusCodes.Status504GatewayTimeout, "player state read timed out, retry shortly"));
+            return new PlayerLookup(null, null, StatusCode(StatusCodes.Status504GatewayTimeout, "player lookup timed out, retry shortly"));
         }
-        if ((state?.McInfo?.Uuid ?? Guid.Empty) == Guid.Empty)
-            return new PlayerLookup(null, NotFound("unknown player: no state with a uuid under this name"));
-        return new PlayerLookup(state, null);
     }
 
-    private sealed record PlayerLookup(StateObject State, ActionResult Error)
+    private sealed record PlayerLookup(string Name, StateObject State, ActionResult Error)
     {
         public Guid Uuid => State.McInfo.Uuid;
     }

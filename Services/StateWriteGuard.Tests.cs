@@ -252,6 +252,25 @@ public class StateWriteGuardTests
         => new() { Kind = UpdateMessage.UpdateKind.CHAT, PlayerId = player, UserId = user!, ReceivedAt = Now, ChatBatch = new() { text } };
 
     [Test]
+    public async Task AQueuedMenuFromAnotherProfileCannotRefreshInventoryGearOrRecentViews()
+    {
+        var (service, _) = CreateService(new Recorder());
+        await Update(service, Chat("Player", "user-1", "real"));
+        service.States["Player"].ExtractedInfo.CurrentProfileName = "Apple";
+        var handlers = (ConcurrentDictionary<UpdateMessage.UpdateKind, List<UpdateListener>>)typeof(PlayerStateBackgroundService)
+            .GetField("Handlers", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(service)!;
+        var inventory = new Recorder();
+        handlers[UpdateMessage.UpdateKind.INVENTORY] = [inventory];
+        var msg = new UpdateMessage { Kind = UpdateMessage.UpdateKind.INVENTORY, PlayerId = "Player", UserId = "user-1",
+            ReceivedAt = Now, Tab = ["Profile: Kiwi"], Chest = new ChestView { Name = "Your Bazaar Orders", Items = new() } };
+        await Update(service, msg);
+        inventory.Calls.Should().BeEmpty();
+        msg.Tab = ["Profile: Apple"];
+        await Update(service, msg);
+        inventory.Calls.Should().ContainSingle();
+    }
+
+    [Test]
     public async Task LoggedInUpdate_MarksTheStateAuthenticated()
     {
         var (service, _) = CreateService(new Recorder());

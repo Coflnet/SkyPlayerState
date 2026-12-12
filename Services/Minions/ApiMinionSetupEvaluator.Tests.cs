@@ -68,6 +68,24 @@ public class ApiMinionSetupEvaluatorTests
             [new MinionReplacementChange("Gold Minion", 5, 1500, 400000, true, 266.7)]));
     }
 
+    [TestCase(true, false, false)]
+    [TestCase(false, true, false)]
+    [TestCase(false, false, true)]
+    public void IncompleteSetupData_DoesNotProduceAdvice(bool unknownItem, bool unpricedFuel, bool unreliableFigure)
+    {
+        var result = new MinionSetupResult(id: "x", known: true, coinsPerHour: 1500,
+            unknownItems: unknownItem ? ["UNKNOWN_UPGRADE"] : [], unpricedFuel: unpricedFuel, unreliableFigure: unreliableFigure,
+            options: [new("upgrade", "COMPACTOR", "Compactor", null, 100000, 2500, 1000, 100, false)],
+            replacements: [new("Gold Minion", 5, 3000, 1500, 400000, false, 266.7)]);
+
+        var estimate = ApiMinionSetupEvaluator.Map(result);
+
+        estimate.Known.Should().BeTrue();
+        estimate.CoinsPerHour.Should().BeNull();
+        estimate.Changes.Should().BeEmpty();
+        estimate.Replacements.Should().BeEmpty();
+    }
+
     [Test]
     public async Task AnUnknownMinion_KeepsNullFigures()
     {
