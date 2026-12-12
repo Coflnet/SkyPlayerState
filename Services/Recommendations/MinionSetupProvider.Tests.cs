@@ -177,8 +177,11 @@ public class MinionSetupProviderTests
         Answer(Estimate(1, Change("upgrade", "COMPACTOR", 1000, 2000)), Estimate(2, Change("upgrade", "COMPACTOR", 1000, 1000)),
             Estimate(3, Change("upgrade", "COMPACTOR", 1000, 3000)));
 
-        var item = (await Evaluate()).Should().ContainSingle().Subject;
+        var ctx = Ctx();
+        ctx.State.ExtractedInfo.Purse = 2500;
+        var item = (await Evaluate(ctx)).Should().ContainSingle().Subject;
 
+        item.Affordable.Should().BeFalse("the purse must cover all three upgrades");
         item.Kind.Should().Be("minion_setup");
         item.Type.Should().Be(RecommendationTypes.Investment);
         item.Id.Should().Be("minion_setup:upgrade:COMPACTOR");
@@ -199,6 +202,18 @@ public class MinionSetupProviderTests
         var items = await Evaluate();
 
         items.Should().ContainSingle().Which.Id.Should().Be("minion_setup:shipping:BUDGET_HOPPER");
+        var prefs = Prefs(new RecommendationPreference { Kind = MinionSetupProvider.Kind, ItemId = items[0].Id, SnoozedUntil = Now.AddHours(1) });
+        (await Evaluate(Ctx(prefs))).Select(i => i.Id).Should().Equal(items[0].Id, "minion_setup:upgrade:COMPACTOR");
+    }
+
+    [Test]
+    public async Task SnoozedUpgrade_LeavesRoomForTheCachedReplacement()
+    {
+        Rows(Minion(1));
+        Answer(new MinionSetupEstimate(Id(1), true, 1000, [Change("upgrade", "COMPACTOR", 1000, 5000)],
+            [new MinionReplacementChange("Gold Minion", 5, 4000, 100_000, false, 25)]));
+        var prefs = Prefs(new RecommendationPreference { Kind = MinionSetupProvider.Kind, ItemId = "minion_setup:upgrade:COMPACTOR", SnoozedUntil = Now.AddHours(1) });
+        (await Evaluate(Ctx(prefs))).Select(i => i.Id).Should().Equal("minion_setup:upgrade:COMPACTOR", "minion_setup:replace:1,70,0");
     }
 
     [Test]
@@ -253,8 +268,12 @@ public class MinionSetupProviderTests
         Answer(new MinionSetupEstimate(Id(1), true, 1000, [], [new MinionReplacementChange("Gold Minion", 5, 4000, 100_000, true, 25)]),
             new MinionSetupEstimate(Id(2), true, 1000, [], [new MinionReplacementChange("Gold Minion", 5, 4000, 100_000, false, 25)]));
 
-        var items = await Evaluate();
+        var ctx = Ctx();
+        ctx.State.ExtractedInfo.Purse = 100_000;
+        var items = await Evaluate(ctx);
 
+        items.Single(i => i.Id.EndsWith("1,70,0")).Affordable.Should().BeNull("unpriced ingredients may increase the cost");
+        items.Single(i => i.Id.EndsWith("2,70,0")).Affordable.Should().BeTrue();
         items.Select(i => i.Id).Should().BeEquivalentTo("minion_setup:replace:1,70,0", "minion_setup:replace:2,70,0");
         items.Single(i => i.Id.EndsWith("1,70,0")).Value.Confidence.Should().Be("low");
         items.Single(i => i.Id.EndsWith("1,70,0")).Summary.Should().Contain("at least");
@@ -284,6 +303,11 @@ public class MinionSetupProviderTests
         items.Select(i => i.Value.CoinsPerHour).Should().BeInDescendingOrder();
         items[0].Id.Should().Be("minion_setup:upgrade:ITEM_7");
         items.Should().NotContain(i => i.Id.Contains("HAMSTER_WHEEL"));
+
+        var prefs = Prefs(new RecommendationPreference { Kind = MinionSetupProvider.Kind, ItemId = items[0].Id, SnoozedUntil = Now.AddDays(1) });
+        var withHidden = await Evaluate(Ctx(prefs));
+        withHidden.Should().HaveCount(MinionSetupProvider.MaxItems + 1);
+        withHidden.Last().Id.Should().Be("minion_setup:upgrade:ITEM_2");
     }
 
     [Test]

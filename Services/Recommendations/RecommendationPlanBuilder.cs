@@ -40,8 +40,8 @@ internal static class RecommendationPlanBuilder
         var activeTasks = OrderActiveTasks(visible.Where(i => i.Type == RecommendationTypes.ActiveTask), now);
         plan.ActiveTask = activeTasks.FirstOrDefault();
         plan.ActiveTaskAlternatives = activeTasks.Skip(1).ToList();
-        plan.Companions = plan.ActiveTask == null ? []
-            : visible.Where(i => i.Type == RecommendationTypes.Companion && i.AttachTo == plan.ActiveTask.Id).ToList();
+        plan.TaskCompanions = visible.Where(i => i.Type == RecommendationTypes.Companion).ToList();
+        plan.Companions = plan.TaskCompanions.Where(c => plan.ActiveTask != null && c.AttachTo == plan.ActiveTask.Id).ToList();
         plan.Investments = SortInvestments(visible.Where(i => i.Type == RecommendationTypes.Investment));
         plan.Checklist = SortChecklist(visible.Where(i => RecommendationTypes.IsChecklist(i.Type)), kinds, now);
         plan.NextEventAt = NextEventAt(plan, now);
@@ -84,11 +84,13 @@ internal static class RecommendationPlanBuilder
             .SelectMany(i => new[] { i?.DueAt, i?.RefreshAt }).Where(t => t > now).Min();
 
     /// <summary>
-    /// Due tasks first, each group in its given (rank) order: a task waiting for a buy order makes way for the next
-    /// actionable alternative and takes its place back once it is due again.
+    /// Due tasks first, then tasks waiting for buy orders. Within each group prefer tasks the purse can cover.
     /// </summary>
     internal static List<Recommendation> OrderActiveTasks(IEnumerable<Recommendation> tasks, DateTime now)
-        => tasks.OrderByDescending(i => i.IsDue(now)).ToList();
+        => tasks.OrderByDescending(i => i.IsDue(now))
+            .ThenBy(i => i.Affordable == false)
+            .ThenByDescending(i => i.Value?.CoinsPerHour)
+            .ToList();
 
     private const string PassiveRateBasis = "wall_hour";
 

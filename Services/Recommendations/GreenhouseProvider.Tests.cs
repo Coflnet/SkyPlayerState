@@ -90,9 +90,14 @@ public class GreenhouseProviderTests
     [Test]
     public async Task OnlyTheTopThree_AreAdvised()
     {
-        var items = await Evaluate(Reading(["DUSTGRAIN", "CHOCONUT"]), Market(("ASHWREATH", 1500, 1700), ("GLOOMGOURD", 800, 900), ("SCOURROOT", 500, 600)));
-
+        var market = Market(("ASHWREATH", 1500, 1700), ("GLOOMGOURD", 800, 900), ("SCOURROOT", 500, 600));
+        var reading = Reading(["DUSTGRAIN", "CHOCONUT"]);
+        var items = await Evaluate(reading, market);
         items.Should().HaveCount(3);
+
+        var ctx = Context(reading, market);
+        ctx.Preferences.Entries.Add(new() { Kind = GreenhouseProvider.Kind, ItemId = items[0].Id, Disabled = true });
+        (await new GreenhouseProvider().Evaluate(ctx, default)).Should().HaveCount(4, "the hidden crop leaves room for a third visible suggestion");
     }
 
     [Test]

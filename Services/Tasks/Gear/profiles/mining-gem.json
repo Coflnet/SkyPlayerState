@@ -44,25 +44,25 @@
       {
         "slot": "helmet",
         "tag": "MINER_OUTFIT_HELMET",
-        "name": "Prospector Helmet",
+        "name": "Prospecting Helmet",
         "reason": "Starter armor with Mining Speed and Mining Fortune"
       },
       {
         "slot": "chestplate",
         "tag": "MINER_OUTFIT_CHESTPLATE",
-        "name": "Prospector Chestplate",
+        "name": "Prospecting Chestplate",
         "reason": "Starter armor with Mining Speed and Mining Fortune"
       },
       {
         "slot": "leggings",
         "tag": "MINER_OUTFIT_LEGGINGS",
-        "name": "Prospector Leggings",
+        "name": "Prospecting Leggings",
         "reason": "Starter armor with Mining Speed and Mining Fortune"
       },
       {
         "slot": "boots",
         "tag": "MINER_OUTFIT_BOOTS",
-        "name": "Prospector Boots",
+        "name": "Prospecting Boots",
         "reason": "Starter armor with Mining Speed and Mining Fortune"
       },
       {

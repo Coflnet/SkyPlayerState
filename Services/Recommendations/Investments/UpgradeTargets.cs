@@ -54,10 +54,9 @@ public static class UpgradeTargets
     }
 
     private static async Task<string?> TopActiveTask(RecommendationContext ctx)
-        => (await ctx.AllTasks()).Where(ActiveTaskProvider.IsCandidate)
-            .OrderByDescending(t => t.ProfitPerHour)
-            .FirstOrDefault(t => ctx.Preferences.ItemSuppression(ActiveTaskProvider.Kind, ActiveTaskProvider.IdOf(t), ctx.Now) == null)
-            ?.Name;
+        => (await ctx.ActiveTasks())
+            .FirstOrDefault(c => ctx.Preferences.ItemSuppression(ActiveTaskProvider.Kind, c.Item.Id, ctx.Now) == null)
+            ?.Task.Name;
 
     private static UpgradeTarget? Target(Dictionary<string, TaskEstimate> estimates, string name, bool current)
     {

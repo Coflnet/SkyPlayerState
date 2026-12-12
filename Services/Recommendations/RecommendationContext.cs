@@ -98,6 +98,15 @@ public sealed class RecommendationContext
         return memo.AllTasks();
     }
 
+    /// <summary>Share the same shortlist and order checks across task, companion and upgrade providers.</summary>
+    internal Task<List<ActiveTaskProvider.Candidate>> ActiveTasks()
+    {
+        if (!taskListAllowed)
+            throw new InvalidOperationException("Only task-list providers may rank active tasks");
+        lock (memo)
+            return memo.Active ??= ActiveTaskProvider.Candidates(this);
+    }
+
     /// <summary>True when the input was seen before the first login, so an anonymous session may have written it.</summary>
     public bool IsStale(DateTime seenAt) => AuthenticatedSince != null && seenAt < AuthenticatedSince;
 
@@ -110,6 +119,19 @@ public sealed class RecommendationContext
 
     /// <summary>The <see cref="DataStates"/> value of an input with a timestamp.</summary>
     public string DataStateOf(DateTime seenAt) => IsStale(seenAt) ? DataStates.Stale : DataStates.Fresh;
+
+    /// <summary>Keeps the first visible items up to the limit, plus preceding hidden items for the plan's suppressed list.</summary>
+    internal IEnumerable<T> TakeVisible<T>(IEnumerable<T> ordered, string kind, Func<T, string> id, int limit)
+    {
+        foreach (var item in ordered)
+        {
+            if (Preferences.ItemSuppression(kind, id(item), Now) == null)
+                limit--;
+            yield return item;
+            if (limit == 0)
+                yield break;
+        }
+    }
 
     /// <summary>The same context with <see cref="AllTasks"/> allowed or not; the memo is shared.</summary>
     internal RecommendationContext WithTaskList(bool allowed)
@@ -137,6 +159,7 @@ public sealed class RecommendationContext
         private readonly Lazy<Task<IReadOnlyList<TaskResult>>> all =
             new(() => source?.ExecuteAll() ?? System.Threading.Tasks.Task.FromResult<IReadOnlyList<TaskResult>>([]), LazyThreadSafetyMode.ExecutionAndPublication);
 
+        public Task<List<ActiveTaskProvider.Candidate>>? Active { get; set; }
         public IRecommendationTaskSource Source => source;
 
         public Task<TaskResult> Task(string name)

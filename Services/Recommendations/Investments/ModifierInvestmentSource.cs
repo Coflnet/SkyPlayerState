@@ -44,7 +44,7 @@ public class ModifierInvestmentSource(IMeasuredGearEffects effects, IPricesApi? 
             .Distinct().Where(p => p.SingleLevel && !p.IsOwned(ctx)).Take(MaxPetQuotes);
         var quotes = await PetQuotes(pets, ct);
         return candidates.GroupBy(c => c.Target.TaskName)
-            .SelectMany(group => InvestmentRanking.Order(group.Select(c => Option(c, pricing, ctx, quotes))).Take(MaxPerTask))
+            .SelectMany(group => InvestmentRanking.TakeVisible(group.Select(c => Option(c, pricing, ctx, quotes)), ModifierUpgradeProvider.Kind, ctx, MaxPerTask))
             .ToList();
     }
 

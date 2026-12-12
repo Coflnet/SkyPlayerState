@@ -871,17 +871,46 @@ public class RecommendationEngineTests
     public async Task QuickPlan_KeepsTheFreshInvestments_AndBorrowsOnlyTheTaskListKindsFromTheLastPlan()
     {
         // regression: the quick plan copied the whole investment list of the last plan, discarding fresh minion/greenhouse results
-        var minions = new StubProvider(Kind("minion_setup")).Returning(InvestmentItem("minion_setup", "old", 100));
-        var upgrades = new StubProvider(Kind("upgrade_stat", needsTaskList: true)).Returning(InvestmentItem("upgrade_stat", "mid", 50));
+        var minions = new StubProvider(Kind("minion_setup")).Returning(InvestmentItem("minion_setup", "old", 100),
+            Item("minion_setup", "old_scan", RecommendationTypes.Scan));
+        var upgrades = new StubProvider(Kind("upgrade_stat", needsTaskList: true));
         var (engine, _, _, time) = Engine(minions, upgrades);
+        await engine.SetPreference(Player, Uuid, "upgrade_stat", "upgrade_stat:hidden", false, Now.AddMinutes(30));
+        upgrades.Returning(InvestmentItem("upgrade_stat", "mid", 50), InvestmentItem("upgrade_stat", "hidden", 25),
+            Item("upgrade_stat", "scan", RecommendationTypes.Scan));
         await engine.GetPlan(Player, default);
         time.Advance(engine.PlanCacheDuration + TimeSpan.FromSeconds(1));
-        minions.Returning(InvestmentItem("minion_setup", "new", 10));
+        minions.Returning(InvestmentItem("minion_setup", "new", 10), Item("minion_setup", "new_scan", RecommendationTypes.Scan));
         upgrades.Body = (_, _) => new TaskCompletionSource<IReadOnlyList<Recommendation>>().Task;
 
         var quick = await engine.GetPlanWithin(Player, null, TimeSpan.Zero, default);
 
         quick.Investments.Select(i => i.Id).Should().Equal("minion_setup:new", "upgrade_stat:mid");
+        quick.Scans.Select(i => i.Id).Should().Equal("minion_setup:new_scan", "upgrade_stat:scan");
+        quick.Suppressed.Should().ContainSingle(i => i.ItemId == "upgrade_stat:hidden");
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task SnoozeOrRetryAfterFailure_KeepsChatWaitingForTheReplacement(bool snooze)
+    {
+        var tasks = new StubProvider(Kind("task", needsTaskList: true)).Returning(Item("task", "mine", RecommendationTypes.ActiveTask));
+        if (!snooze)
+            tasks.Body = (_, _) => throw new InvalidOperationException("temporary failure");
+        var (engine, _, _, time) = Engine(tasks);
+        await engine.GetPlan(Player, default);
+        if (snooze)
+            await engine.SetPreference(Player, Uuid, "task", "task:mine", false, Now.AddMinutes(30));
+        else
+            time.Advance(engine.PlanCacheDuration + TimeSpan.FromSeconds(1));
+        var release = new TaskCompletionSource<IReadOnlyList<Recommendation>>();
+        tasks.Body = (_, _) => release.Task;
+
+        var quick = await engine.GetPlanWithin(Player, null, TimeSpan.Zero, default);
+        release.SetResult([Item("task", "fish", RecommendationTypes.ActiveTask)]);
+        quick.ActiveTask.Should().BeNull();
+        quick.ProviderStatus.Single().State.Should().Be(ProviderStates.Pending);
+        (await engine.GetPlan(Player, default)).ActiveTask.Id.Should().Be("task:fish");
     }
 
     [Test]

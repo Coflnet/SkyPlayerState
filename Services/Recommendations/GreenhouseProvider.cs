@@ -65,7 +65,8 @@ public class GreenhouseProvider : IRecommendationProvider
         if (ctx.BuyPrices.Count == 0)
             return [];
         var (cycle, measured) = CycleOf(reading, ctx);
-        return Rank(Candidates(reading), ctx, cycle).Take(TopCount).Select(r => GrowItem(ctx, reading, r, cycle, measured)).ToList();
+        var ranked = Rank(Candidates(reading), ctx, cycle).Select(r => GrowItem(ctx, reading, r, cycle, measured));
+        return ctx.TakeVisible(ranked, Kind, i => i.Id, TopCount).ToList();
     }
 
     /// <summary>One mutation with what a harvest is worth, its rate per plant slot and hour and the cost of its parents.</summary>

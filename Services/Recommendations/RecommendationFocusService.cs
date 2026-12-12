@@ -104,6 +104,8 @@ public class RecommendationFocusService
         {
             Checklist = items.Where(i => RecommendationTypes.IsChecklist(i.Type)).ToList(),
             Scans = items.Where(i => i.Type == RecommendationTypes.Scan).ToList(),
+            Investments = items.Where(i => i.Type == RecommendationTypes.Investment).ToList(),
+            Companions = items.Where(i => i.Type == RecommendationTypes.Companion).ToList(),
             ActiveTask = tasks.FirstOrDefault(),
             ActiveTaskAlternatives = tasks.Skip(1).ToList(),
             ProviderStatus = items.Select(i => i.Kind).Distinct()
@@ -330,6 +332,10 @@ public class RecommendationFocusService
         var refresher = new KindRefresher(engine, ctx.WithoutTasks(), view, ct);
         var evaluation = await refresher.Items(kind.Kind);
         var focus = PickPinned(engine.Rank(evaluation.Items, ctx.Now), itemId, ctx.Now);
+        // An explicit companion pin follows its task even when an alternative moves to the top.
+        if (focus == null && itemId != null && evaluation.Ok)
+            focus = view.Plan?.TaskCompanions.FirstOrDefault(c => c.Kind == kind.Kind && c.Id == itemId
+                && view.Plan.ActiveTaskAlternatives.Any(t => t.Id == c.AttachTo));
         return new FocusSnapshot
         {
             Focus = focus,

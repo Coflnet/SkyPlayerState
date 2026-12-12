@@ -84,7 +84,7 @@ public class GearSetupInvestmentSource : IInvestmentSource
         }
         foreach (var target in candidates)
         {
-            result.Options.AddRange(InvestmentRanking.Order(target.Setups.Select(s => s.Option)).Take(MaxPerTask));
+            result.Options.AddRange(InvestmentRanking.TakeVisible(target.Setups.Select(s => s.Option), StatUpgradeProvider.Kind, ctx, MaxPerTask));
             // The breakpoint has no cost and gets its own place.
             if (target.Breakpoint != null)
                 result.Options.Add(target.Breakpoint);

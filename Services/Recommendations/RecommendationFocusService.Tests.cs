@@ -751,6 +751,41 @@ public class RecommendationFocusServiceTests
         (await focus.Get(Player, new StateObject(state), default)).Revision.Should().Be(shown.Revision);
     }
 
+    [TestCase(RecommendationTypes.Investment)]
+    [TestCase(RecommendationTypes.Companion)]
+    public async Task Republish_PreservesPinnedTaskAdvice(string type)
+    {
+        var advice = Item("upgrade", "gear", type);
+        advice.AttachTo = "task:mithril";
+        Build(tasks, new StubProvider(Kind("upgrade", needsTaskList: true)).Returning(advice));
+        OrderMoondew();
+        tasks.Body = (ctx, _) => Task.FromResult<IReadOnlyList<Recommendation>>(
+            [Buying(ctx, "task", "gold", RecommendationTypes.ActiveTask, coinsPerHour: 2_000_000),
+             Item("task", "mithril", RecommendationTypes.ActiveTask, coinsPerHour: 1_000_000)]);
+        await engine.GetPlan(Player, default);
+        var state = contexts.States[Player];
+        var pinned = await focus.Pin(Player, state, advice.Kind, advice.Id, default);
+        pinned.Focus.Id.Should().Be(advice.Id);
+        pinned.Queue.First().Id.Should().Be("task:mithril");
+
+        OrderMoondew(filled: 64);
+        state.MarkApplied(Now);
+        var pushed = await focus.Republish(Player, new StateObject(state), default);
+
+        pushed.Changed.Should().BeFalse();
+        pushed.Snapshot.Focus.Id.Should().Be(advice.Id);
+        var next = await focus.Get(Player, new StateObject(state), default);
+        next.Status.Should().Be(FocusStatuses.Ok);
+        next.Focus.Id.Should().Be(advice.Id);
+
+        if (type == RecommendationTypes.Companion)
+        {
+            await engine.SetPreference(Player, Uuid, "task", advice.AttachTo, false, Now.AddMinutes(30));
+            await engine.GetPlan(Player, default);
+            (await focus.Get(Player, default)).Focus.Should().BeNull("a pin must not revive the snoozed task's pet");
+        }
+    }
+
     [Test]
     public async Task Republish_KeepsAScanThatWasTheFallbackFocus()
     {
@@ -918,6 +953,7 @@ public class RecommendationFocusServiceTests
         (await focus.Get(Player, default)).Focus.Id.Should().Be("task:gold");
 
         OrderMoondew(filled: 64); // the cached plan still says it waits
+        engine.WithCurrentOrders(plan, Context(PlayerState())).ActiveTask.Id.Should().Be("task:mithril", "it pays more and is ready again");
         var snapshot = await focus.Get(Player, default);
 
         snapshot.Focus.Id.Should().Be("task:gold", "the current focus is not finished, so it is not taken away");
@@ -973,15 +1009,20 @@ public class RecommendationFocusServiceTests
         var gold = Item("task", "gold", RecommendationTypes.ActiveTask);
         gold.Steps = [OpenBuyOrdersTests.BuyStep(64, "Buy 64× Coal", "COAL", "Coal"), new GuideStep { Text = "Mine", Status = GuideStepStatus.Todo }];
         OpenBuyOrders.Apply(gold, ctx);
-        var plan = new RecommendationPlan { ActiveTask = mithril, ActiveTaskAlternatives = [gold], Companions = [Item("pet", "swap")] };
+        var firstPet = Item("pet", "swap", RecommendationTypes.Companion);
+        firstPet.AttachTo = mithril.Id;
+        var secondPet = Item("pet", "gold", RecommendationTypes.Companion);
+        secondPet.AttachTo = gold.Id;
+        var plan = RecommendationPlanBuilder.Build([mithril, gold, firstPet, secondPet], new Dictionary<string, RecommendationKindInfo>(),
+            ctx.Preferences, [], [], Now);
         engine.WithCurrentOrders(plan, ctx).Companions.Should().ContainSingle("nothing filled yet, the task stays first");
 
         state.BazaarOffers[1].FilledAmount = 64;
         var now = engine.WithCurrentOrders(plan, ctx);
 
         now.ActiveTask.Id.Should().Be("task:gold");
-        now.Companions.Should().BeEmpty();
-        plan.Companions.Should().ContainSingle("the cached plan is not changed");
+        now.Companions.Should().Equal(secondPet);
+        plan.Companions.Should().Equal(firstPet);
     }
 
     [Test]

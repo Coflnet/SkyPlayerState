@@ -17,7 +17,7 @@ public static class InvestmentRecommendations
 
     public static List<Recommendation> From(IEnumerable<InvestmentOption> options, string kind, RecommendationContext ctx,
         IReadOnlySet<string> bazaarTags)
-        => InvestmentRanking.Order(options).Take(MaxItems).Select(o => ToRecommendation(o, kind, ctx, bazaarTags)).ToList();
+        => InvestmentRanking.TakeVisible(options, kind, ctx, MaxItems).Select(o => ToRecommendation(o, kind, ctx, bazaarTags)).ToList();
 
     private static Recommendation ToRecommendation(InvestmentOption option, string kind, RecommendationContext ctx, IReadOnlySet<string> bazaarTags)
     {

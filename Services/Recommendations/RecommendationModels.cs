@@ -349,6 +349,8 @@ public class RecommendationPlan
     public Recommendation ActiveTask { get; set; }
     /// <summary>The next best active tasks, best first.</summary>
     public List<Recommendation> ActiveTaskAlternatives { get; set; } = [];
+    /// <summary>Cached locally so a promoted alternative can bring its own companion.</summary>
+    internal List<Recommendation> TaskCompanions { get; set; } = [];
     /// <summary>Companions attached to <see cref="ActiveTask"/>.</summary>
     public List<Recommendation> Companions { get; set; } = [];
     /// <summary>Sorted by payback.</summary>

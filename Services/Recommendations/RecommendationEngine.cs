@@ -115,7 +115,14 @@ public class RecommendationEngine
     private async Task<RecommendationPlan> PartialPlan(RecommendationContext ctx, string missingState, CancellationToken ct, bool reportRefresh = false)
     {
         var plan = await EvaluateWithoutTasks(ctx, ct);
-        var latest = LatestPlan(ctx, PartialFallbackAge);
+        // A preference change can expose a new candidate beyond the last plan's cutoff. Let chat
+        // follow up when that build finishes instead of treating the filtered old list as complete.
+        var rebuilding = missingState == ProviderStates.Pending;
+        var latest = LatestPlan(ctx, PartialFallbackAge, requireSameInputs: rebuilding);
+        // A retry must follow the new build instead of returning the previous failure as the final answer.
+        if (rebuilding && latest?.ProviderStatus.Any(s => s.State is ProviderStates.Failed or ProviderStates.Timeout
+            && s.Kinds.Any(k => kinds.GetValueOrDefault(k)?.NeedsTaskList == true)) == true)
+            latest = null;
         if (latest != null)
         {
             FillFromLatest(plan, WithCurrentOrders(ApplyPreferences(latest, ctx), ctx), ctx);
@@ -138,6 +145,9 @@ public class RecommendationEngine
         var planned = latest.Checklist.Concat(latest.Scans).GroupBy(i => i.Id).ToDictionary(g => g.Key, g => g.First());
         TaskValues.BorrowAll(plan.Checklist, planned, ctx);
         TaskValues.BorrowAll(plan.Scans, planned, ctx);
+        plan.Scans.AddRange(latest.Scans.Where(i => kinds.GetValueOrDefault(i.Kind)?.NeedsTaskList == true));
+        plan.Suppressed.AddRange(latest.Suppressed.Where(i => kinds.GetValueOrDefault(i.Kind)?.NeedsTaskList == true
+            && ctx.Preferences.ItemSuppression(i.Kind, i.ItemId, ctx.Now) != null));
         plan.ActiveTask = latest.ActiveTask;
         plan.ActiveTaskAlternatives = latest.ActiveTaskAlternatives;
         plan.Companions = latest.Companions;
@@ -196,6 +206,7 @@ public class RecommendationEngine
         fresh.ProviderStatus.AddRange(plan.ProviderStatus.Where(s => !s.Kinds.Any(refreshed.Contains)));
         fresh.ActiveTask = plan.ActiveTask;
         fresh.ActiveTaskAlternatives = plan.ActiveTaskAlternatives;
+        fresh.TaskCompanions = plan.TaskCompanions;
         fresh.Companions = plan.Companions;
         fresh.Investments = plan.Investments;
         fresh.NextEventAt = RecommendationPlanBuilder.NextEventAt(fresh, ctx.Now);
@@ -222,9 +233,11 @@ public class RecommendationEngine
     /// while the same events ran: its task values include their bonuses, so a plan from before an event ended must not lend
     /// its values or active task.
     /// </summary>
-    public RecommendationPlan LatestPlan(RecommendationContext ctx, TimeSpan maxAge)
+    public RecommendationPlan LatestPlan(RecommendationContext ctx, TimeSpan maxAge, bool requireSameInputs = false)
     {
         var latest = Latest(ctx.PlayerName, maxAge);
+        if (requireSameInputs && latest?.Fingerprint != PlanFingerprint(ctx))
+            return null;
         return latest?.PlayerUuid == ctx.PlayerUuid && latest.ProfileId == ctx.ProfileId && latest.EventFingerprint == ctx.EventFingerprint ? latest.Plan : null;
     }
 
@@ -289,11 +302,12 @@ public class RecommendationEngine
         List<Recommendation> Visible(IEnumerable<Recommendation> items) => items.Where(i => IsVisible(i, ctx)).ToList();
         var tasks = Visible(new[] { plan.ActiveTask }.Where(i => i != null).Concat(plan.ActiveTaskAlternatives));
         var active = tasks.FirstOrDefault();
+        var companions = Visible(plan.TaskCompanions.Count > 0 ? plan.TaskCompanions : plan.Companions);
         return new RecommendationPlan
         {
             Checklist = Visible(plan.Checklist), ActiveTask = active, ActiveTaskAlternatives = tasks.Skip(1).ToList(),
-            // companions belong to the task they were built for, a promoted alternative has none
-            Companions = Visible(plan.Companions.Where(c => active != null && c.AttachTo == active.Id)), Investments = Visible(plan.Investments), Scans = Visible(plan.Scans),
+            TaskCompanions = companions, Companions = companions.Where(c => active != null && c.AttachTo == active.Id).ToList(),
+            Investments = Visible(plan.Investments), Scans = Visible(plan.Scans),
             Suppressed = plan.Suppressed, NextEventAt = plan.NextEventAt, ProviderStatus = plan.ProviderStatus, GeneratedAt = plan.GeneratedAt
         };
     }
@@ -315,12 +329,15 @@ public class RecommendationEngine
         var checklistChanged = !checklist.SequenceEqual(plan.Checklist);
         if (!checklistChanged && ordered.SequenceEqual(tasks))
             return plan;
-        // companions belong to the task they were built for; a waiting task swapped out takes them along
-        var companions = ordered.FirstOrDefault()?.Id == plan.ActiveTask?.Id ? plan.Companions : [];
+        var active = ordered.FirstOrDefault();
+        // A slim task comes from a push queue. Its reordering cannot finish the pinned companion.
+        var companions = active?.IsSlim == true || active?.Id == plan.ActiveTask?.Id ? plan.Companions
+            : plan.TaskCompanions.Where(c => active != null && c.AttachTo == active.Id).ToList();
         var copy = new RecommendationPlan
         {
             Checklist = checklistChanged ? RecommendationPlanBuilder.SortChecklist(checklist, kinds, ctx.Now) : plan.Checklist,
-            ActiveTask = ordered.FirstOrDefault(), ActiveTaskAlternatives = ordered.Skip(1).ToList(), Companions = companions,
+            ActiveTask = active, ActiveTaskAlternatives = ordered.Skip(1).ToList(),
+            TaskCompanions = plan.TaskCompanions, Companions = companions,
             Investments = plan.Investments, Scans = plan.Scans, Suppressed = plan.Suppressed,
             ProviderStatus = plan.ProviderStatus, GeneratedAt = plan.GeneratedAt
         };
@@ -458,7 +475,7 @@ public class RecommendationEngine
         try
         {
             var plan = await Evaluate(ctx, CancellationToken.None);
-            entry.Completed = new FinishedPlan(plan, time.GetUtcNow().UtcDateTime, ctx.PlayerUuid, ctx.ProfileId, ctx.EventFingerprint);
+            entry.Completed = new FinishedPlan(plan, time.GetUtcNow().UtcDateTime, ctx.PlayerUuid, ctx.ProfileId, ctx.EventFingerprint, entry.Fingerprint);
             return plan;
         }
         catch (Exception e)
@@ -486,7 +503,7 @@ public class RecommendationEngine
                 cache.TryRemove(key, out _);
     }
 
-    private sealed record FinishedPlan(RecommendationPlan Plan, DateTime CompletedAt, Guid PlayerUuid, Guid ProfileId, string EventFingerprint);
+    private sealed record FinishedPlan(RecommendationPlan Plan, DateTime CompletedAt, Guid PlayerUuid, Guid ProfileId, string EventFingerprint, string Fingerprint);
 
     private sealed class CacheEntry(string fingerprint, CacheEntry replaced)
     {

@@ -15,10 +15,10 @@ namespace Coflnet.Sky.PlayerState.Recommendations;
 
 public class PetCompanionProviderTests
 {
-    private static TaskResult Result(string name, string category, int perHour = 1_000_000) => new()
+    private static TaskResult Result(string name, string category, int perHour = 1_000_000, long? missingItemsCost = null) => new()
     {
         Name = name, ProfitPerHour = perHour, Type = TaskType.Active, IsAccessible = true,
-        Breakdown = new MethodBreakdown { Category = category }
+        Breakdown = new MethodBreakdown { Category = category, MissingItemsCost = missingItemsCost }
     };
 
     private static PetLevelingFlip Flip(string tag, long buy = 1_000_000, long profit = 5_000_000) => new()
@@ -69,6 +69,25 @@ public class PetCompanionProviderTests
 
         plan.ActiveTask.Id.Should().Be("active_task:Mithril");
         plan.Companions.Select(c => c.Title).Should().Equal("Level a Legendary Rock");
+    }
+
+    [Test]
+    public async Task CompanionSelection_IncludesTheAffordableTaskBelowTheRawProfitCutoff()
+    {
+        var (provider, pets) = Create();
+        pets.Flips["FARMING"] = Flip("PET_ELEPHANT");
+        var state = State();
+        state.ExtractedInfo.Purse = 1_000_000;
+        var expensive = Enumerable.Range(1, 6).Select(i => Result($"Expensive {i}", "Mining", 2_000_000, missingItemsCost: 2_000_000));
+        var tasks = new FakeTaskSource { All = [.. expensive, Result("Carrot", "Farming", missingItemsCost: 0)] };
+        var ctx = Context(state, tasks);
+        var items = (await new ActiveTaskProvider().Evaluate(ctx, default)).Concat(await provider.Evaluate(ctx, default));
+
+        var plan = RecommendationPlanBuilder.Build(items, new System.Collections.Generic.Dictionary<string, RecommendationKindInfo>(),
+            ctx.Preferences, [], [], Now);
+
+        plan.ActiveTask.Id.Should().Be("active_task:Carrot");
+        plan.Companions.Should().ContainSingle(c => c.AttachTo == plan.ActiveTask.Id);
     }
 
     [Test]

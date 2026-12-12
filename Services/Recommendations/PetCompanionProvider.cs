@@ -32,12 +32,11 @@ public class PetCompanionProvider(IPetLevelingSource pets) : IRecommendationProv
         // without a visible active task there is nothing to attach to, so do not pay for running every task
         if (!ctx.HasTasks || ctx.Preferences.KindSuppression(ActiveTaskProvider.Kind, ctx.Now) != null)
             return [];
-        var tasks = (await ctx.AllTasks()).Where(ActiveTaskProvider.IsCandidate).OrderByDescending(t => t.ProfitPerHour);
         var result = new List<Recommendation>();
-        foreach (var task in ActiveTaskProvider.TakeVisible(tasks, ctx))
+        foreach (var candidate in await ctx.ActiveTasks())
         {
             ct.ThrowIfCancellationRequested();
-            var item = await CompanionOf(task, ctx);
+            var item = await CompanionOf(candidate.Task, ctx);
             if (item != null)
                 result.Add(item);
         }

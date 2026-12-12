@@ -25,7 +25,7 @@ public interface IMinionSetupCache
 /// the missing or expired queries, never awaits it: at most one in flight per profile, at most one per <see cref="MinInterval"/>
 /// (a changed setup inside it waits for the window), a failed or empty answer is remembered for <see cref="FailureCache"/> and
 /// keeps the old estimates. Each call has <see cref="CallTimeout"/>. Entries expire after <see cref="IdleExpiry"/> and are capped at
-/// <see cref="MaxProfiles"/>. Only the best change and best replacement of each estimate are kept.
+/// <see cref="MaxProfiles"/>. Each estimate retains two distinct changes and one replacement.
 /// </summary>
 public sealed class MinionSetupCache(IMinionSetupEvaluator evaluator, TimeProvider time) : IMinionSetupCache
 {
@@ -135,7 +135,7 @@ public sealed class MinionSetupCache(IMinionSetupEvaluator evaluator, TimeProvid
         }
     }
 
-    /// <summary>Keeps the best change per estimate and drops the estimates of setups that are gone.</summary>
+    /// <summary>Keeps the top options per estimate and drops the estimates of setups that are gone.</summary>
     private void Store(Entry entry, List<MinionSetupQuery> queries, IReadOnlyList<MinionSetupEstimate> estimates, HashSet<string> current)
     {
         var now = time.GetUtcNow();

@@ -34,6 +34,24 @@ public class InvestmentRecommendationsTests
         => From(Enumerable.Range(1, 10).Select(i => Option($"o{i}", 1000, i)).ToArray()).Should().HaveCount(InvestmentRecommendations.MaxItems);
 
     [Test]
+    public async Task SnoozedInvestment_IsListedAsSuppressed_AndTheNextOptionAppears()
+    {
+        const string kind = "upgrade_test";
+        var options = Enumerable.Range(1, 7).Select(i => Option($"o{i}", 1000, i)).ToList();
+        var provider = new StubProvider(RecommendationFixtures.Kind(kind))
+        {
+            Body = (ctx, _) => Task.FromResult<IReadOnlyList<Recommendation>>(InvestmentRecommendations.From(options, kind, ctx, NoBazaar))
+        };
+        var (engine, _, _, _) = RecommendationFixtures.Engine(provider);
+        await engine.SetPreference(RecommendationFixtures.Player, RecommendationFixtures.Uuid, kind, "o7", false, Now.AddHours(1));
+
+        var plan = await engine.GetPlan(RecommendationFixtures.Player, default);
+
+        plan.Suppressed.Should().ContainSingle(i => i.ItemId == "o7" && i.Reason == SuppressionReasons.Snoozed);
+        plan.Investments.Select(i => i.Id).Should().Equal("o6", "o5", "o4", "o3", "o2", "o1");
+    }
+
+    [Test]
     public void Value_CarriesBothPaybacksAndTheCalendarTime()
     {
         var value = From(Option("a", cost: 1000, gain: 100, perWeek: 5))[0].Value!;

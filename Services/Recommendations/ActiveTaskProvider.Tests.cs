@@ -59,6 +59,48 @@ public class ActiveTaskProviderTests
     }
 
     [Test]
+    public async Task CandidateLimit_LeavesRoomForTasksWithoutAKnownPurseShortfall()
+    {
+        var state = State();
+        state.ExtractedInfo.Purse = 1_000_000;
+        var expensive = Enumerable.Range(1, 6).Select(i => Result($"Expensive {i}", i * 1_000_000, missingItemsCost: 50_000_000));
+        var tasks = Source(expensive.Append(Result("Affordable", 100_000, missingItemsCost: 100))
+            .Append(Result("Unknown cost", 200_000)).ToArray());
+
+        var items = await new ActiveTaskProvider().Evaluate(Context(state, tasks), default);
+
+        items.Select(i => i.Title).Should().Equal("Unknown cost", "Affordable", "Expensive 6", "Expensive 5", "Expensive 4", "Expensive 3");
+    }
+
+    [Test]
+    public async Task PartialGearCost_DoesNotPromiseTheFullSetupIsAffordable()
+    {
+        var state = State();
+        state.ExtractedInfo.Purse = 10_000;
+        var task = Result("Mine", 500_000, missingItemsCost: 500);
+        task.Breakdown.RequiredItems = [new() { Owned = false, EstimatedPrice = 500, Name = "Drill" }, new() { Owned = null, Name = "Pet" }];
+        var item = (await new ActiveTaskProvider().Evaluate(Context(state, Source(task)), default)).Single();
+        item.Affordable.Should().BeNull();
+        item.Value.UpfrontCost.Should().BeNull();
+
+        state.ExtractedInfo.Purse = 100;
+        var shortfall = (await new ActiveTaskProvider().Evaluate(Context(state, Source(task)), default)).Single();
+        shortfall.Affordable.Should().BeFalse("the drill alone exceeds the purse");
+    }
+
+    [Test]
+    public async Task OptionalMarketPurchase_DoesNotDemoteTheTask()
+    {
+        var state = State();
+        state.ExtractedInfo.Purse = 100;
+        var task = Result("Hunt", 500_000, missingItemsCost: 500);
+        task.Breakdown.RequiredItems = [new() { Owned = false, EstimatedPrice = 500, Name = "Trap", Source = new() { Text = "Trade 50 pests" } }];
+        var items = await new ActiveTaskProvider().Evaluate(Context(state, Source(task, Result("Fish", 100_000))), default);
+        items[0].Title.Should().Be("Hunt");
+        items[0].Affordable.Should().BeNull();
+    }
+
+    [Test]
     public async Task UnknownPurse_LeavesAffordabilityUnknown()
     {
         var state = State();
@@ -202,6 +244,26 @@ public class ActiveTaskProviderTests
 
         item.Steps[0].Text.Should().Be("Waiting for your buy order: 3 of 3 Moondew still to fill");
         item.DueAt.Should().Be(Now + OpenBuyOrders.WaitingRecheck);
+    }
+
+    [Test]
+    public async Task SixWaitingTasksLeaveRoomForADueAlternative()
+    {
+        var waiting = Enumerable.Range(1, 6).Select(i =>
+        {
+            var task = Result($"Wait {i}", 1_000_000);
+            task.Breakdown.Costs = [new DropInfo { ItemTag = "MOONDEW", Name = "Moondew", RatePerHour = 12 }];
+            return task;
+        });
+        var tasks = Source(waiting.Append(Result("Ready", 500_000)).ToArray());
+        tasks.Params.BazaarPrices = [new Coflnet.Sky.Bazaar.Client.Model.ItemPrice { ProductId = "MOONDEW" }];
+        var state = State();
+        state.ExtractedInfo.BoosterCookieExpires = Now.AddDays(1);
+        state.BazaarOffers = [OpenBuyOrdersTests.BuyOrder(3, tag: null)];
+        var items = await new ActiveTaskProvider().Evaluate(Context(state, tasks), default);
+        items.Should().HaveCount(6);
+        items[0].Title.Should().Be("Ready");
+        items.Skip(1).Should().OnlyContain(i => !i.IsDue(Now));
     }
 
     [Test]

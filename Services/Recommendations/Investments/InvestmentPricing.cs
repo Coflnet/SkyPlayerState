@@ -94,4 +94,8 @@ public static class InvestmentRanking
         => options.OrderBy(o => PaybackCalculator.Of(o).Hours ?? double.MaxValue)
             .ThenByDescending(o => o.DeltaCoinsPerHour ?? double.MinValue)
             .ThenBy(o => o.Id, StringComparer.Ordinal);
+
+    internal static IEnumerable<InvestmentOption> TakeVisible(IEnumerable<InvestmentOption> options, string kind,
+        RecommendationContext ctx, int limit)
+        => ctx.TakeVisible(Order(options), kind, o => o.Id, limit);
 }

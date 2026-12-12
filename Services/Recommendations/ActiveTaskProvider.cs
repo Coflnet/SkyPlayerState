@@ -9,9 +9,8 @@ using Coflnet.Sky.PlayerState.Tasks;
 namespace Coflnet.Sky.PlayerState.Recommendations;
 
 /// <summary>
-/// The best active task by coins per hour among those that are accessible and whose requirements are not known to
-/// be unmet (unknown requirements do not block, as everywhere else in the task system); the next best follow as
-/// alternatives. Tasks the known purse cannot equip are marked <see cref="Recommendation.Affordable"/> false, not hidden.
+/// Accessible active tasks with no known unmet requirements, ranked by affordability and coins per hour.
+/// Tasks the known purse cannot equip can still appear as alternatives, marked <see cref="Recommendation.Affordable"/> false.
 /// </summary>
 public class ActiveTaskProvider : IRecommendationProvider
 {
@@ -27,31 +26,48 @@ public class ActiveTaskProvider : IRecommendationProvider
 
     public async Task<IReadOnlyList<Recommendation>> Evaluate(RecommendationContext ctx, CancellationToken ct)
     {
+        return (await ctx.ActiveTasks()).Select(c => c.Item).ToList();
+    }
+
+    internal record Candidate(TaskResult Task, Recommendation Item);
+
+    /// <summary>Keep the top tasks including hidden entries for the suppressed list. Reserve a place for a due
+    /// task when all the leaders are waiting for Bazaar orders.</summary>
+    internal static async Task<List<Candidate>> Candidates(RecommendationContext ctx)
+    {
         if (!ctx.HasTasks)
             return [];
         var tasks = await ctx.AllTasks();
-        var ordered = tasks.Where(IsCandidate).OrderByDescending(t => t.ProfitPerHour);
         var parameters = await ctx.TaskParams();
         var bazaar = PrepSteps.BazaarTags(parameters);
         var tags = ClickPurchases.TagsByName(parameters);
-        return TakeVisible(ordered, ctx).Select(t => ToRecommendation(t, ctx, bazaar, tags)).ToList();
-    }
-
-    /// <summary>
-    /// The best <see cref="MaxResults"/> tasks the player has not snoozed or disabled, plus the hidden ones ranked
-    /// among them, which the engine lists as suppressed (so hiding the best task promotes the next one).
-    /// </summary>
-    internal static List<TaskResult> TakeVisible(IEnumerable<TaskResult> ordered, RecommendationContext ctx)
-    {
-        var result = new List<TaskResult>();
+        var purse = ctx.Purse;
+        var ranked = tasks.Where(IsCandidate)
+            .OrderBy(t => GearAffordable(t, purse) == false)
+            .ThenByDescending(t => t.ProfitPerHour);
+        var result = new List<Candidate>();
         var visible = 0;
-        foreach (var task in ordered.TakeWhile(_ => visible < MaxResults))
+        var hasDue = false;
+        foreach (var task in ranked)
         {
-            if (ctx.Preferences.ItemSuppression(Kind, IdOf(task), ctx.Now) == null)
-                visible++;
-            result.Add(task);
+            var item = ToRecommendation(task, ctx, bazaar, tags);
+            var hidden = ctx.Preferences.ItemSuppression(Kind, item.Id, ctx.Now) != null;
+            if (visible == MaxResults)
+            {
+                if (hidden || !item.IsDue(ctx.Now))
+                    continue;
+                result[^1] = new(task, item);
+                break;
+            }
+            result.Add(new(task, item));
+            if (!hidden)
+            {
+                hasDue |= item.IsDue(ctx.Now);
+                if (++visible == MaxResults && hasDue)
+                    break;
+            }
         }
-        return result;
+        return result.OrderByDescending(c => c.Item.IsDue(ctx.Now)).ToList();
     }
 
     /// <summary>Active (not passive or limited), accessible, requirements not known unmet, positive coins per hour.</summary>
@@ -68,6 +84,7 @@ public class ActiveTaskProvider : IRecommendationProvider
         var prep = PrepSteps.For(task, ctx, bazaar, doing);
         var steps = Steps(task, doing, ctx, prep, tags);
         var onClick = task.OnClick ?? task.Breakdown?.Warp;
+        var cost = HasUnpricedGear(task.Breakdown?.RequiredItems) ? null : task.Breakdown?.MissingItemsCost;
         var item = new Recommendation
         {
             Kind = Kind,
@@ -77,23 +94,36 @@ public class ActiveTaskProvider : IRecommendationProvider
             Summary = MenuTitleNormalizer.StripColors(task.Message ?? ""),
             OnClick = ClickOf(task, steps, prep, onClick),
             TaskName = task.Name,
-            Value = ValueOf(task),
+            Value = ValueOf(task, cost),
             Steps = steps,
             LiveStatus = doing ? $"In progress, {SimpleTaskFormatProvider.FormatPriceShort(task.ProfitPerHour)}/h expected" : null,
             Requirements = task.Breakdown?.Requirements,
             RequiredItems = task.Breakdown?.RequiredItems,
-            Affordable = Affordable(task.Breakdown?.MissingItemsCost, ctx.Purse),
+            Affordable = GearAffordable(task, ctx.Purse),
             DataState = DataStates.Fresh
         };
         OpenBuyOrders.Apply(item, ctx);
         return item;
     }
 
-    private static ValueEstimate ValueOf(TaskResult task) => new()
+    internal static bool HasUnpricedGear(IEnumerable<RequiredItem>? items)
+        => items?.Any(i => i.Owned == null || i.Owned == false && (i.EstimatedPrice <= 0 || i.Source != null && i.Source.ShopPrice != i.EstimatedPrice)) == true;
+
+    // An alternative source (e.g. 50 Pests instead of an auction purchase) can make a market price optional.
+    private static bool? GearAffordable(TaskResult task, long? purse)
+    {
+        var gear = task.Breakdown?.RequiredItems;
+        if (!HasUnpricedGear(gear))
+            return Affordable(task.Breakdown?.MissingItemsCost, purse);
+        var known = gear!.Where(i => i.Owned == false && i.Source == null && i.EstimatedPrice > 0).Sum(i => i.EstimatedPrice);
+        return known > purse ? false : null;
+    }
+
+    private static ValueEstimate ValueOf(TaskResult task, long? cost) => new()
     {
         CoinsPerHour = task.ProfitPerHour,
         RateBasis = "active_hour",
-        UpfrontCost = task.Breakdown?.MissingItemsCost,
+        UpfrontCost = cost,
         Basis = task.Breakdown?.Source,
         Confidence = task.Breakdown?.TrackedHours > 1 ? "high" : "medium"
     };

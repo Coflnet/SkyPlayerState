@@ -106,10 +106,16 @@ public class ModifierInvestmentSourceTests
             Ratio = 1.1 + i / 10.0, Players = 12
         }).ToArray();
 
-        var options = await Find(Wearing(OldArmor), effects);
+        var ctx = Wearing(OldArmor);
+        var options = await Find(ctx, effects);
 
         options.Select(o => o.DeltaCoinsPerHour).Should().BeInDescendingOrder("none is priced, so the biggest gains are kept");
         options.Select(o => o.Id.Split(':')[2]).Should().Equal("helmet.enchants.e4", "helmet.enchants.e3", "helmet.enchants.e2");
+
+        ctx.Preferences.Entries.Add(new() { Kind = ModifierUpgradeProvider.Kind, ItemId = options[0].Id, SnoozedUntil = Now.AddHours(1) });
+        var withSnooze = await Find(ctx, effects);
+
+        withSnooze.Select(o => o.Id.Split(':')[2]).Should().Equal("helmet.enchants.e4", "helmet.enchants.e3", "helmet.enchants.e2", "helmet.enchants.e1");
     }
 
     [Test]

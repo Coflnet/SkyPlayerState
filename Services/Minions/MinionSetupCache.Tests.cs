@@ -207,7 +207,7 @@ public class MinionSetupCacheTests
     }
 
     [Test]
-    public async Task OnlyTheBestChangeAndReplacementArePassedThrough()
+    public async Task TopChangeItsFallbackAndBestReplacementArePassedThrough()
     {
         evaluator.Answers["1,2,3"] = new MinionSetupEstimate("1,2,3", true, 100,
             [new("upgrade", "A", "A", null, 100, 1000, 0.1, false), new("upgrade", "B", "B", null, 100, 3000, 0.03, false), new("upgrade", "C", "C", null, 100, 100, 1, false)],
@@ -215,7 +215,7 @@ public class MinionSetupCacheTests
 
         var served = (await Warm(Query())).Single();
 
-        served.Changes.Select(c => c.Tag).Should().Equal("B");
+        served.Changes.Select(c => c.Tag).Should().Equal("B", "A");
         served.Replacements.Should().ContainSingle();
     }
 

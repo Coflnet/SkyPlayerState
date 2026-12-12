@@ -28,7 +28,7 @@ public class MinionSetupProvider(IPlacedMinionCache cache, IMinionSetupCache set
     public const double MinDeltaCoinsPerHour = 500;
     /// <summary>Changes that take longer than two weeks to pay back are left out. UNVERIFIED as a tuning value.</summary>
     public const double MaxPaybackHours = 14 * 24;
-    /// <summary>Snoozed items are listed by the plan as suppressed, so they count against this.</summary>
+    /// <summary>Maximum visible suggestions, excluding snoozed changes.</summary>
     public const int MaxItems = 5;
     /// <summary>The evaluation takes at most this many minions per request (SkyApi cap 64); the highest tiers are sent first.</summary>
     public const int MaxSetups = 64;
@@ -72,34 +72,34 @@ public class MinionSetupProvider(IPlacedMinionCache cache, IMinionSetupCache set
     private IReadOnlyList<Recommendation> Build(RecommendationContext ctx, List<Candidate> minions, IReadOnlyList<MinionSetupEstimate> estimates, DateTime seenAt)
     {
         var byId = estimates.Where(e => e.Known).GroupBy(e => e.Id).ToDictionary(g => g.Key, g => g.First());
-        var advice = minions.Select(m => byId.TryGetValue(m.Key, out var e) ? BestChange(m, e) : null).OfType<Advice>().ToList();
+        var advice = minions.Where(m => byId.ContainsKey(m.Key)).SelectMany(m => BestChange(ctx, m, byId[m.Key])).ToList();
         var items = advice.Where(a => a.Kind != ReplaceKind).GroupBy(a => (a.Kind, a.Tag))
             .Select(g => Group(ctx, g.ToList(), seenAt))
             .Concat(advice.Where(a => a.Kind == ReplaceKind).Select(a => Group(ctx, [a], seenAt)))
             .ToList();
-        return items.OrderByDescending(i => i.Value?.CoinsPerHour ?? 0).ThenBy(i => i.Value?.PaybackHours ?? 0).Take(MaxItems).ToList();
+        var ranked = items.OrderByDescending(i => i.Value?.CoinsPerHour ?? 0).ThenBy(i => i.Value?.PaybackHours ?? 0);
+        return ctx.TakeVisible(ranked, Kind, i => i.Id, MaxItems).ToList();
     }
 
-    /// <summary>The change with the best gain among those that pass the thresholds; null when none does.</summary>
-    private static Advice? BestChange(Candidate minion, MinionSetupEstimate estimate)
+    /// <summary>The best visible change and any higher-ranked changes to list as suppressed.</summary>
+    private static IEnumerable<Advice> BestChange(RecommendationContext ctx, Candidate minion, MinionSetupEstimate estimate)
     {
         var changes = estimate.Changes.Select(c => new Advice(minion, c.Kind, c.Tag, c.Name, c.Replaces, c.ItemCost, false, c.DeltaCoinsPerHour, c.Recurring))
             .Where(a => Passes(a.Delta, a.Recurring ? null : PaybackOf(a.Cost, a.Delta)));
         var replacements = estimate.Replacements.Select(r => new Advice(minion, ReplaceKind, r.Name, r.Name, null, r.Cost, r.CostIsFloor, r.DeltaCoinsPerHour, false))
             .Where(a => Passes(a.Delta, PaybackOf(a.Cost, a.Delta)));
-        return changes.Concat(replacements).OrderByDescending(a => a.Delta).FirstOrDefault();
+        return ctx.TakeVisible(changes.Concat(replacements).OrderByDescending(a => a.Delta), Kind, IdOf, 1);
     }
 
     internal static double PaybackOf(double cost, double delta) => cost / delta;
 
     /// <summary>
-    /// What the cache keeps of an estimate: only its best change and best replacement that pass the thresholds (the provider
-    /// can only ever use those), so a minion costs a few hundred bytes instead of its full option list.
+    /// Keep one fallback change for snoozes. All replacements for a minion share one preference id.
     /// </summary>
     internal static MinionSetupEstimate TrimToBest(MinionSetupEstimate estimate)
     {
         var change = estimate.Changes.Where(c => Passes(c.DeltaCoinsPerHour, c.Recurring ? null : PaybackOf(c.ItemCost, c.DeltaCoinsPerHour)))
-            .OrderByDescending(c => c.DeltaCoinsPerHour).Take(1).ToList();
+            .OrderByDescending(c => c.DeltaCoinsPerHour).DistinctBy(c => (c.Kind, c.Tag)).Take(2).ToList();
         var replacement = estimate.Replacements.Where(r => Passes(r.DeltaCoinsPerHour, PaybackOf(r.Cost, r.DeltaCoinsPerHour)))
             .OrderByDescending(r => r.DeltaCoinsPerHour).Take(1).ToList();
         return estimate with { Changes = change, Replacements = replacement };
@@ -113,13 +113,16 @@ public class MinionSetupProvider(IPlacedMinionCache cache, IMinionSetupCache set
         var first = group[0];
         var delta = group.Sum(a => a.Delta);
         var cost = first.Recurring ? (double?)null : group.Sum(a => a.Cost);
+        var costIsFloor = group.Any(a => a.CostIsFloor);
+        var affordable = InvestmentRecommendations.Affordable(cost, ctx.Purse);
         var item = new Recommendation
         {
             Kind = Kind, Id = IdOf(first), Type = RecommendationTypes.Investment, OnClick = TravelStep.PrivateIsland.WarpCommand,
             DataState = ctx.DataStateOf(seenAt), DataSeenAt = seenAt, Title = TitleOf(first, group.Count),
-            Value = ValueOf(delta, cost, group.Any(a => a.CostIsFloor)),
+            Value = ValueOf(delta, cost, costIsFloor),
+            Affordable = costIsFloor && affordable == true ? null : affordable,
         };
-        item.Summary = SummaryOf(first, delta, cost, group.Any(a => a.CostIsFloor));
+        item.Summary = SummaryOf(first, delta, cost, costIsFloor);
         item.Steps = group.Select(StepOf).Prepend(TravelStep.Step(TravelStep.PrivateIsland, ctx)).ToList();
         return item;
     }
@@ -158,7 +161,7 @@ public class MinionSetupProvider(IPlacedMinionCache cache, IMinionSetupCache set
         var gain = $"+{MinionCollectText.Coins((long)delta)} coins/h";
         if (cost == null)
             return $"{gain} with the running cost of the fuel already deducted. Assumes you collect about every {MinionSetupCache.AwayHours:0} h.";
-        var pays = $"{(costIsFloor ? "at least " : "")}{MinionCollectText.Coins((long)cost.Value)} one-off, pays back in {MinionCollectText.Duration(TimeSpan.FromHours(cost.Value / delta))}";
+        var pays = $"{(costIsFloor ? "at least " : "")}{MinionCollectText.Coins((long)cost.Value)} one-off, pays back in {(costIsFloor ? "at least " : "")}{MinionCollectText.Duration(TimeSpan.FromHours(cost.Value / delta))}";
         return $"{gain} for {pays}. Assumes you collect about every {MinionSetupCache.AwayHours:0} h.";
     }
 
