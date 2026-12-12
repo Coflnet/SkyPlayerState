@@ -12,6 +12,8 @@ public class AttributeMenuListener : UpdateListener
         var chestView = args.msg.Chest;
         if (chestView.Name != "Attribute Menu")
             return;
+        if (!ReceivedAtGuard.TryClaim(args, ReceivedAtGuard.Attributes))
+            return;
         var shards = chestView.Items.Take(54).Where(i => i?.Description?.Contains("Enabled:") ?? false).ToList();
         var count = shards.Select(s =>
         {

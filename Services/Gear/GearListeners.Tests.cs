@@ -196,6 +196,8 @@ public class GearListenersTests
     {
         var state = new StateObject();
         var info = state.ExtractedInfo;
+        info.CurrentProfileId = Guid.NewGuid();
+        state.DataReceivedAt[ReceivedAtGuard.ProfilePets] = T0.AddMinutes(-1);
         // hypothetical display name that does not spell the petInfo type
         info.Pets = [new ExtractedInfo.PetState { Name = "[Lvl 100] Rock Dog", Type = "ROCK", Tier = "EPIC", Level = 100 }];
         info.CurrentGear = new GearSnapshot { Pet = new GearPet { Type = "ROCK", Tier = "EPIC", Level = 100 }, PetAt = T0.AddDays(-1) };
@@ -228,6 +230,8 @@ public class GearListenersTests
     {
         var state = new StateObject();
         var info = state.ExtractedInfo;
+        info.CurrentProfileId = Guid.NewGuid();
+        state.DataReceivedAt[ReceivedAtGuard.ProfilePets] = T0.AddMinutes(-1);
         info.Pets = [new ExtractedInfo.PetState { Type = "ELEPHANT", Tier = "LEGENDARY", Level = 100, HeldItem = "GREEN_BANDANA" }];
         info.CurrentGear = new GearSnapshot { Pet = new GearPet { Type = "ELEPHANT", Tier = "LEGENDARY", Level = 99 }, PetAt = T0.AddDays(-1) };
 

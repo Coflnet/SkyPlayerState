@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Period = Coflnet.Sky.PlayerState.Services.TrackedProfitService.Period;
 
 namespace Coflnet.Sky.PlayerState.Tasks;
 
@@ -30,10 +31,7 @@ public abstract class BaseHuntingTask : MethodTask
         new() { Name = "Charm Chance", Description = "Increases the chance to obtain a shard when killing a charmable mob", EstimatedMultiplier = 1.2 },
         new() { Name = "Combat Level", Description = "Higher combat level increases kill speed", EstimatedMultiplier = 1.1 }
     ];
-    protected override List<RequiredItem> RequiredItems => [
-        new() { ItemTag = "VENATOR_GENESIS", Reason = "Huntaxe to weaken the mob" },
-        new() { ItemTag = "SMALL_POCKET_BLACK_HOLE", Reason = "Capture the weakened mob" }
-    ];
+    protected override List<RequiredItem> RequiredItems => [HuntingGear.Huntaxe(), HuntingGear.SmallBlackHole()];
 }
 
 // ── Hunting methods (dedicated mob hunting, non-fishing) ──
@@ -90,6 +88,7 @@ public class XyzHuntingTask : CritterHuntingTask
 {
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Exe";
     protected override string MethodName => "Xyz (Hunting)";
+    protected override List<RequiredItem> CatchGear => HuntingGear.LassoOnly();
     // SHARD_XYZ drops from the Exe mob on the Crimson Isle (Mystic Marsh), not Crystal Hollows.
     protected override HashSet<string> Locations => ["Crimson Isle", "Mystic Marsh"];
     protected override HashSet<string> DetectionItems => ["SHARD_XYZ"];
@@ -120,6 +119,7 @@ public class InvisibugHuntingTask : CritterHuntingTask
 {
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Invisibug";
     protected override string MethodName => "Invisibug (Hunting)";
+    protected override List<RequiredItem> CatchGear => HuntingGear.LassoOnly();
     // Island key (2026-09-27 production log finding: SHARD_INVISIBUG shows up all over Moonglade,
     // not just the wetlands/Tangleburg zones this used to list) - the shard tag is the specific
     // evidence, so this is safe against false positives from unrelated Moonglade activity.
@@ -128,6 +128,7 @@ public class InvisibugHuntingTask : CritterHuntingTask
     // Island/WikiUrl/Warp still resolve (same fix as HelixForagingTask/FigForagingTask).
     protected override string Where => "Moonglade Marsh";
     protected override HashSet<string> DetectionItems => ["SHARD_INVISIBUG"];
+    protected override BulkItemRule BulkYield => MoongladeWoodcutting.Rule;
     protected override List<MethodDrop> FormulaDrops => [new("SHARD_INVISIBUG", 220)];
     protected override string HowTo => HuntingText.Steps(
         "Go to Moonglade and look for small groups of crit particles in the air.",
@@ -154,11 +155,13 @@ public class FlareHuntingTask : BaseHuntingTask
 {
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Flare";
     protected override string MethodName => "Flare (Hunting)";
-    protected override HashSet<string> Locations => ["Blazing Volcano", "Burning Desert", "Crimson Isle"];
-    // Flares only stand on the 12 stone pillars around the Magma Chamber platform
+    // Flares only stand on the 12 stone pillars around the Magma Chamber platform (creators catch them in the Magma Boss
+    // room), so only the Magma Chamber counts; the wider Crimson Isle zones pulled in unrelated periods with a stray shard.
+    protected override HashSet<string> Locations => ["Magma Chamber"];
     protected override string Where => "Magma Chamber";
     protected override HashSet<string> DetectionItems => ["SHARD_FLARE"];
-    protected override List<MethodDrop> FormulaDrops => [new("SHARD_FLARE", 200)];
+    // live 2026-12-08: 49 Flare shards/h (was a 200/h guess)
+    protected override List<MethodDrop> FormulaDrops => [new("SHARD_FLARE", 49)];
     protected override string HowTo => HuntingText.Steps(
         "Go to the Magma Chamber on the Crimson Isle.",
         "Flares stand on the 12 stone pillars around the platform and respawn about every 10 seconds.",
@@ -218,7 +221,8 @@ public class ObsidianDefenderHuntingTask : BaseHuntingTask
     // Obsidian Defenders spawn in Dragon's Nest (The End).
     protected override HashSet<string> Locations => ["Dragon's Nest", "The End"];
     protected override HashSet<string> DetectionItems => ["SHARD_OBSIDIAN_DEFENDER"];
-    protected override List<MethodDrop> FormulaDrops => [new("SHARD_OBSIDIAN_DEFENDER", 180)];
+    // Reseeded 2026-12-08 from 180: live median 35.5 shards/h.
+    protected override List<MethodDrop> FormulaDrops => [new("SHARD_OBSIDIAN_DEFENDER", 36)];
     protected override string HowTo => HuntingText.Steps(
         "Go to the Dragon's Nest in The End.",
         "Bring an Obsidian Defender to low health.",
@@ -275,7 +279,7 @@ public class BruiserHuntingTask : BaseHuntingTask
     public override string Description =>
         "Capture Zealot Bruisers in the Zealot Bruiser Hideout in The End for their shard. They are tougher Zealots that only live in the hideout and spawn Special Zealots more often. You need a Huntaxe and a Pocket Black Hole, or a Salt.";
 }
-public class PestHuntingTask : BaseHuntingTask
+public class PestHuntingTask : CritterHuntingTask
 {
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Pests";
     protected override string MethodName => "Pest (Hunting)";
@@ -288,17 +292,34 @@ public class PestHuntingTask : BaseHuntingTask
     protected override string Where => "The Garden";
     // PEST_KILL/PESTERMINATOR never occur in production (fabricated) - see PestEvidence for the
     // real pest-drop tags (vinyls + rare pest items), shared with PestTask.
-    protected override HashSet<string> DetectionItems => [.. PestEvidence.Items, .. PestEvidence.Shards];
+    protected override HashSet<string> DetectionItems => PestEvidence.Shards;
+    protected override HashSet<string> EvidenceItems => PestEvidence.Items;
+    // Common shard gains in 27 capture sessions free of purchases, copper, tickets and Overclocker rewards
+    // (23 players, 1.93 hours, Nov 27–29). The seed omits rarer captures and optional Salt bonuses.
+    // https://hypixelskyblock.minecraft.wiki/w/Attributes and https://hypixelskyblock.minecraft.wiki/w/Field_Mouse_Shard
+    protected override List<MethodDrop> FormulaDrops =>
+        [new("SHARD_PEST", 21), new("SHARD_MOSQUITO", 4), new("SHARD_CRICKET", 3), new("SHARD_RAT", 3),
+         new("SHARD_MITE", 3), new("SHARD_LOCUST", 2), new("SHARD_FLY", 2)];
     protected override Dictionary<string, HashSet<string>> ZoneExcludedItems => new() { ["Garden"] = PestEvidence.Crops };
-    protected override string HowTo => "Go to The Garden and hunt Pests that spawn on your plots. Use a Vacuum to kill them; ordinary weapons cannot damage Pests.";
-    protected override List<RequiredItem> RequiredItems =>
-        [new() { ItemTag = "SKYMART_VACUUM", Reason = "A Vacuum is required to damage Pests" }];
+    protected override string HowTo => "At Garden level V, use a Lasso to capture pests on your plots for their species shards. Vacuum up Field Mice for their guaranteed Field Mouse Shards.";
+    protected override List<TaskRequirement> Requirements => [TaskRequirement.GardenLevel(5)];
+    protected override List<RequiredItem> CatchGear =>
+        [HuntingGear.Lasso("Capture pests"), HuntingGear.SkyMartVacuum("Vacuum Field Mice for their guaranteed shards")];
     protected override string Category => "Garden";
 }
 
 /// <summary>
 /// Lunar Moths spawn only in Pest/Mouse/Vermin Traps baited with Moondew. Production 2026-10-11: 85 Sunset books in 18
 /// periods were unclassified and the spent Moondew sat in crop and pest tasks.
+/// <para>
+/// Passive and rated per moth (user decision 2026-12-08). Wiki Lunar_Moth (checked 2026-12-08): Lunar Moths "can only spawn
+/// in Pest Traps, Mouse Traps, or Vermin Traps with Moondew used as bait"; wiki Pest_Trap: "Every Pest that spawns in a trap
+/// consumes one Pest Bait" and "Moondew guarantees catching Lunar Moths". So every moth used up exactly one Moondew, and
+/// the traps fill while the player is away: collecting them takes seconds (12 Sunset I in 6 s), so the seconds of play say
+/// nothing about the rate. Each moth (<see cref="LunarMothCount"/>) is charged one Moondew on top of the Moondew seen
+/// spent, and counts for <see cref="TimePerMoth"/>, the time three baited traps take for it. The published coins/hour is
+/// the net of <see cref="BaitsPerHour"/> moths: an hour of three baited traps, not of play.
+/// </para>
 /// </summary>
 public class LunarMothTrappingTask : BaseHuntingTask
 {
@@ -308,31 +329,137 @@ public class LunarMothTrappingTask : BaseHuntingTask
     protected override HashSet<string> DetectionItems => ["ENCHANTMENT_ULTIMATE_SUNSET_1", "SHARD_LUNAR_MOTH"];
     // Spent bait is a negative count: it classifies a period whose loot was booked elsewhere. Crafted Moondew alone is not loot.
     protected override HashSet<string> EvidenceItems => ["MOONDEW"];
-    protected override List<MethodDrop> FormulaCosts => [new("MOONDEW", 60)];
-    // Sunset I is 35% of 60 baits; the shards per moth are a rough seed.
-    protected override List<MethodDrop> FormulaDrops => [new("ENCHANTMENT_ULTIMATE_SUNSET_1", 21), new("SHARD_LUNAR_MOTH", 60)];
+    // Passive from the scheduled start on (see the class comment); before it the task keeps its old active rating.
+    protected override TaskType TaskType => PerMoth ? TaskType.Passive : base.TaskType;
+    /// <summary>
+    /// Baits per hour. Wiki (hypixelskyblock.minecraft.wiki, Pests/Pest Trap/Lunar Moth, checked 2026-11-28): up to 3 traps,
+    /// "about 1 Pest per 15 Minutes" whether online or offline, every pest in a trap consumes one bait and Moondew
+    /// guarantees a Lunar Moth - so 3 x 4 = 12 moths and Moondew an hour. The old seed of 60 was 5x that.
+    /// </summary>
+    internal const double BaitsPerHour = 12;
+    /// <summary>The time one moth stands for: three traps catching one pest per 15 minutes each.</summary>
+    internal static readonly TimeSpan TimePerMoth = TimeSpan.FromHours(1 / BaitsPerHour);
+    /// <summary>The seed before <see cref="ScheduledChanges.FormulaCostTopUpFrom"/>.</summary>
+    internal const double LegacyBaitsPerHour = 60;
+    private static bool PerMoth => ScheduledChanges.IsOn(ScheduledChanges.FormulaCostTopUpFrom);
+    private static double Baits => PerMoth ? BaitsPerHour : LegacyBaitsPerHour;
+    protected override List<MethodDrop> FormulaCosts => [new("MOONDEW", Baits)];
+    // Sunset I is 35% of the baits (wiki); one shard per moth is a rough seed (Hunting Fortune adds more).
+    protected override List<MethodDrop> FormulaDrops =>
+        [new("ENCHANTMENT_ULTIMATE_SUNSET_1", Baits * 0.35), new("SHARD_LUNAR_MOTH", Baits)];
+    protected override double ActionsPerHour => PerMoth ? BaitsPerHour : base.ActionsPerHour;
+    // One Moondew per moth, whatever the time: the cost is no longer scaled by the hours (or capped per hour). Before the
+    // scheduled start the old per-hour scaling applies.
+    protected override bool ScaleCostsByOutput => !PerMoth;
+
+    /// <summary>The moths of <paramref name="counts"/> not paid for by the Moondew seen spent (<see cref="LunarMothCount"/>).</summary>
+    protected override double UnobservedCount(MethodDrop cost, Dictionary<string, double> counts, double scaledHours)
+    {
+        if (!PerMoth)
+            return base.UnobservedCount(cost, counts, scaledHours);
+        return Math.Max(0, LunarMothCount.Of(counts) - ObservedSpend(cost, counts));
+    }
+
+    /// <summary>
+    /// Community aggregates folded before the per moth rating (kept about 8 days) hold wall-clock hours: one tracked hour
+    /// of about 155 moths, which published -15M/h instead of the net of <see cref="BaitsPerHour"/> moths. The moths an hour
+    /// stands for are read back from the published item rates (<see cref="LunarMothCount"/>) and every rate is scaled to
+    /// <see cref="BaitsPerHour"/>. Data folded since already holds 12 moths an hour (factor about 1).
+    /// <para>
+    /// Only scaled down, never up: the count is a lower bound estimated from the loot, and fewer than 12 moths an hour can
+    /// only be sparse or odd data, which scaling up would turn into inflated rates (and a mis-detected moth count into a
+    /// large factor). Unknown count (no flowers, books or shards) leaves the estimate unchanged.
+    /// </para>
+    /// </summary>
+    internal override TaskEstimate NormalizeEstimate(TaskEstimate estimate)
+    {
+        if (!PerMoth || estimate == null)
+            return estimate;
+        var mothsPerHour = MothsPerHour(estimate);
+        if (mothsPerHour <= BaitsPerHour)
+            return estimate;
+        estimate.ScaleRates(BaitsPerHour / mothsPerHour);
+        return estimate;
+    }
+
+    private static double MothsPerHour(TaskEstimate estimate)
+    {
+        var rates = new Dictionary<string, double>();
+        foreach (var drop in (estimate.Drops ?? []).Where(d => d?.ItemTag != null && d.Kind == null && d.RatePerHour > 0))
+            rates[drop.ItemTag] = rates.GetValueOrDefault(drop.ItemTag) + drop.RatePerHour;
+        return LunarMothCount.Of(rates);
+    }
+
+    /// <summary>A period counts for the trap time of its moths, however fast they were collected.</summary>
+    protected override TimeSpan MinimumPeriodDurationFor(Period period)
+        => PerMoth ? TimePerMoth * LunarMothCount.Of(period.ItemsCollected) : TimeSpan.Zero;
+
+    /// <summary>Every period counts for its own moths: back to back collections are not clipped against each other (like the Rift batches).</summary>
+    internal override double WorkHours(IEnumerable<Period> periods)
+        => PerMoth ? periods.Sum(period => EffectiveDuration(period).TotalHours) : base.WorkHours(periods);
     // Trapping happens next to farming, and a period of 6,000+/h of one enchanted crop (production: ~13k enchanted crops/h) or 30,000+/h
     // of a raw one is a farming period that merely holds a stray moth drop or the spent bait; a baiting period holds far fewer.
     internal static readonly BulkItemRule CropBulk =
-        new(PestEvidence.Crops.ToDictionary(crop => crop, crop => IsCompactedCrop(crop) ? 6000 : 30000));
+        new MothAwareCropBulk(PestEvidence.Crops.ToDictionary(crop => crop, crop => IsCompactedCrop(crop) ? 6000 : 30000));
     private static bool IsCompactedCrop(string crop) =>
         crop.StartsWith("ENCHANTED_") || crop.StartsWith("COMPACTED_") || crop.StartsWith("POLISHED_")
         || crop.StartsWith("MUTANT_") || crop.StartsWith("TIGHTLY_");
+    /// <summary>
+    /// A moth drops about 77 of each of the three enchanted flowers (wiki), so equal counts of all three are moth loot, not
+    /// farming: real farming yields one flower per plot. The triplet is left out of the crop count before the volume test.
+    /// </summary>
+    private sealed record MothAwareCropBulk(IReadOnlyDictionary<string, int> Thresholds) : BulkItemRule(Thresholds)
+    {
+        private static readonly string[] FlowerTriplet = ["ENCHANTED_SUNFLOWER", "ENCHANTED_MOONFLOWER", "ENCHANTED_WILD_ROSE"];
+        private const double TripletTolerance = 0.1;
+
+        public override bool IsBulk(Dictionary<string, int> items, double minutes)
+            => base.IsBulk(items != null && IsFlowerTriplet(items) ? WithoutTriplet(items) : items, minutes);
+
+        private static bool IsFlowerTriplet(Dictionary<string, int> items)
+        {
+            var counts = FlowerTriplet.Select(flower => items.GetValueOrDefault(flower)).ToList();
+            return counts.Min() > 0 && counts.Max() - counts.Min() <= counts.Max() * TripletTolerance;
+        }
+
+        private static Dictionary<string, int> WithoutTriplet(Dictionary<string, int> items)
+            => items.Where(kv => !FlowerTriplet.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+    }
     protected override BulkItemRule BulkYield => CropBulk;
     protected override int Priority => 1;
     protected override string Category => "Garden";
     protected override string ActionUnit => "baits";
-    protected override List<RequiredItem> RequiredItems => [];
+    /// <summary>
+    /// Any of the three traps hosts the moths (<see cref="GearOwnership"/> treats them as equivalent). Pesthunter Phillip sells
+    /// the Pest Trap for 50 Pests, the Mouse Trap for 75 and a Pest Trap, the Vermin Trap for 200, a Mouse Trap and a Fire in
+    /// a Bottle (wiki, checked 2026-12); the first two are also on the Auction House. Up to 3 of each type fit on the plots.
+    /// </summary>
+    protected override List<RequiredItem> RequiredItems =>
+    [
+        new()
+        {
+            ItemTag = "PEST_TRAP", Name = "Pest Trap", Placeable = true,
+            Reason = "Placed on a Garden plot and baited with Moondew; a Mouse or Vermin Trap works too",
+            Source = new ItemSource { Text = "Pesthunter Phillip in the Garden (50 Pests) or the Auction House", Click = "/ahs Pest Trap" }
+        },
+        new()
+        {
+            ItemTag = "ABYSMAL_LASSO", Name = "Abysmal Lasso",
+            Reason = "Catch the Lunar Moth for its shard; a better lasso works too",
+            Source = new ItemSource { Text = "Craft it from Vinesap or buy it from Auryon" }
+        }
+    ];
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Lunar_Moth";
     protected override string HowTo =>
         "Bait Pest, Mouse or Vermin Traps in the Garden with Moondew; every bait spawns a Lunar Moth that drops Sunset I "
         + "35% of the time. Lasso it for Lunar Moth shards.";
     protected override List<TaskStep> Steps =>
     [
-        new() { Number = 1, Text = "Place a Pest, Mouse or Vermin Trap in your Garden and bait it with Moondew." },
-        new() { Number = 2, Text = "Every bait spawns a Lunar Moth that drops Sunset I 35% of the time; lasso it for Lunar Moth shards.", OnClick = WikiUrl },
-        new() { Number = 3, Text = "You're doing it right when you collect: Sunset I books, Lunar Moth shards. That's what we track for your coins/hour." },
-        new() { Number = 4, Text = "Check /cofl task again to see your real coins/hour." },
+        new() { Number = 1, Text = "Place the trap on a Garden plot (up to 3)." },
+        new() { Number = 2, Text = "Open the trap and put Moondew in its bait slot." },
+        new() { Number = 3, Text = "About every 15 minutes a Lunar Moth spawns in the trap: lasso it for the shard (vacuuming gives no shard). It drops Sunset I 35% of the time.", OnClick = WikiUrl },
+        new() { Number = 4, Text = "You're doing it right when you collect: Sunset I books, Lunar Moth shards. That's what we track for your coins/hour: the traps fill while you are away, so each moth counts as 5 minutes of three baited traps and costs one Moondew." },
+        new() { Number = 5, Text = "Check /cofl task again to see your real coins/hour." },
     ];
 }
 
@@ -343,7 +470,7 @@ public class TikiHuntingTask : BaseHuntingTask
     protected override string MethodName => "Tiki (Hunting)";
     // not a weapon hunt: the base's weapon ladder, Looting and Combat level do not apply
     public override List<StatFactor> StatFactors => [new("skill:Hunting", 1, 50)];
-    protected override List<RequiredItem> RequiredItems => [];
+    protected override List<RequiredItem> RequiredItems => [HuntingGear.SmallBlackHole("Capture the Tiki")];
     protected override List<DropEffect> Effects =>
     [
         new() { Name = "Hunting Fortune", Description = "Increases the amount of shards per capture", EstimatedMultiplier = 1.2 }
@@ -351,6 +478,7 @@ public class TikiHuntingTask : BaseHuntingTask
     // Island key - Tiki mobs are reported around Torrhus Heights specifically, but the shard tags
     // are the real evidence so the island key is safe against false positives elsewhere on Torrhus.
     protected override HashSet<string> Locations => ["Torrhus"];
+    protected override HashSet<string> ExcludedZones => TorrhusLandZones.SafariZones;
     protected override string Where => "Torrhus Heights";
     protected override HashSet<string> DetectionItems => ["SHARD_SHRIEKY_TIKI", "SHARD_SNEAKY_TIKI", "SHARD_CHEEKY_TIKI"];
     protected override List<MethodDrop> FormulaDrops => [new("SHARD_SHRIEKY_TIKI", 18), new("SHARD_SNEAKY_TIKI", 18), new("SHARD_CHEEKY_TIKI", 18)];
@@ -368,7 +496,10 @@ public class TreasureHoarderHuntingTask : BaseHuntingTask
 {
     protected override string MethodName => "Treasure Hoarder (Hunting)";
     protected override HashSet<string> Locations => ["Upper Mines", "Rampart's Quarry", "Dwarven Mines"];
-    protected override HashSet<string> DetectionItems => ["SHARD_TREASURE_HOARDER", "STARFALL"];
+    // The shard is required: Starfall also drops from the Star Sentry, mining near a Fallen Star (2%) and the Cult of the
+    // Fallen Star NPC (wiki Starfall), and as a detection item it pulled that mining into this task (live 2026-12-08:
+    // Starfall at 22x its formula, the shard at 3.3x). Starfall still counts as loot of a period that has the shard.
+    protected override HashSet<string> DetectionItems => ["SHARD_TREASURE_HOARDER"];
     protected override List<MethodDrop> FormulaDrops => [new("SHARD_TREASURE_HOARDER", 24), new("STARFALL", 18)];
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Treasure_Hoarder";
     protected override string HowTo => HuntingText.Steps(
@@ -419,7 +550,7 @@ public class MudwormHuntingTask : BaseHuntingTask
     protected override string MethodName => "Mudworm (Hunting)";
     // not a weapon hunt: the base's weapon ladder, Looting and Combat level do not apply
     public override List<StatFactor> StatFactors => [new("skill:Hunting", 1, 50)];
-    protected override List<RequiredItem> RequiredItems => [];
+    protected override List<RequiredItem> RequiredItems => [HuntingGear.SmallHuntrap("Catch Mudworms while you are away")];
     protected override List<DropEffect> Effects =>
     [
         new() { Name = "Hunting Fortune", Description = "Increases the amount of shards per capture", EstimatedMultiplier = 1.2 }
@@ -428,6 +559,7 @@ public class MudwormHuntingTask : BaseHuntingTask
     protected override HashSet<string> Locations => ["Moonglade"];
     protected override string Where => "West Reaches";
     protected override HashSet<string> DetectionItems => ["SHARD_MUDWORM"];
+    protected override BulkItemRule BulkYield => MoongladeWoodcutting.Rule;
     protected override List<MethodDrop> FormulaDrops => [new("SHARD_MUDWORM", 18)];
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Moonglade_Marsh";
     protected override string HowTo => HuntingText.Steps(
@@ -453,6 +585,7 @@ public class BirriesHuntingTask : BaseHuntingTask
     // Birries spawn with a 10% chance when harvesting Lushlilac berry bushes, so Lushlilac itself is
     // also evidence of this activity, not just its own shard.
     protected override HashSet<string> DetectionItems => ["SHARD_BIRRIES", "LUSHLILAC"];
+    protected override BulkItemRule BulkYield => MoongladeWoodcutting.Rule;
     protected override List<MethodDrop> FormulaDrops => [new("LUSHLILAC", 120), new("SHARD_BIRRIES", 18)];
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Moonglade_Marsh";
     protected override string HowTo => HuntingText.Steps(
@@ -476,12 +609,15 @@ public class CritterSafariTask : MethodTask
     protected override string Category => "Hunting";
     protected override string ActionUnit => "runs";
     protected override HashSet<string> Locations => ["Critter Safari"];
-    protected override Dictionary<string, HashSet<string>> ZoneExcludedItems => new() { ["Critter Safari"] = [PseudoItems.SAFARI_LOOT_SHARE] };
-    // The four biome tasks (CritterSafariBiomeTask) own every period holding one of their shards; what is left (floor
-    // drops, shards of no listed critter) stays here. Location-only on purpose: the zone is a dedicated minigame
-    // instance, so even a single item is unambiguous and nothing else claims it.
+    // The four biome tasks (CritterSafariBiomeTask) own every period holding one of their shards, loot share runs included
+    // (split by biome, see CritterSafariLootShare); what is left (floor drops, shards of no listed critter) stays here.
+    // Location-only on purpose: the zone is a dedicated minigame instance, so even a single item is unambiguous and nothing
+    // else claims it.
     protected override bool Fallback => true;
     protected override int MinLocationOnlyItems => 1;
+    // the personal view matches by location only: a loot share run's shards are the biome tasks' (each with the run's time)
+    protected override List<Period> OwnParts(List<Period> matched, TaskParams parameters)
+        => matched.Where(period => !CritterSafariLootShare.BelongsToBiomes(period)).ToList();
     protected override List<MethodDrop> FormulaDrops =>
     [
         new("SHARD_FOXTROT", 3), new("SHARD_BLUEBIRD", 3), new("SHARD_WOODCHUCKER", 2),
@@ -505,6 +641,7 @@ public class DungBeetleHuntingTask : CritterHuntingTask
 {
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Dung_Beetle_Shard";
     protected override string MethodName => "Dung Beetle (Hunting)";
+    protected override List<RequiredItem> CatchGear => [HuntingGear.SmallHuntrap()];
     protected override HashSet<string> Locations => ["Torrhus Canyon", "Torrhus Heights", "Spring Path", "Torrhus Springs"];
     protected override HashSet<string> DetectionItems => ["SHARD_DUNG_BEETLE"];
     protected override List<MethodDrop> FormulaDrops => [new("SHARD_DUNG_BEETLE", 24)];
@@ -532,6 +669,7 @@ public class HideonsunHuntingTask : CritterHuntingTask
 public class TorrhusCanyonHuntingTask : CritterHuntingTask
 {
     protected override string MethodName => "Torrhus Canyon (Hunting)";
+    protected override List<RequiredItem> CatchGear => HuntingGear.LassoOnly();
     // Listed zone by zone: the island key "Torrhus" would also cover the Critter Safari, which has its own task.
     protected override HashSet<string> Locations => ["Torrhus Canyon", "Torrhus Heights", "Pangolin Hideaway", "Spring Path", "Critter Safari Entrance"];
     protected override string Where => "Torrhus Canyon";

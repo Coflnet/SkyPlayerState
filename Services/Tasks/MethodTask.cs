@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Coflnet.Sky.Commands.MC;
 using Period = Coflnet.Sky.PlayerState.Services.TrackedProfitService.Period;
@@ -36,6 +37,16 @@ public abstract class MethodTask : ProfitTask
     protected virtual bool Hidden => false;
     /// <summary>Public accessor for the registry/tests - see <see cref="Hidden"/>.</summary>
     public bool IsHidden => Hidden;
+    /// <summary>
+    /// False keeps a formula-only rate (<see cref="FormulaDrops"/> priced without any tracked hours) out of the published
+    /// rates: <see cref="TaskEstimator.EstimateAll"/> drops an estimate whose <c>Source</c> is <c>"formula"</c>, gives the
+    /// formula no prior weight against tracked hours, and <see cref="Execute"/> reports "no data tracked yet" instead of the
+    /// formula breakdown. The task itself stays listed (<c>/Task/methods</c>). For tasks whose formula is too uncertain to
+    /// recommend before real sessions exist; once players track hours the measured rate is published.
+    /// </summary>
+    protected virtual bool PublishFormulaOnly => true;
+    /// <summary>Public accessor for the estimator/tests - see <see cref="PublishFormulaOnly"/>.</summary>
+    public bool PublishesFormulaOnly => PublishFormulaOnly;
     protected virtual HashSet<string> Locations => [];
     /// <summary>Zones never matched even though <see cref="Locations"/> covers them (e.g. via their island).</summary>
     protected virtual HashSet<string> ExcludedZones => [];
@@ -74,9 +85,9 @@ public abstract class MethodTask : ProfitTask
     /// </summary>
     protected virtual HashSet<string> ObservedCostItems => [];
     /// <summary>
-    /// Like <see cref="ObservedCostItems"/>, but only kept with <see cref="TaskRateOptions.FullValueRates"/>: there the AFK
-    /// check compares gross gains, while the switch-off check compares the net value and would drop exactly the sessions
-    /// that paid the cost. Never a classification signal (not part of <see cref="KeepableCostTags"/>).
+    /// Like <see cref="ObservedCostItems"/>, but only kept with <see cref="TaskRateOptions.FullValueRates"/>: those costs
+    /// have no formula rate, so they only belong in a rate that nets the costs it observed (the switch-off rate values
+    /// costs at 0). Never a classification signal (not part of <see cref="KeepableCostTags"/>).
     /// </summary>
     protected virtual HashSet<string> FullValueCostItems => [];
     /// <summary>
@@ -165,38 +176,139 @@ public abstract class MethodTask : ProfitTask
     {
         if (FormulaCosts.Count == 0 || hours <= 0 || itemCounts == null || itemCounts.Count == 0)
             return 0;
+        if (!ScaleCostsByOutput)
+            return FormulaCosts.Sum(c => UnobservedCount(c, itemCounts, hours) * priceOf(c.ItemTag));
         var reference = CostReferenceDrop(itemCounts);
         if (reference == null)
             return 0;
         var observedScale = (itemCounts[reference.ItemTag] / hours) / reference.RatePerHour;
-        var scale = CostScale(observedScale);
-        // a cost tag observed with a negative count is already inside the caller's item value: charging
-        // its formula estimate on top would subtract the same cost twice
-        var estimatedCosts = FormulaCosts.Where(c => !IsObservedCost(itemCounts, c.ItemTag)).ToList();
-        var cost = estimatedCosts.Sum(c => priceOf(c.ItemTag) * c.RatePerHour) * scale * hours;
-        return cost + WithheldReferenceValue(itemCounts, hours, reference, observedScale, estimatedCosts.Count > 0, priceOf);
+        var scaledHours = CostScale(observedScale) * hours;
+        // a cost tag observed with a negative count is already inside the caller's item value: only the part of the
+        // formula estimate above it is charged, else the same cost would be subtracted twice
+        var topUp = FormulaCosts.Sum(c => UnobservedCount(c, itemCounts, scaledHours) * priceOf(c.ItemTag));
+        if (!ScheduledChanges.IsOn(ScheduledChanges.FormulaCostTopUpFrom))
+            return topUp + LegacyWithheldReferenceValue(itemCounts, hours, reference, observedScale, priceOf);
+        return topUp + WithheldReferenceValue(itemCounts, hours, reference, priceOf);
+    }
+
+    /// <summary>Conversion costs scale with output. Timed consumables such as fishing bait scale with activity time.</summary>
+    protected virtual bool ScaleCostsByOutput => true;
+
+    /// <summary>
+    /// Observed substitutes of an estimated consumable cost (another bait, another pot size): their spend counts toward the
+    /// cost's observed quantity, so only the rest of the estimate is charged.
+    /// </summary>
+    protected virtual IEnumerable<string> AlternativesTo(string itemTag) => [];
+
+    /// <summary>One item the formula cost charges: <paramref name="Count"/> of <paramref name="Tag"/> worth <paramref name="Value"/> coins in all.</summary>
+    internal record CostLine(string Tag, double Count, double Value);
+
+    /// <summary>
+    /// The cost <see cref="ScaledFormulaCost"/> charges beyond the spend already in <paramref name="itemCounts"/>, per tag,
+    /// valued with <paramref name="priceOf"/>: the unobserved part of each <see cref="FormulaCosts"/> entry. A task that
+    /// overrides <see cref="ScaledFormulaCost"/> overrides this too, so the lines are what its cost consists of. The part of
+    /// the cost that withholds reference drop value (<see cref="WithheldReferenceValue"/>) is a withheld gain, not a line.
+    /// </summary>
+    internal virtual List<CostLine> FormulaCostLines(Dictionary<string, double> itemCounts, double hours, Func<string, double> priceOf)
+    {
+        if (FormulaCosts.Count == 0 || hours <= 0 || itemCounts == null || itemCounts.Count == 0)
+            return [];
+        var scaledHours = CostHours(itemCounts, hours);
+        if (scaledHours == null)
+            return [];
+        return FormulaCosts.Select(c => UnobservedLine(c, itemCounts, scaledHours.Value, priceOf)).Where(l => l.Count > 0).ToList();
     }
 
     /// <summary>
-    /// Value of the reference drop above what <see cref="MaxCostScale"/> allows, charged next to the cost: capping only the cost
-    /// while the reference drop counts in full would turn an implausible observation (7x the seed) into a profit. Only while
-    /// the cost is estimated; an observed cost is real, and so is the revenue it was spent for.
+    /// The design-time hours of cost <paramref name="itemCounts"/> stand for, as <see cref="ScaledFormulaCost"/> charges them:
+    /// the activity time for <see cref="ScaleCostsByOutput"/> false, else the hours scaled by the reference drop's output;
+    /// null without a reference drop.
+    /// </summary>
+    private double? CostHours(Dictionary<string, double> itemCounts, double hours)
+    {
+        if (!ScaleCostsByOutput)
+            return hours;
+        var reference = CostReferenceDrop(itemCounts);
+        if (reference == null)
+            return null;
+        return CostScale(itemCounts[reference.ItemTag] / hours / reference.RatePerHour) * hours;
+    }
+
+    private CostLine UnobservedLine(MethodDrop cost, Dictionary<string, double> counts, double scaledHours, Func<string, double> priceOf)
+    {
+        var count = UnobservedCount(cost, counts, scaledHours);
+        return new CostLine(cost.ItemTag, count, count * priceOf(cost.ItemTag));
+    }
+
+    /// <summary>
+    /// When false, an observed spend of a formula cost tag replaces its whole formula estimate instead of being topped up to
+    /// it: for costs a listener books completely as they happen, where the observed count already is the real cost.
+    /// </summary>
+    protected virtual bool TopsUpObservedCosts => true;
+
+    /// <summary>
+    /// How many of <paramref name="cost"/>'s items the formula expects over <paramref name="scaledHours"/> (design-time
+    /// hours times the cost scale) beyond those observed as spent (<see cref="ObservedSpend"/>) in <paramref name="counts"/>.
+    /// Before, any observed spend skipped the whole estimate, so a little spent bait undercharged the task many times over.
+    /// Without <see cref="TopsUpObservedCosts"/> (or before <see cref="ScheduledChanges.FormulaCostTopUpFrom"/>) any observed
+    /// spend leaves nothing to estimate.
+    /// </summary>
+    protected virtual double UnobservedCount(MethodDrop cost, Dictionary<string, double> counts, double scaledHours)
+    {
+        var observed = ObservedSpend(cost, counts);
+        if (observed > 0 && !(TopsUpObservedCosts && ScheduledChanges.IsOn(ScheduledChanges.FormulaCostTopUpFrom)))
+            return 0;
+        return Math.Max(0, cost.RatePerHour * scaledHours - observed);
+    }
+
+    /// <summary>How many of <paramref name="cost"/>'s items, or of their <see cref="AlternativesTo"/>, <paramref name="counts"/> shows as spent.</summary>
+    protected virtual double ObservedSpend(MethodDrop cost, Dictionary<string, double> counts)
+        => AlternativesTo(cost.ItemTag).Append(cost.ItemTag).Distinct().Sum(tag => SpentCount(tag, counts));
+
+    /// <summary>The spent count of <paramref name="tag"/>: its negative count, 0 for a gain.</summary>
+    protected static double SpentCount(string tag, Dictionary<string, double> counts) => Math.Max(0, -counts.GetValueOrDefault(tag));
+
+    /// <summary>
+    /// Value of the reference drop above what the cost paid for, charged next to the cost: capping only the cost while the
+    /// reference drop counts in full would turn an implausible observation (7x the seed) into a profit. The drop is allowed up
+    /// to <see cref="MaxCostScale"/> times its seed, or further as far as an observed spend bought it (75 Sunset I books an
+    /// hour need about 214 Moondew observed), at up to <see cref="ObservedSpendYieldBound"/> times the seed's yield per cost
+    /// unit; continuous in the observed counts, which are decayed doubles.
     /// </summary>
     private double WithheldReferenceValue(Dictionary<string, double> itemCounts, double hours, MethodDrop reference,
-        double observedScale, bool costIsEstimated, Func<string, double> priceOf)
+        Func<string, double> priceOf)
     {
+        var allowedScale = Math.Max(MaxCostScale, ObservedCostScale(itemCounts, hours) * ObservedSpendYieldBound);
+        var allowedCount = allowedScale * reference.RatePerHour * hours;
+        return Math.Max(0, itemCounts[reference.ItemTag] - allowedCount) * priceOf(reference.ItemTag);
+    }
+
+    /// <summary>
+    /// <see cref="WithheldReferenceValue"/> before <see cref="ScheduledChanges.FormulaCostTopUpFrom"/>: only while some cost is
+    /// still estimated (not observed) and the observed scale is above <see cref="MaxCostScale"/>, then everything above it.
+    /// </summary>
+    private double LegacyWithheldReferenceValue(Dictionary<string, double> itemCounts, double hours, MethodDrop reference,
+        double observedScale, Func<string, double> priceOf)
+    {
+        var costIsEstimated = FormulaCosts.Any(c => itemCounts.GetValueOrDefault(c.ItemTag) >= 0);
         if (!costIsEstimated || observedScale <= MaxCostScale)
             return 0;
         var allowedCount = MaxCostScale * reference.RatePerHour * hours;
         return (itemCounts[reference.ItemTag] - allowedCount) * priceOf(reference.ItemTag);
     }
 
+    /// <summary>How many design-time hours of cost the observed spend covers: the largest over the <see cref="FormulaCosts"/>.</summary>
+    private double ObservedCostScale(Dictionary<string, double> counts, double hours)
+        => FormulaCosts.Where(c => c.RatePerHour > 0)
+            .Select(c => ObservedSpend(c, counts) / (c.RatePerHour * hours))
+            .DefaultIfEmpty(0).Max();
+
     /// <summary>
     /// The drop <see cref="ScaledFormulaCost"/> scales the costs by in <paramref name="itemCounts"/>, null for a task
     /// without <see cref="FormulaCosts"/>. Row trimming must never drop it, or the cost would vanish.
     /// </summary>
     internal string CostReferenceTag(Dictionary<string, double> itemCounts)
-        => FormulaCosts.Count == 0 || itemCounts == null ? null : CostReferenceDrop(itemCounts)?.ItemTag;
+        => !ScaleCostsByOutput || FormulaCosts.Count == 0 || itemCounts == null ? null : CostReferenceDrop(itemCounts)?.ItemTag;
 
     /// <summary>
     /// Upper bound for the factor <see cref="ScaledFormulaCost"/> multiplies the design-time cost by, infinity for no
@@ -206,13 +318,18 @@ public abstract class MethodTask : ProfitTask
     /// </summary>
     protected virtual double MaxCostScale => double.PositiveInfinity;
 
+    /// <summary>
+    /// The most reference drops an observed cost unit can buy in the withheld bound, as a multiple of the seed's ratio (the
+    /// formula's average yield, 1 by default). A task whose yield per unit depends on gear (Fossil Excavation: the chisel) sets
+    /// the best gear's ratio, so a well geared player's real payout is not withheld. Only <see cref="WithheldReferenceValue"/>
+    /// reads it; the cost scale and the formula keep the average.
+    /// </summary>
+    protected virtual double ObservedSpendYieldBound => 1;
+
     private double CostScale(double observedScale) => Math.Min(observedScale, MaxCostScale);
 
     private MethodDrop CostReferenceDrop(Dictionary<string, double> itemCounts)
         => FormulaDrops.FirstOrDefault(d => d.RatePerHour > 0 && itemCounts.ContainsKey(d.ItemTag));
-
-    private static bool IsObservedCost(Dictionary<string, double> itemCounts, string tag)
-        => itemCounts.TryGetValue(tag, out var count) && count < 0;
 
     protected override string WarpCommand => null;
     /// <summary>
@@ -241,6 +358,18 @@ public abstract class MethodTask : ProfitTask
     /// </summary>
     protected virtual string ActionUnit => "actions";
     /// <summary>
+    /// Positive pseudo tag counted once per completed run (<see cref="PseudoItems.DUNGEON_RUN"/>), null for a task without
+    /// one. The estimator publishes its measured rate as <see cref="TaskEstimate.RunsPerHour"/>.
+    /// </summary>
+    protected virtual string RunCounterTag => null;
+    /// <summary>
+    /// Negative pseudo tag counted once per reward chest opened for coins (<see cref="PseudoItems.DUNGEON_PAID_CHEST"/>),
+    /// null for a task without one. Published as <see cref="TaskEstimate.PaidChestsPerHour"/>.
+    /// </summary>
+    protected virtual string PaidChestCounterTag => null;
+    internal string RunCounterTagForEstimate => RunCounterTag;
+    internal string PaidChestCounterTagForEstimate => PaidChestCounterTag;
+    /// <summary>
     /// Equipment/effects that can improve drop rates or speed
     /// </summary>
     protected virtual List<DropEffect> Effects => [];
@@ -258,10 +387,30 @@ public abstract class MethodTask : ProfitTask
     /// Check whether this task is currently accessible. Return null if accessible,
     /// or a reason string if not (e.g. "Only available during Diana mayor", "Rain Slimes only spawn :00-:20")
     /// </summary>
-    protected virtual string CheckAccessibility(TaskParams parameters) => null;
+    protected virtual string CheckAccessibility(TaskParams parameters)
+    {
+        var availability = EventAvailability(parameters);
+        return availability.Available ? null : availability.Note;
+    }
     /// <summary>All declared Locations (the task is doable in any of them), else the Where spot.</summary>
     protected override IEnumerable<string> AreaZones => Locations.Count > 0 ? Locations : base.AreaZones;
-    protected virtual DateTime? GetNextAvailableAt(TaskParams parameters) => null;
+    protected virtual DateTime? GetNextAvailableAt(TaskParams parameters) => EventAvailability(parameters).NextAvailableAt;
+
+    /// <summary>
+    /// The SkyBlock event or mayor perk this task can only be done during (Spooky Festival, Jerry's Workshop,
+    /// Mythological Ritual), null when it is always doable. Drives <see cref="AvailabilityAt"/>, the
+    /// default <see cref="CheckAccessibility"/> and the public list hiding unavailable tasks.
+    /// </summary>
+    public virtual SkyblockEvent RequiredEvent => null;
+
+    /// <summary>Whether the <see cref="RequiredEvent"/> runs at <paramref name="utcNow"/>; always available without one.</summary>
+    public TaskAvailability AvailabilityAt(DateTime utcNow, MayorSnapshot mayor) =>
+        RequiredEvent?.Check(utcNow, mayor) ?? TaskAvailability.Always;
+
+    // an unset TestTime is no point in time: don't lock the task on it
+    private TaskAvailability EventAvailability(TaskParams parameters) => parameters.TestTime == default
+        ? TaskAvailability.Always
+        : AvailabilityAt(parameters.TestTime, parameters.Mayor ?? MayorSnapshot.FromName(parameters.CurrentMayor));
 
     // ── "Where do I go / what do I click" metadata (helpful task list) ──
     // WikiUrl/Island/WhereWikiUrl/EffectiveWarpCommand/PopulateGuidanceFields are inherited as-is
@@ -300,9 +449,13 @@ public abstract class MethodTask : ProfitTask
             // matches a step's text against RequiredItems to attach a bazaar/AH click.
             foreach (var req in RequiredItems.Take(3))
             {
-                var label = string.IsNullOrEmpty(req.Name) ? req.ItemTag : req.Name;
+                var label = RequiredItemLabel(req);
                 var reasonPart = string.IsNullOrEmpty(req.Reason) ? "" : $" ({req.Reason})";
-                Add($"Get {label} first{reasonPart}.");
+                if (req.Source?.Click is { } sourceClick)
+                    Add($"Get {label}: {req.Source.Text}", sourceClick);
+                else
+                    Add($"Get {label} first{reasonPart}.");
+                steps[^1].FromRequiredItem = true;
             }
         }
 
@@ -312,19 +465,21 @@ public abstract class MethodTask : ProfitTask
 
         if (Where != null)
         {
-            var islandLabel = Island != null && Island != Where ? $" in {Island}" : "";
+            var island = SkyblockZones.IslandDisplayName(Island);
+            var islandLabel = island != null && island != Where && Island != Where ? $" in {island}" : "";
             Add($"Go to {Where}{islandLabel}.", WhereWikiUrl);
         }
 
         foreach (var sentence in SplitIntoSentences(HowTo))
             Add(sentence);
 
-        if (DetectionItems.Count > 0)
-            Add($"You're doing it right when you start collecting: {string.Join(", ", DetectionItems.Take(4))}. That's what we track for your coins/hour.");
+        var tracked = TrackedItemTags();
+        if (tracked.Count > 0)
+            Add($"You're doing it right when you start collecting: {TaskItemNames.ReadableList(tracked)}. That's what we track for your coins/hour.");
 
-        if (FormulaDrops.Count > 0)
+        if (FormulaDrops.Count > 0 && !HowToTellsToSell(HowTo))
         {
-            var sellItems = string.Join(", ", FormulaDrops.OrderByDescending(d => d.RatePerHour).Take(3).Select(d => d.ItemTag));
+            var sellItems = TaskItemNames.ReadableList(FormulaDrops.OrderByDescending(d => d.RatePerHour).Take(3).Select(d => d.ItemTag));
             Add($"Sell {sellItems} on the Bazaar or Auction House.");
         }
 
@@ -332,22 +487,65 @@ public abstract class MethodTask : ProfitTask
         return steps;
     }
 
-    private static IEnumerable<string> SplitIntoSentences(string howTo)
+    /// <summary>The items to show as proof of doing it right: the formula drops by rate, else the detection items in name order, at most four.</summary>
+    private List<string> TrackedItemTags()
+    {
+        var drops = FormulaDrops.Where(d => d.RatePerHour > 0).OrderByDescending(d => d.RatePerHour).Select(d => d.ItemTag);
+        var source = drops.Any() ? drops : DetectionItems.OrderBy(tag => tag, StringComparer.Ordinal);
+        return source.Distinct().Take(4).ToList();
+    }
+
+    /// <summary>
+    /// The how-to's sentences, one step each. A full stop ends a sentence only when whitespace or the end follows and
+    /// no parenthesis is open, so "(Pickonimbus, ...)" or "1.5" stay in one piece.
+    /// </summary>
+    internal static IEnumerable<string> SplitIntoSentences(string howTo)
     {
         if (string.IsNullOrWhiteSpace(howTo))
             yield break;
-        foreach (var raw in howTo.Split('.'))
+        var depth = 0;
+        var start = 0;
+        for (var i = 0; i < howTo.Length; i++)
         {
-            var sentence = raw.Trim();
-            if (sentence.Length > 0)
-                yield return sentence + ".";
+            depth = Math.Max(0, depth + ParenthesisChange(howTo[i]));
+            if (depth > 0 || !EndsSentence(howTo, i))
+                continue;
+            var sentence = howTo[start..(i + 1)].Trim();
+            start = i + 1;
+            if (sentence.Length > 1)
+                yield return sentence;
         }
+        var rest = howTo[start..].Trim();
+        if (rest.Length > 0)
+            yield return rest + ".";
     }
+
+    private static int ParenthesisChange(char c) => c == '(' ? 1 : c == ')' ? -1 : 0;
+
+    private static bool EndsSentence(string text, int index)
+    {
+        if (text[index] != '.' || (index > 0 && text[index - 1] == '.'))
+            return false;
+        return index + 1 == text.Length || char.IsWhiteSpace(text[index + 1]);
+    }
+
+    private static readonly Regex SellWord = new(@"\bsell", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>True when the how-to already tells the player to sell, so the generic sell step would say it twice.</summary>
+    private static bool HowToTellsToSell(string howTo) => !string.IsNullOrEmpty(howTo) && SellWord.IsMatch(howTo);
 
     /// <summary>
     /// Public accessor for tests to check if this task has formula drops
     /// </summary>
     public List<MethodDrop> FormulaDropsForTest => FormulaDrops;
+    /// <summary>
+    /// The formula drops the estimate prices at <paramref name="prices"/>: <see cref="FormulaDrops"/>, unless the task picks
+    /// its drops by price (a Hunting Trap is placed where the best paying shard is). <paramref name="prices"/> may be null.
+    /// Estimator only (formula rate, priced-drop check, cold start drops): Execute, the cost scaling and the fold paths read
+    /// <see cref="FormulaDrops"/> directly.
+    /// </summary>
+    public virtual List<MethodDrop> FormulaDropsAt(IReadOnlyDictionary<string, double> prices) => FormulaDrops;
+    public HashSet<string> LocationsForTest => Locations;
     /// <summary>
     /// Public accessor for tests to check if this task has formula costs
     /// </summary>
@@ -361,6 +559,19 @@ public abstract class MethodTask : ProfitTask
     /// </summary>
     internal HashSet<string> KeepableCostTags()
         => new(FormulaCosts.Select(c => c.ItemTag).Concat(ObservedCostItems), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Unit price of a cost line in the result breakdowns, the market price by default. A task whose cost has no market
+    /// price (a Kuudra key) prices it here, so the cost line shows and nets like the rate does.
+    /// </summary>
+    protected virtual double CostPriceOf(string tag, Dictionary<string, float> prices) => prices.GetValueOrDefault(tag, 0);
+
+    /// <summary>
+    /// True when this task pays the cost pseudo tag <paramref name="tag"/>: every task pays chest costs, only slayer tasks pay
+    /// <see cref="PseudoItems.SLAYER_QUEST_COST"/> (a quest started at Maddox lands in the Tavern period).
+    /// </summary>
+    internal bool CarriesCost(string tag)
+        => !string.Equals(tag, PseudoItems.SLAYER_QUEST_COST, StringComparison.OrdinalIgnoreCase) || Category == "Slayer";
 
     /// <summary>
     /// True when <paramref name="count"/> of <paramref name="tag"/> is a consumed item this task pays for: a negative count
@@ -388,6 +599,55 @@ public abstract class MethodTask : ProfitTask
     /// <summary>True when <paramref name="tag"/> is one of this task's <see cref="FormulaDrops"/>, a regular drop.</summary>
     internal bool DropsByFormula(string tag)
         => FormulaDrops.Any(d => string.Equals(d.ItemTag, tag, StringComparison.OrdinalIgnoreCase));
+
+    private HashSet<string> declaredDrops;
+
+    /// <summary>
+    /// Every item this task declares it can yield: <see cref="FormulaDrops"/>, <see cref="RareDrops"/>, the detection and
+    /// evidence items (also per zone) and the late reward tags. An item worth more than the rare threshold only counts for
+    /// the task when it is listed here (see <see cref="TaskPeriodFolder.UndeclaredExpensive"/>): the declarations are the
+    /// drop data an estimate must be backed by. Pseudo tags are no drops; a listed supply is still dropped by
+    /// <see cref="IsSupplyTag"/> first.
+    /// </summary>
+    internal HashSet<string> DeclaredDrops()
+        => declaredDrops ??= BuildDeclaredDrops();
+
+    private HashSet<string> BuildDeclaredDrops()
+    {
+        var tags = FormulaDrops.Select(d => d.ItemTag)
+            .Concat(RareDrops)
+            .Concat(DetectionItems)
+            .Concat(ZoneDetectionItems.Values.SelectMany(v => v))
+            .Concat(EvidenceItems)
+            .Concat(LateRewardDeclaration?.Tags ?? new HashSet<string>());
+        return new(tags.Where(t => !PseudoItems.IsPseudo(t)), StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Whether a gain of <paramref name="tag"/> folded into this task's period can be its loot (before the folder's shared
+    /// supply, Forge and Nucleus checks). A task whose sessions absorb unrelated gains overrides it to keep only its own drops.
+    /// </summary>
+    internal virtual bool OwnsGain(string tag) => true;
+
+    /// <summary>True when <paramref name="tag"/> is declared as a drop of this task, see <see cref="DeclaredDrops"/>.</summary>
+    internal bool DeclaresDrop(string tag) => DeclaredDrops().Contains(tag) || DeclaresDropFamily(tag);
+
+    /// <summary>
+    /// A whole family of tags this task can drop when a list would never be complete (a Kuudra chest's shard can be any
+    /// SHARD_*). Default: every shard for a task that requires shard items (<see cref="RequireShardItems"/>, the fishing
+    /// "(Hunting)" variants whose shard is whatever sea creature was caught, Thunder and Jawbus included), else none.
+    /// </summary>
+    protected virtual bool DeclaresDropFamily(string tag)
+        => RequireShardItems && tag.StartsWith("SHARD_", StringComparison.Ordinal);
+
+    /// <summary>
+    /// True when <paramref name="tag"/> is a supply of this task (<see cref="KeepableCostTags"/>, e.g. a Pot of Honeycomb)
+    /// that it does not also yield (<see cref="ProducesItem"/>): a positive count of it was bought or moved into the
+    /// inventory, not looted. A supply the task also drops (keys from mineshaft corpses, Automaton parts) stays loot unless
+    /// it was bought in the same period (see TaskPeriodFolder.IsBoughtInput).
+    /// </summary>
+    internal bool IsSupplyTag(string tag, HashSet<string> costTags)
+        => costTags.Contains(tag) && !ProducesItem(tag);
 
     /// <summary>
     /// Tie break priority when multiple tasks match the same location and items,
@@ -449,11 +709,17 @@ public abstract class MethodTask : ProfitTask
     public TimeSpan EffectiveDuration(Period period)
         => EffectiveDuration(period.EndTime - period.StartTime, FloorOf(period));
 
-    /// <summary>The duration floor of one period: <see cref="MinimumPeriodDuration"/>, raised to the earn duration for a reward-only period.</summary>
+    /// <summary>Duration floor for a specific period. Batch-based methods can derive it from the items earned.</summary>
+    protected virtual TimeSpan MinimumPeriodDurationFor(Period period) => MinimumPeriodDuration;
+
+    /// <summary>The duration floor of one period, raised to the earn duration for a reward-only period.</summary>
     private TimeSpan FloorOf(Period period)
-        => LateReward != null && IsLateRewardOnly(period) && MatchesOwnDetection(period)
-            ? (MinimumPeriodDuration > LateReward.EarnDuration ? MinimumPeriodDuration : LateReward.EarnDuration)
-            : MinimumPeriodDuration;
+    {
+        var minimum = MinimumPeriodDurationFor(period);
+        return LateReward != null && IsLateRewardOnly(period) && MatchesOwnDetection(period)
+            ? EffectiveDuration(minimum, LateReward.EarnDuration)
+            : minimum;
+    }
 
     /// <summary>
     /// Hours the player's periods count for on this task (see <see cref="EffectiveHours(IEnumerable{Period},TimeSpan)"/>):
@@ -461,7 +727,7 @@ public abstract class MethodTask : ProfitTask
     /// least the earn duration. When nothing but attributed rewards is left (their work fell out of the
     /// window) each counts for the earn duration instead of zero.
     /// </summary>
-    internal double WorkHours(IEnumerable<Period> periods)
+    internal virtual double WorkHours(IEnumerable<Period> periods)
     {
         var all = periods.ToList();
         var work = all.Where(p => !IsAttributedLateReward(p)).ToList();
@@ -509,7 +775,14 @@ public abstract class MethodTask : ProfitTask
     public DetectionSignature GetDetectionSignature() => new(
         MethodName, Locations, DetectionItems, RequireShardItems, ExcludeShardItems, Priority, Category, DerivedFrom,
         MinLocationOnlyItems, EvidenceItems, Fallback, ZoneDetectionItems, ZoneExcludedItems, Hidden, KeepableCostTags(),
-        ExcludedZones, BulkClaim, BulkYield);
+        ExcludedZones, BulkClaim, BulkYield, IsForeignPeriod);
+
+    /// <summary>
+    /// A rule a fixed veto list cannot express (a ratio of two items, a veto lifted by a consumed item): true when the
+    /// period's items show another activity, so it is never this task's unless <see cref="BulkClaim"/> calls it bulk.
+    /// Applies to classification and to <see cref="FindMatchingPeriods"/>. Default: no period is foreign.
+    /// </summary>
+    protected virtual bool IsForeignPeriod(IReadOnlyDictionary<string, int> items) => false;
 
     /// <summary>
     /// Periods this rule calls bulk belong to this task: they count as an item match and lift the <see cref="ZoneExcludedItems"/>
@@ -540,7 +813,8 @@ public abstract class MethodTask : ProfitTask
         // Looked up once (MethodName, falling back to the class-derived Name - see
         // InfernoDemonlordUsesLegacyBurningsoulServerEstimate) so both the server-estimate branch
         // and the formula fallback below can see it: TaskEstimator.EstimateAll returns an estimate
-        // for every task, including Source == "formula" ones whenever their FormulaDrops have
+        // for every task (except a formula-only one of a task that opted out, see PublishFormulaOnly),
+        // including Source == "formula" ones whenever their FormulaDrops have
         // prices, so a plain CoinsPerHour > 0 check used to route those into
         // ComputeFromServerEstimate too - which has no per-drop/per-cost breakdown and mislabels a
         // pure formula number as "community_estimate"/"(estimated)". A formula-sourced estimate must
@@ -555,14 +829,14 @@ public abstract class MethodTask : ProfitTask
         TaskResult result;
         if (matchedPeriods.Count > 0)
             result = await ComputeFromPlayerData(parameters, matchedPeriods);
-        else if (serverEstimate != null && serverEstimate.CoinsPerHour > 0 && serverEstimate.Source != "formula")
+        else if (serverEstimate != null && (serverEstimate.CoinsPerHour > 0 || serverEstimate.Lines?.Any(l => l.ExplainsLoss) == true) && serverEstimate.Source != "formula")
             result = await ComputeFromServerEstimate(parameters, serverEstimate);
         else if (parameters.GlobalAverageDrops != null
                  && (parameters.GlobalAverageDrops.TryGetValue(MethodName, out var avgDrops)
                      || parameters.GlobalAverageDrops.TryGetValue(Name, out avgDrops))
                  && avgDrops.Count > 0)
             result = await ComputeFromGlobalAverage(parameters, avgDrops);
-        else if (FormulaDrops.Count > 0)
+        else if (FormulaDrops.Count > 0 && PublishFormulaOnly)
             result = await ComputeFromFormula(parameters, serverEstimate?.Source == "formula" ? serverEstimate : null);
         else
             result = new TaskResult
@@ -625,6 +899,7 @@ public abstract class MethodTask : ProfitTask
             : parameters.LocationProfit;
         IEnumerable<Period> candidates = zones.SelectMany(lp => lp.Value
             .Where(p => !signature.IsExcludedAt(lp.Key, p.ItemsCollected?.Where(i => i.Value > 0).Select(i => i.Key) ?? []))
+            .Where(p => !signature.IsForeignPeriod(p.ItemsCollected, (p.EndTime - p.StartTime).TotalMinutes))
             .Where(p =>
             {
                 var detection = signature.DetectionItemsAt(lp.Key);
@@ -650,8 +925,19 @@ public abstract class MethodTask : ProfitTask
             matched.AddRange(parameters.LocationProfit.Values.SelectMany(v => v)
                 .Where(p => IsAttributedLateReward(p) && known.Add(p)));
         }
-        return matched;
+        return OwnParts(matched, parameters);
     }
+
+    /// <summary>
+    /// The periods one flushed, classified period folds as, each with its own DetectedTask: the period itself by default.
+    /// A task whose periods belong to several tasks at once splits them here (a Critter Safari loot share run is split by
+    /// the biome each shard comes from, see <see cref="CritterSafariLootShare"/>); <see cref="OwnParts"/> must agree, so
+    /// the personal view counts the same part. <paramref name="unitValue"/> values an item, for the parts' value shares.
+    /// </summary>
+    internal virtual IReadOnlyList<Period> FoldParts(Period period, Func<string, double> unitValue) => [period];
+
+    /// <summary>The part of each matched period this task's personal view counts, see <see cref="FoldParts"/>: all of it by default.</summary>
+    protected virtual List<Period> OwnParts(List<Period> matched, TaskParams parameters) => matched;
 
     protected Task<TaskResult> ComputeFromPlayerData(TaskParams parameters, List<Period> periods)
     {
@@ -684,7 +970,8 @@ public abstract class MethodTask : ProfitTask
         // never as a negative-rate "drop".
         var formulaCostTags = KeepableCostTags();
         var items = allItems.Where(i => !PseudoItems.IsPseudo(i.Key) && i.Value > 0).OrderByDescending(i => i.Value);
-        var costItems = allItems.Where(i => PseudoItems.IsCost(i.Key) || IsConsumedCost(i.Key, i.Value, formulaCostTags)).ToList();
+        var costItems = allItems.Where(i => PseudoItems.IsCost(i.Key)
+            || (!PseudoItems.IsEvidence(i.Key) && IsConsumedCost(i.Key, i.Value, formulaCostTags))).ToList();
 
         var fmt = parameters.Formatter;
         var formattedDuration = fmt.FormatTime(TimeSpan.FromHours(totalHours));
@@ -714,7 +1001,7 @@ public abstract class MethodTask : ProfitTask
         // needed by consumers).
         var costs = costItems.Select(i =>
         {
-            var priceEach = PseudoItems.IsCost(i.Key) ? 1 : prices.GetValueOrDefault(i.Key, 0);
+            var priceEach = PseudoItems.IsCost(i.Key) ? 1 : CostPriceOf(i.Key, prices);
             var rate = totalHours > 0 ? i.Value / totalHours : 0;
             return new DropInfo
             {
@@ -803,7 +1090,7 @@ public abstract class MethodTask : ProfitTask
         var totalCostPerHour = 0.0;
         foreach (var cost in FormulaCosts)
         {
-            var price = prices.GetValueOrDefault(cost.ItemTag, 0);
+            var price = CostPriceOf(cost.ItemTag, prices);
             if (price <= 0) continue;
             var contribution = cost.RatePerHour * price;
             totalCostPerHour += contribution;
@@ -936,17 +1223,58 @@ public abstract class MethodTask : ProfitTask
     /// arrives here already net; render it as-is. Never called for a Source == "formula" estimate -
     /// see Execute(), which falls through to ComputeFromFormula for those instead.
     /// </summary>
+    /// <summary>
+    /// One breakdown line for the estimate's entries of one tag. The estimator lists every tag once, but a duplicate (the
+    /// same tag as regular and rare drop) is summed here rather than breaking the per tag dictionaries below.
+    /// </summary>
+    private static DropInfo ToDropInfo(List<TaskDropRate> entries, TaskParams parameters)
+    {
+        var first = entries[0];
+        return new DropInfo
+        {
+            ItemTag = first.ItemTag,
+            Name = parameters.Names.GetValueOrDefault(first.ItemTag, first.ItemTag),
+            RatePerHour = entries.Sum(d => d.RatePerHour),
+            PriceEach = first.PriceEach,
+            ContributionPerHour = entries.Sum(d => d.ContributionPerHour),
+            Kind = entries.Count == 1 ? first.Kind : null,
+            Label = entries.Count == 1 ? KindLabel(first.Kind) : null
+        };
+    }
+
+    private static string KindLabel(string kind) => kind switch
+    {
+        TaskDropRate.RareKind => TaskDropRate.RareLabel,
+        TaskDropRate.EventKind => TaskDropRate.EventLabel,
+        _ => null
+    };
+
+    /// <summary>
+    /// The estimate's published cost rows (negative rate) as display costs (positive rate, negative contribution like
+    /// <see cref="BuildScaledCosts"/>). When the estimate publishes any cost row they are its whole cost: the server lists every
+    /// formula cost it charges, so a locally scaled cost it left out is one it does not charge (a bait whose alternative was
+    /// spent). Only an estimate without cost rows (published before them) falls back to the locally scaled cost.
+    /// </summary>
+    private static List<DropInfo> MergePublishedCosts(List<TaskDropRate> published, List<DropInfo> scaled, TaskParams parameters)
+    {
+        var rows = published.Select(c => new DropInfo
+        {
+            ItemTag = c.ItemTag,
+            Name = parameters.Names.GetValueOrDefault(c.ItemTag, c.ItemTag),
+            RatePerHour = -c.RatePerHour,
+            PriceEach = c.PriceEach,
+            ContributionPerHour = c.ContributionPerHour
+        }).ToList();
+        return rows.Count > 0 ? rows : scaled;
+    }
+
     protected Task<TaskResult> ComputeFromServerEstimate(TaskParams parameters, TaskEstimate estimate)
     {
         var fmt = parameters.Formatter;
-        var drops = (estimate.Drops ?? []).Where(d => !PseudoItems.IsPseudo(d.ItemTag)).Select(d => new DropInfo
-        {
-            ItemTag = d.ItemTag,
-            Name = parameters.Names.GetValueOrDefault(d.ItemTag, d.ItemTag),
-            RatePerHour = d.RatePerHour,
-            PriceEach = d.PriceEach,
-            ContributionPerHour = d.ContributionPerHour
-        }).ToList();
+        var publishedCosts = (estimate.Drops ?? []).Where(d => d.RatePerHour < 0 && !PseudoItems.IsPseudo(d.ItemTag)).ToList();
+        var drops = (estimate.Drops ?? []).Where(d => d.RatePerHour >= 0 && !PseudoItems.IsPseudo(d.ItemTag))
+            .GroupBy(d => d.ItemTag, StringComparer.OrdinalIgnoreCase)
+            .Select(g => ToDropInfo(g.ToList(), parameters)).ToList();
 
         // estimate.CoinsPerHour is already net of ingredient cost (netted once, upstream, in
         // TaskEstimator - see the doc comment above). Build a Costs list purely for display, scaled
@@ -954,8 +1282,9 @@ public abstract class MethodTask : ProfitTask
         // player/community producing more or less than the formula assumes sees a proportional
         // figure - but do NOT subtract it again: gross drops (above) minus these display costs is
         // already what CoinsPerHour represents.
-        var (costs, _) = BuildScaledCosts(
+        var (scaledCosts, _) = BuildScaledCosts(
             drops.ToDictionary(d => d.ItemTag, d => d.RatePerHour, StringComparer.OrdinalIgnoreCase), parameters);
+        var costs = MergePublishedCosts(publishedCosts, scaledCosts, parameters);
         var netCoinsPerHour = estimate.CoinsPerHour;
 
         var sourceLabel = estimate.Source switch
@@ -973,6 +1302,8 @@ public abstract class MethodTask : ProfitTask
                 $"{McColorCodes.YELLOW}{c.Name} {McColorCodes.GRAY}x{c.RatePerHour:F1}/h = {McColorCodes.RED}{fmt.FormatPrice((long)c.ContributionPerHour)}"))}\n"
             : "";
 
+        var lines = estimate.Lines?.Count > 0 ? estimate.Lines
+            : LinesOf(estimate, parameters.Mayor ?? MayorSnapshot.FromName(parameters.CurrentMayor));
         var serverResult = new TaskResult
         {
             ProfitPerHour = (int)netCoinsPerHour,
@@ -981,6 +1312,10 @@ public abstract class MethodTask : ProfitTask
                 + (estimate.PersonalTrackedMinutes > 0 ? $"Your tracked time: {fmt.FormatTime(TimeSpan.FromMinutes(estimate.PersonalTrackedMinutes))}\n" : "")
                 + (estimate.Contributors > 0 ? $"{McColorCodes.DARK_GRAY}{estimate.Contributors} players contributed data\n" : "")
                 + costNote
+                + EventNotes(estimate)
+                + LineNotes(lines)
+                + (estimate.MarketNote != null ? $"{McColorCodes.GRAY}{estimate.MarketNote}\n" : "")
+                + ResetNote()
                 + (estimate.TraceId != null ? $"{McColorCodes.DARK_GRAY}ref {estimate.TraceId}" : ""),
             Name = MethodName,
             OnClick = WarpCommand,
@@ -995,6 +1330,11 @@ public abstract class MethodTask : ProfitTask
                 Effects = Effects,
                 Source = estimate.Source == "personal" ? "player_data" : "community_estimate",
                 TrackedHours = estimate.CommunityTrackedHours,
+                TopPlayersCoinsPerHour = estimate.TopPlayersCoinsPerHour,
+                TopPlayersSampleSize = estimate.TopPlayersSampleSize,
+                EventBonuses = estimate.EventBonuses ?? [],
+                EventBonusPerHour = estimate.EventBonuses?.Count > 0 ? estimate.EventBonusCoinsPerHour : null,
+                Lines = lines,
                 Category = Category,
                 Type = TaskType
             }
@@ -1003,6 +1343,34 @@ public abstract class MethodTask : ProfitTask
         PopulateGuidanceFields(serverResult.Breakdown);
         return Task.FromResult(serverResult);
     }
+
+    /// <summary>The details line of a data reset for a game update (see <see cref="TaskDataResets.NoteFor"/>), empty without one.</summary>
+    private string ResetNote()
+        => TaskDataResets.NoteFor(MethodName, ScheduledChanges.Now) is { } note ? $"{McColorCodes.GRAY}{note}\n" : "";
+
+    /// <summary>One details line per event bonus of the estimate (see <see cref="TaskEstimate.EventBonuses"/>), empty without any.</summary>
+    private static string EventNotes(TaskEstimate estimate)
+        => string.Concat((estimate.EventBonuses ?? []).Select(b => $"{McColorCodes.GOLD}{b.Note}\n"));
+
+    /// <summary>
+    /// Extra breakdown lines of this task (pest loot, keys, per fight loss, ...) from its published estimate; null entries are
+    /// skipped. Informative only, they never change the rate. None by default.
+    /// </summary>
+    protected virtual IEnumerable<TaskBreakdownLine> BreakdownLinesFor(TaskEstimate estimate, MayorSnapshot mayor) => [];
+
+    /// <summary>
+    /// Last per task adjustment of a published estimate, before the sell analysis is derived from it (so the instant-sell
+    /// rate and sell time follow). Used for community data whose per hour rates changed meaning. Identity by default.
+    /// </summary>
+    internal virtual TaskEstimate NormalizeEstimate(TaskEstimate estimate) => estimate;
+
+    /// <summary>The non null <see cref="BreakdownLinesFor"/> of <paramref name="estimate"/> (used by the estimator and for hand built estimates).</summary>
+    internal List<TaskBreakdownLine> LinesOf(TaskEstimate estimate, MayorSnapshot mayor)
+        => BreakdownLinesFor(estimate, mayor).Where(l => l != null).ToList();
+
+    /// <summary>One details line per <see cref="TaskBreakdownLine"/>.</summary>
+    private static string LineNotes(IEnumerable<TaskBreakdownLine> lines)
+        => string.Concat(lines.Select(l => $"{McColorCodes.GOLD}{l.Note}\n"));
 
     /// <summary>
     /// This task's <see cref="FormulaCosts"/> scaled to <paramref name="itemRatesPerHour"/> - the
@@ -1026,15 +1394,13 @@ public abstract class MethodTask : ProfitTask
         var totalPerHour = ScaledFormulaCost(itemRatesPerHour, 1.0, PriceOf);
         if (totalPerHour <= 0)
             return (costs, 0);
-        var reference = FormulaDrops.FirstOrDefault(d => d.RatePerHour > 0 && itemRatesPerHour.ContainsKey(d.ItemTag));
-        var scale = reference == null ? 0 : CostScale(itemRatesPerHour[reference.ItemTag] / reference.RatePerHour);
+        var scale = CostHours(itemRatesPerHour, 1.0) ?? 0;
         foreach (var cost in FormulaCosts)
         {
-            if (IsObservedCost(itemRatesPerHour, cost.ItemTag))
-                continue; // the observed negative drop already shows this cost
-            var price = PriceOf(cost.ItemTag);
-            if (price <= 0) continue;
-            var rate = cost.RatePerHour * scale;
+            // the observed negative drop already shows the spent part of this cost
+            var rate = UnobservedCount(cost, itemRatesPerHour, scale);
+            var price = CostPriceOf(cost.ItemTag, prices);
+            if (price <= 0 || rate <= 0) continue;
             costs.Add(new DropInfo
             {
                 ItemTag = cost.ItemTag,
@@ -1068,16 +1434,23 @@ public abstract class MethodTask : ProfitTask
         breakdown.LateRewardLabel = spec.Label;
     }
 
+    /// <summary>The declared name, else a readable name from the tag; never the raw tag.</summary>
+    internal static string RequiredItemLabel(RequiredItem item)
+        => string.IsNullOrEmpty(item.Name) ? TaskItemNames.Readable(item.ItemTag) : item.Name;
+
     private List<RequiredItem> BuildRequiredItems(TaskParams parameters)
     {
         var prices = parameters.GetPrices();
         return RequiredItems.Select(r => new RequiredItem
         {
             ItemTag = r.ItemTag,
-            Name = string.IsNullOrEmpty(r.Name) ? parameters.Names.GetValueOrDefault(r.ItemTag, r.ItemTag) : r.Name,
+            // the step text uses the same label, so SkyModCommands' FindNamedRequiredItem still matches it by name
+            Name = RequiredItemLabel(r),
             Reason = r.Reason,
             Category = r.Category,
-            EstimatedPrice = (long)prices.GetValueOrDefault(r.ItemTag, 0)
+            Source = r.Source,
+            Placeable = r.Placeable,
+            EstimatedPrice = r.Source?.ShopPrice ?? (long)prices.GetValueOrDefault(r.ItemTag, 0)
         }).ToList();
     }
 }

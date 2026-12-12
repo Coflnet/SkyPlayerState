@@ -1,11 +1,16 @@
 using System;
 using System.Linq;
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using Cassandra;
 using Coflnet.Sky.PlayerState.Bazaar;
 using Coflnet.Sky.PlayerState.Services;
 using MessagePack;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
+using StackExchange.Redis;
 
 namespace Coflnet.Sky.PlayerState.Models;
 
@@ -186,5 +191,153 @@ public class PersistenceServiceTests
         try { await save; } catch { /* cassandra is not available in this test */ }
         var copy = new Inventory { Serialized = written! }.GetStateObject();
         Assert.That(copy.PurseHistory.Select(p => p.Amount), Is.EqualTo(new[] { 1d, 2d }));
+    }
+
+    [Test]
+    public async Task BothStoresUseTheSameSnapshotAndCassandraDoesNotWaitForRedis()
+    {
+        var redisWrite = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cassandraSnapshot = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        byte[]? redisSnapshot = null;
+        var service = RecordingPersistence(serialized =>
+        {
+            redisSnapshot = serialized;
+            return redisWrite.Task;
+        }, serialized =>
+        {
+            cassandraSnapshot.TrySetResult(serialized);
+            return Task.FromResult(new RowSet());
+        });
+        var state = new StateObject { PlayerId = "sharedSnapshot", LastTab = ["initial"] };
+
+        var save = service.SaveStateObject(state);
+        try
+        {
+            var serialized = await cassandraSnapshot.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.That(serialized, Is.SameAs(redisSnapshot));
+            Assert.That(new Inventory { Serialized = serialized }.GetStateObject().LastTab, Is.EqualTo(new[] { "initial" }));
+            Assert.That(save.IsCompleted, Is.False);
+        }
+        finally
+        {
+            redisWrite.TrySetException(new InvalidOperationException("synthetic Redis failure"));
+        }
+        await save.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Test]
+    public async Task UpdateDuringDelayedCassandraWriteIsSavedAfterThatWrite()
+    {
+        var delayedWriteStarted = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishDelayedWrite = new TaskCompletionSource<RowSet>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var latestWriteStarted = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var durableWrites = 0;
+        var mirrorWrites = 0;
+        var service = RecordingPersistence(serialized =>
+        {
+            Interlocked.Increment(ref mirrorWrites);
+            return Task.FromResult(true);
+        }, serialized =>
+        {
+            switch (Interlocked.Increment(ref durableWrites))
+            {
+                case 2:
+                    delayedWriteStarted.TrySetResult(serialized);
+                    return finishDelayedWrite.Task;
+                case 3:
+                    latestWriteStarted.TrySetResult(serialized);
+                    break;
+            }
+            return Task.FromResult(new RowSet());
+        });
+        var state = new StateObject { PlayerId = "queuedSnapshot", LastTab = ["initial"] };
+        await service.SaveStateObject(state);
+        state.LastTab = ["queued"];
+        await service.SaveStateObject(state);
+        Assert.That(durableWrites, Is.EqualTo(1));
+        Assert.That(mirrorWrites, Is.EqualTo(1));
+
+        try
+        {
+            var delayed = await delayedWriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(12));
+            Assert.That(new Inventory { Serialized = delayed }.GetStateObject().LastTab, Is.EqualTo(new[] { "queued" }));
+            await state.Lock.WaitAsync();
+            state.LastTab = ["latest"];
+            state.Lock.Release();
+            await service.SaveStateObject(state);
+            Assert.That(durableWrites, Is.EqualTo(2));
+            Assert.That(mirrorWrites, Is.EqualTo(2));
+        }
+        finally
+        {
+            finishDelayedWrite.TrySetResult(new RowSet());
+        }
+
+        var latest = await latestWriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(12));
+        Assert.That(new Inventory { Serialized = latest }.GetStateObject().LastTab, Is.EqualTo(new[] { "latest" }));
+        Assert.That(mirrorWrites, Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task SaveWaitingForPlayerLockDoesNotWriteAfterDeletion()
+    {
+        var writes = 0;
+        var service = RecordingPersistence(_ =>
+        {
+            Interlocked.Increment(ref writes);
+            return Task.FromResult(true);
+        }, _ =>
+        {
+            Interlocked.Increment(ref writes);
+            return Task.FromResult(new RowSet());
+        });
+        var state = new StateObject { PlayerId = "deletedSnapshot" };
+        await state.Lock.WaitAsync();
+        var save = service.SaveStateObject(state);
+        try
+        {
+            await service.DeleteStateObject(state.PlayerId);
+            Assert.That(save.IsCompleted, Is.False);
+        }
+        finally
+        {
+            state.Lock.Release();
+        }
+        await save.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.That(writes, Is.Zero);
+    }
+
+    private static PersistenceService RecordingPersistence(Func<byte[], Task<bool>> writeRedis, Func<byte[], Task<RowSet>> writeCassandra)
+    {
+        var database = new Mock<IDatabase>();
+        database.Setup(d => d.StringSetAsync(It.IsAny<RedisKey>(), It.IsAny<RedisValue>(),
+                It.IsAny<Expiration>(), It.IsAny<ValueCondition>(), It.IsAny<CommandFlags>()))
+            .Returns((RedisKey key, RedisValue value, Expiration expiration, ValueCondition condition, CommandFlags flags) => writeRedis((byte[])value!));
+        database.Setup(d => d.KeyDeleteAsync(It.IsAny<RedisKey>(), It.IsAny<CommandFlags>())).ReturnsAsync(true);
+        var redis = new Mock<IConnectionMultiplexer>();
+        redis.Setup(r => r.GetDatabase(It.IsAny<int>(), It.IsAny<object>())).Returns(database.Object);
+        var cluster = new Mock<ICluster>();
+        cluster.SetupGet(c => c.Configuration).Returns(Cluster.Builder().AddContactPoint("127.0.0.1").GetConfiguration());
+        // Bypass schema creation while exercising the real LINQ insert against a recording session.
+        cluster.SetupGet(c => c.Metadata).Throws(new AlreadyExistsException("test", "skyPlayerState"));
+        var session = new Mock<ISession>();
+        session.SetupGet(s => s.Cluster).Returns(cluster.Object);
+        session.Setup(s => s.ExecuteAsync(It.IsAny<IStatement>(), It.IsAny<string>()))
+            .Returns((IStatement statement, string profile) =>
+            {
+                var serialized = ((Statement)statement).QueryValues.OfType<byte[]>().SingleOrDefault();
+                return serialized == null ? Task.FromResult(new RowSet()) : writeCassandra(serialized);
+            });
+        var prepared = new Mock<PreparedStatement>();
+        prepared.Setup(p => p.Bind(It.IsAny<object[]>())).Returns((object[] values) =>
+        {
+            var statement = new Mock<BoundStatement>();
+            statement.SetupGet(s => s.QueryValues).Returns(values);
+            return statement.Object;
+        });
+        session.Setup(s => s.PrepareAsync(It.IsAny<string>())).ReturnsAsync(prepared.Object);
+        var cassandra = new Mock<ICassandraService>();
+        cassandra.Setup(s => s.GetSession()).ReturnsAsync(session.Object);
+        return new PersistenceService(cassandra.Object, NullLogger<PersistenceService>.Instance, redis.Object);
     }
 }

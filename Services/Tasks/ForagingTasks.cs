@@ -25,6 +25,8 @@ public abstract class BaseForagingTask : MethodTask
 /// <summary>The Torrhus zones without the Critter Safari minigame, shared by Helix Foraging and the Helix lathering hunt.</summary>
 internal static class TorrhusLandZones
 {
+    public static readonly HashSet<string> SafariZones = ["Critter Safari", "Critter Safari Entrance"];
+
     public static readonly string[] WithoutSafari =
     [
         "Torrhus Canyon", "Miria's Hut", "Pangolin Hideaway", "Torrhus Heights", "Spring Path", "Torrhus Springs",
@@ -63,7 +65,7 @@ public class HelixForagingTask : BaseForagingTask
         new() { Number = 2, Text = "Type /warp torrhus to get close.", OnClick = "/warp torrhus" },
         new() { Number = 3, Text = "Go to Torrhus Canyon (or Torrhus Heights) and look for Helix Trees.", OnClick = WhereWikiUrl },
         new() { Number = 4, Text = "Cut the beige logs first, then the red logs, to fell the whole tree.", OnClick = WikiUrl },
-        new() { Number = 5, Text = "You're doing it right when you start collecting: HELIX_LOG, ENCHANTED_HELIX_LOG. That's what we track for your coins/hour." },
+        new() { Number = 5, Text = $"You're doing it right when you start collecting: {TaskItemNames.ReadableList(["HELIX_LOG", "ENCHANTED_HELIX_LOG"])}. That's what we track for your coins/hour." },
         new() { Number = 6, Text = "Sell your Helix Logs on the Bazaar." },
         new() { Number = 7, Text = "Check /cofl task again to see your real coins/hour." },
     ];
@@ -81,7 +83,9 @@ public class FigForagingTask : BaseForagingTask
         ["FIG_LOG", "ENCHANTED_FIG_LOG", "TENDER_WOOD", "SHARD_CHAMELEON", "SHARD_HUMMINGBIRD"];
     protected override List<MethodDrop> FormulaDrops =>
     [
-        new("FIG_LOG", 20000), new("ENCHANTED_FIG_LOG", 150), new("MANGROVE_LOG", 500), new("TENDER_WOOD", 200)
+        // reseeded 2026-12-08 from the live community medians (181 h, 256 contributors): Fig Log 3,549/h, Enchanted Fig Log
+        // 1,797/h (compactors), Tender Wood 716/h. The Mangrove Log was foraging of the other tree carried in by mixed periods.
+        new("FIG_LOG", 3_500), new("ENCHANTED_FIG_LOG", 1_800), new("TENDER_WOOD", 700)
     ];
     protected override double ActionsPerHour => 20000;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Fig_Log";
@@ -93,7 +97,7 @@ public class FigForagingTask : BaseForagingTask
         new() { Number = 1, Text = "Type /warp galatea to get close.", OnClick = "/warp galatea" },
         new() { Number = 2, Text = "Look for Fig Trees on the Evergreen Plateau, the Reaches or Moonglade Marsh.", OnClick = WhereWikiUrl },
         new() { Number = 3, Text = "Cut the trunk first, then the branches, to fell the whole tree.", OnClick = WikiUrl },
-        new() { Number = 4, Text = "You're doing it right when you start collecting: FIG_LOG, ENCHANTED_FIG_LOG. That's what we track for your coins/hour." },
+        new() { Number = 4, Text = $"You're doing it right when you start collecting: {TaskItemNames.ReadableList(["FIG_LOG", "ENCHANTED_FIG_LOG"])}. That's what we track for your coins/hour." },
         new() { Number = 5, Text = "Sell your Fig Logs on the Bazaar." },
         new() { Number = 6, Text = "Check /cofl task again to see your real coins/hour." },
     ];
@@ -112,7 +116,9 @@ public class MangroveForagingTask : BaseForagingTask
         ["MANGROVE_LOG", "ENCHANTED_MANGROVE_LOG", "VINESAP", "DEEP_ROOT", "SHARD_CHAMELEON", "SHARD_HUMMINGBIRD"];
     protected override List<MethodDrop> FormulaDrops =>
     [
-        new("MANGROVE_LOG", 3000), new("ENCHANTED_MANGROVE_LOG", 20), new("VINESAP", 40)
+        // reseeded 2026-12-08 from the live community medians (81 h, 131 contributors): Mangrove Log 2,155/h, Enchanted
+        // Mangrove Log 839/h (compactors), Vinesap 494/h
+        new("MANGROVE_LOG", 2_200), new("ENCHANTED_MANGROVE_LOG", 840), new("VINESAP", 500)
     ];
     protected override double ActionsPerHour => 3000;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Galatea";
@@ -125,7 +131,7 @@ public class MangroveForagingTask : BaseForagingTask
         new() { Number = 2, Text = "Type /warp galatea to get close.", OnClick = "/warp galatea" },
         new() { Number = 3, Text = "Look for Mangrove trees standing in the wetlands - South Wetlands, North Wetlands, Murkwater Loch, or Moonglade Marsh.", OnClick = WhereWikiUrl },
         new() { Number = 4, Text = "Cut the branches first, then the trunk, then the roots, to fell the whole tree. A Fig Hew (Foraging XII) or Figstone Splitter (XV) axe makes this much faster.", OnClick = WikiUrl },
-        new() { Number = 5, Text = "You're doing it right when you start collecting: MANGROVE_LOG, ENCHANTED_MANGROVE_LOG. That's what we track for your coins/hour." },
+        new() { Number = 5, Text = $"You're doing it right when you start collecting: {TaskItemNames.ReadableList(["MANGROVE_LOG", "ENCHANTED_MANGROVE_LOG"])}. That's what we track for your coins/hour." },
         new() { Number = 6, Text = "Sell your Mangrove Logs on the Bazaar." },
         new() { Number = 7, Text = "Check /cofl task again to see your real coins/hour." },
     ];
@@ -140,6 +146,8 @@ public class HoneycombGatheringTask : BaseForagingTask
     protected override string MethodName => "Honeycomb Gathering";
     // Island key (Torrhus zones are Torrhus Canyon, Torrhus Heights, Miria's Hut, ... - see SkyblockZones).
     protected override HashSet<string> Locations => ["Torrhus"];
+    // The Critter Safari shares the island key: its runs (Hideonwall, Bluebird, ... shards) held 68% of this task's value.
+    protected override HashSet<string> ExcludedZones => TorrhusLandZones.SafariZones;
     protected override string Where => "Torrhus Canyon";
     protected override HashSet<string> DetectionItems =>
     [

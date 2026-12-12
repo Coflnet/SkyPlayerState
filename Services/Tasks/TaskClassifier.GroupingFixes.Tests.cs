@@ -138,15 +138,13 @@ public class TaskClassifierGroupingFixesTests
     public void RobotFightWithAFewBlocks_IsStillAutomaton()
         => NameAt("Lost Precursor City", new() { ["HARD_STONE"] = 20, ["SYNTHETIC_HEART"] = 1 }).Should().Be("Automaton");
 
-    // ── hotspot fishing is not offered ──
+    // ── Bayou hotspot fishing uses actual drops ──
 
     [Test]
-    public void HotspotFishingTasks_AreNotRegistered_BecauseNothingEmitsHotspotCatch()
+    public void BayouHotspotFishing_RegistersOneMethodForBothShardStates()
     {
-        var unregistered = new[] { typeof(BayouHotspotFishingTask), typeof(CrimsonHotspotFishingTask), typeof(BayouHotspotFishingHuntingTask) };
-        TaskCatalog.IntentionallyUnregistered.Should().Contain(unregistered);
-        Registry.GetByName("Bayou Hotspot Fishing").Should().BeNull();
-        Registry.GetByName("Crimson Hotspot Fishing").Should().BeNull();
+        TaskCatalog.IntentionallyUnregistered.Should().Contain(typeof(BayouHotspotFishingHuntingTask));
+        Registry.GetByName("Bayou Hotspot Fishing").Should().NotBeNull();
         Registry.GetByName("Bayou Hotspot Fishing (Hunting)").Should().BeNull();
     }
 
@@ -285,6 +283,32 @@ public class TaskClassifierGroupingFixesTests
     [Test]
     public void BaitingPeriodWithAFewCrops_StaysLunarMoth()
         => NameAt("The Garden", new() { ["ENCHANTED_WHEAT"] = 300, ["MOONDEW"] = -48, ["ENCHANTMENT_ULTIMATE_SUNSET_1"] = 3, ["SHARD_LUNAR_MOTH"] = 3 }).Should().Be("Lunar Moth Trapping");
+
+    [Test]
+    public void FestivalCandyAndChestLootIdentifyLandMobFarming()
+    {
+        NameAt("Graveyard", new() { ["PURPLE_CANDY"] = 6, ["ECTOPLASM"] = 2 })
+            .Should().Be("Spooky Festival Candy Farming");
+        NameAt("Graveyard", new() { ["PURPLE_CANDY"] = 6 })
+            .Should().NotBe("Spooky Festival Candy Farming");
+        NameAt("Graveyard", new() { ["ECTOPLASM"] = 2 })
+            .Should().NotBe("Spooky Festival Candy Farming");
+        NameAt("Arachne's Burrow", new() { ["PURPLE_CANDY"] = 90, ["ECTOPLASM"] = 3, ["ARACHNE_KEEPER_FRAGMENT"] = 6 })
+            .Should().NotBe("Spooky Festival Candy Farming");
+        TaskEstimator.FormulaRate(new SpookyCandyTask(), new() { ["GREEN_CANDY"] = 551, ["PURPLE_CANDY"] = 15_308,
+            ["PUMPKIN"] = 10, ["PUMPKIN_BOMB"] = 7_887 }).Should().BeInRange(1_500_000, 1_700_000);
+    }
+
+    [TestCase("WEREWOLF_SKIN")]
+    [TestCase("RAW_FISH")]
+    [TestCase("REVENANT_FLESH")]
+    [TestCase("SPOOKY_SHARD")]
+    [TestCase("BAZAAR_PURCHASE")]
+    public void CandyAlongsideAnotherActivityDoesNotProveFestivalMobFarming(string otherItem)
+    {
+        NameAt("Graveyard", new() { ["GREEN_CANDY"] = 100, ["PUMPKIN"] = 216, [otherItem] = 1 })
+            .Should().NotBe("Spooky Festival Candy Farming");
+    }
 
     // ── Fishing: Spooky Festival against Water Fishing (Hunting) ──
 

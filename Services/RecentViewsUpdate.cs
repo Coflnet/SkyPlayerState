@@ -10,6 +10,12 @@ public class RecentViewsUpdate : UpdateListener
     /// <inheritdoc/>
     public override Task Process(UpdateArgs args)
     {
+        if (!ReceivedAtGuard.TryClaim(args, ReceivedAtGuard.RecentViews))
+        {
+            // keeps the views in order for the trade lookup and the item diff of the next update
+            args.OutOfOrderView = true;
+            return Task.CompletedTask;
+        }
         var recentViews = args.currentState.RecentViews;
         recentViews.Enqueue(args.msg.Chest);
         while (recentViews.Count > MaxRecentViews)

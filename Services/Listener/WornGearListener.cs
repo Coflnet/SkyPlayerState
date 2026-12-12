@@ -29,9 +29,9 @@ public class WornGearListener : UpdateListener
     public override Task Process(UpdateArgs args)
     {
         var chest = args.msg.Chest;
-        if (chest?.Name == null || chest.Items == null)
+        if (chest?.Name == null || chest.Items == null || IsAlphaNetwork(args))
             return Task.CompletedTask;
-        if (WornGearPetSlot(chest.Name) is not { } petSlot)
+        if (!ReceivedAtGuard.IsAtOrAfterProfileSwitch(args.currentState, args.msg.ReceivedAt) || WornGearPetSlot(chest.Name) is not { } petSlot)
             return Task.CompletedTask;
 
         var tags = ReadWornTags(chest.Items, petSlot);

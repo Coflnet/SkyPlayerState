@@ -36,6 +36,26 @@ public class CopperValueTests
     }
 
     [Test]
+    public void Derive_ReadsBrassCosts()
+    {
+        // 0.28 renamed Copper to Brass: new SkyMart captures carry "Brass", older ones "Copper"
+        var rows = new[] { Brass(Row("A", 1000)), Brass(Row("B", 1000)), Row("C", 1000) };
+        var prices = new Dictionary<string, double> { ["A"] = 1_000_000, ["B"] = 2_000_000, ["C"] = 3_000_000 };
+
+        var info = CopperValue.Derive(rows, prices);
+
+        info.IsFallback.Should().BeFalse();
+        info.CoinsPerCopper.Should().Be(2000);
+    }
+
+    private static NpcCost Brass(NpcCost row)
+    {
+        row.Costs["Brass"] = row.Costs["Copper"];
+        row.Costs.Remove("Copper");
+        return row;
+    }
+
+    [Test]
     public void Derive_EvenCountAveragesTheMiddle_AndResultCountScales()
     {
         var rows = new[] { Row("A", 1000), Row("B", 1000), Row("C", 1000), Row("D", 500, 2) };

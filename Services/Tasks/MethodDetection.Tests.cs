@@ -234,6 +234,102 @@ public class MethodDetectionTests
             "the server estimate is already net; ComputeFromServerEstimate must not subtract the displayed costs again");
     }
 
+    // Fig Lathering, 30 minutes: 20 honeycomb is the 40/h seed, so 12 pots are expected and 3 of any size were seen spent.
+    private static readonly Dictionary<string, double> LatheringCounts = new()
+        { ["ENCHANTED_HONEYCOMB"] = 20, ["FAMILY_SIZED_POT_OF_HONEYCOMB"] = -1, ["JUMBO_POT_OF_HONEYCOMB"] = -2 };
+    private static readonly Dictionary<string, double> LatheringPrices = new()
+        { ["ENCHANTED_HONEYCOMB"] = 15_000, ["FAMILY_SIZED_POT_OF_HONEYCOMB"] = 12_000, ["JUMBO_POT_OF_HONEYCOMB"] = 80_000 };
+
+    [TestCase(false, 2)]
+    [TestCase(true, 20)]
+    public void Lathering_CostRows_TopUpOnlyThePotsStillNeeded(bool afterTopUpStart, double familyPerHour)
+    {
+        using var _ = AtTopUpSide(afterTopUpStart);
+
+        var rows = TaskEstimator.BuildCostRows(new FigHoneyLatheringTask(), LatheringCounts, 1800, LatheringPrices);
+
+        // observed 2 Family and 4 Jumbo an hour; after the top-up start the other 18 Family pots of the 24/h seed join them
+        rows.Single(r => r.ItemTag == "FAMILY_SIZED_POT_OF_HONEYCOMB").RatePerHour.Should().Be(-familyPerHour);
+        rows.Single(r => r.ItemTag == "JUMBO_POT_OF_HONEYCOMB").RatePerHour.Should().Be(-4);
+        AssertRowsAreSpendPlusFormulaCost(new FigHoneyLatheringTask(), rows, LatheringCounts, 1800, LatheringPrices);
+    }
+
+    // Nucleus, 30 minutes: 2 runs expect 2 of each input; one key, two eggs and an apparatus plus a full part set were spent.
+    private static readonly Dictionary<string, double> NucleusCounts = new()
+    {
+        [PseudoItems.NUCLEUS_RUN] = 2, ["DIVAN_FRAGMENT"] = 1, ["JUNGLE_KEY"] = -1, ["GOBLIN_EGG_BLUE"] = -2,
+        ["PRECURSOR_APPARATUS"] = -1, ["CONTROL_SWITCH"] = -1, ["ELECTRON_TRANSMITTER"] = -1, ["FTX_3070"] = -1,
+        ["ROBOTRON_REFLECTOR"] = -1, ["SUPERLITE_MOTOR"] = -1, ["SYNTHETIC_HEART"] = -1
+    };
+    private static readonly Dictionary<string, double> NucleusPrices = new()
+        { ["DIVAN_FRAGMENT"] = 1_000_000, ["JUNGLE_KEY"] = 225_000, ["GOBLIN_EGG"] = 1_180, ["PRECURSOR_APPARATUS"] = 274_000 };
+
+    [TestCase(false, 2)]
+    [TestCase(true, 4)]
+    public void Nucleus_CostRows_UseTheRunMarkerAndRecognizeAlternateInputs(bool afterTopUpStart, double keysPerHour)
+    {
+        using var _ = AtTopUpSide(afterTopUpStart);
+
+        var rows = TaskEstimator.BuildCostRows(new NucleusMiningTask(), NucleusCounts, 1800, NucleusPrices);
+
+        // the blue eggs pay the egg and the part set the second apparatus, so only the second key is still unobserved
+        rows.Single(r => r.ItemTag == "JUNGLE_KEY").RatePerHour.Should().Be(-keysPerHour);
+        rows.Single(r => r.ItemTag == "PRECURSOR_APPARATUS").RatePerHour.Should().Be(-2, "only the observed apparatus");
+        rows.Should().NotContain(r => r.ItemTag == "GOBLIN_EGG");
+        AssertRowsAreSpendPlusFormulaCost(new NucleusMiningTask(), rows, NucleusCounts, 1800, NucleusPrices);
+    }
+
+    /// <summary>
+    /// Regression: the Lathering and Nucleus cost overrides topped up observed spend before
+    /// <see cref="ScheduledChanges.FormulaCostTopUpFrom"/>, bypassing the base gate. A Fig Lathering aggregate at 40 honeycomb/h
+    /// with 10 Family pots seen spent was charged 14 more pots on live tasks.
+    /// </summary>
+    [TestCase(false, 0)]
+    [TestCase(true, 14)]
+    public void Lathering_ObservedPots_AreToppedUpOnlyFromTheTopUpStart(bool afterTopUpStart, double extraPots)
+    {
+        using var _ = AtTopUpSide(afterTopUpStart);
+        var counts = new Dictionary<string, double> { ["ENCHANTED_HONEYCOMB"] = 40, ["FAMILY_SIZED_POT_OF_HONEYCOMB"] = -10 };
+
+        var cost = new FigHoneyLatheringTask().ScaledFormulaCost(counts, 1, LatheringPrices.GetValueOrDefault);
+
+        cost.Should().BeApproximately(extraPots * 12_000, 1e-6);
+    }
+
+    [TestCase(false, 0)]
+    [TestCase(true, 5)]
+    public void Nucleus_ObservedKeys_AreToppedUpOnlyFromTheTopUpStart(bool afterTopUpStart, double extraKeys)
+    {
+        using var _ = AtTopUpSide(afterTopUpStart);
+        // six runs in an hour expect six of each input; every input was seen spent at least once
+        var counts = new Dictionary<string, double>
+            { [PseudoItems.NUCLEUS_RUN] = 6, ["JUNGLE_KEY"] = -1, ["GOBLIN_EGG"] = -6, ["PRECURSOR_APPARATUS"] = -6 };
+
+        var cost = new NucleusMiningTask().ScaledFormulaCost(counts, 1, NucleusPrices.GetValueOrDefault);
+
+        cost.Should().BeApproximately(extraKeys * 225_000, 1e-6);
+    }
+
+    private static void AssertRowsAreSpendPlusFormulaCost(MethodTask task, List<TaskDropRate> rows, Dictionary<string, double> counts,
+        double seconds, Dictionary<string, double> prices)
+    {
+        var hours = seconds / 3600;
+        var observed = counts.Where(c => c.Value < 0).Sum(c => -c.Value * prices.GetValueOrDefault(c.Key));
+        var expected = (observed + task.ScaledFormulaCost(counts, hours, prices.GetValueOrDefault)) / hours;
+        rows.Sum(r => -r.ContributionPerHour).Should().BeApproximately(expected, 0.01);
+        rows.Should().OnlyContain(r => r.RatePerHour < 0 && r.PriceEach > 0);
+    }
+
+    private static ScheduledClock AtTopUpSide(bool after)
+        => new(after ? ScheduledChanges.FormulaCostTopUpFrom : ScheduledChanges.FormulaCostTopUpFrom.AddDays(-1));
+
+    /// <summary>Sets <see cref="ScheduledChanges"/>' clock until disposed.</summary>
+    private sealed class ScheduledClock : IDisposable
+    {
+        public ScheduledClock(DateTime now) => ScheduledChanges.SetNowForTest(now);
+        public void Dispose() => ScheduledChanges.SetNowForTest(null);
+    }
+
     /// <summary>
     /// Regression: BurningsoulTask (Inferno Demonlord / Blaze Slayer) used to list the bare island
     /// name "Crimson Isle" in its Locations, so SkyblockZones.Matches (island-level fallback) let
@@ -254,8 +350,8 @@ public class MethodDetectionTests
 
     /// <summary>
     /// Regression for the same bug as above, checked across every registered slayer task at once:
-    /// none of IndividualSlayerTask's LocationNames (T3/T4 Inferno Demonlord, T5/T4 Tarantula,
-    /// Ashfang) or the known slayer-boss-derived MethodTasks (BurningsoulTask,
+    /// none of IndividualSlayerTask's LocationNames (T3/T4 Inferno Demonlord, T5/T4 Tarantula)
+    /// or the known slayer-boss-derived MethodTasks (BurningsoulTask,
     /// T4 Voidglooms(/FD), Barbarian Duke X) may be a bare island or multi-island-group key - SkyblockZones.Matches
     /// would then let every zone of that island/group count as the slayer.
     /// </summary>

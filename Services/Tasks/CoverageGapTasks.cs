@@ -34,8 +34,7 @@ public class CrimsonIsleMobsTask : MethodTask
     protected override bool Fallback => true;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Crimson_Isle";
     protected override string HowTo =>
-        "Go to the Crimson Isle and kill the mobs around the Stronghold, Dragontail, Burning Desert, The Dukedom or the Wasteland. "
-        + "Anything not covered by a more specific task (slayers, fishing, shard hunting) is tracked here.";
+        "Go to the Crimson Isle and kill the mobs around the Stronghold, Dragontail, Burning Desert, The Dukedom or the Wasteland.";
     public override string Description =>
         "General mob grinding on the Crimson Isle (blazes, magma cubes, pigmen, wither skeletons, ...) that no more specific task covers.";
 }
@@ -110,6 +109,7 @@ public class ChillHuntingTask : BaseHuntingTask
 public class HoneybuzzHuntingTask : BaseHuntingTask
 {
     protected override string MethodName => "Honeybuzz (Hunting)";
+    protected override List<RequiredItem> RequiredItems => HuntingGear.LassoOnly();
     // Island key, same as TikiHuntingTask - the shard tag is the specific evidence.
     protected override HashSet<string> Locations => ["Torrhus"];
     protected override string Where => "Torrhus Canyon";
@@ -218,6 +218,8 @@ public class BarnAnimalsTask : MethodTask
     protected override HashSet<string> DetectionItems =>
         ["LEATHER", "RAW_BEEF", "RAW_CHICKEN", "FEATHER", "EGG", "PORK"];
     protected override bool Fallback => true;
+    // the Spooky Festival candy hunt runs in the Barn too (Spooky Festival Candy Farming): a period with event drops is not barn farming
+    protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items) => EventOnlyLoot.HasAny(items, EventOnlyLoot.SpookyFestival);
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/The_Barn";
     protected override string HowTo =>
         "Go to The Barn and kill the cows, pigs and chickens there for leather, meat, feathers and eggs.";

@@ -16,6 +16,14 @@ namespace Coflnet.Sky.PlayerState.Tasks;
 /// </summary>
 internal static class PestEvidence
 {
+    // These Sprayonator materials can also come from visitor attributes:
+    // https://hypixelskyblock.minecraft.wiki/w/Attributes (Visitor Dung, Honey, Compost, Cheese, Plant and Jelly).
+    private static readonly HashSet<string> VisitorMaterials = ["COMPOST", "HONEY_JAR", "DUNG", "PLANT_MATTER", "CHEESE_FUEL", "JELLY"];
+
+    public static bool IsVisitorReward(IReadOnlyDictionary<string, int> items) =>
+        items.GetValueOrDefault(PseudoItems.COPPER) > 0 && !items.Any(kv => kv.Value > 0 &&
+            (Crops.Contains(kv.Key) || Items.Contains(kv.Key) && !VisitorMaterials.Contains(kv.Key)));
+
     public static readonly HashSet<string> Items =
     [
         "VINYL_BEETLE", "VINYL_BUZZIN_BEATS", "VINYL_CICADA_SYMPHONY", "VINYL_CRICKET_CHOIR", "VINYL_DYNAMITES",
@@ -26,7 +34,7 @@ internal static class PestEvidence
         // hypixelskyblock.minecraft.wiki/w/Pests) - tags seen at the Garden in production 2026-10-01.
         // CHEESE_FUEL is Tasty Cheese. Production breaks ties by coin value, so a crop farming period
         // that killed one pest still stays with the crop task.
-        "COMPOST", "HONEY_JAR", "DUNG", "PLANT_MATTER", "CHEESE_FUEL", "JELLY",
+        .. VisitorMaterials,
         // Dragonfly rare drop
         "VERMIN_VAPORIZER_GARDEN_CHIP",
         // Pesterminator book, Slug pet and Field Mouse mousemat (rare drops seen in production 2026-10-10)
@@ -43,6 +51,30 @@ internal static class PestEvidence
         "SHARD_CROPEETLE", "SHARD_FLY", "SHARD_PRAYING_MANTIS", "SHARD_MOSQUITO", "SHARD_DRAGONFLY",
         "SHARD_PEST", "SHARD_FIREFLY"
     ];
+
+    /// <summary>
+    /// The crop forms pests drop (https://hypixelskyblock.minecraft.wiki/w/Pests): each pest drops the enchanted form of its
+    /// own crop and rarely the next tier (Fly wheat, Cricket carrot, Locust potato, Rat pumpkin, Mosquito sugar cane,
+    /// Earthworm melon, Mite cactus, Moth cocoa, Slug mushrooms, Beetle nether wart, Dragonfly sunflower, Firefly
+    /// moonflower, Praying Mantis wild rose). Never a raw crop.
+    /// </summary>
+    public static readonly HashSet<string> CropDrops =
+    [
+        "ENCHANTED_WHEAT", "ENCHANTED_HAY_BALE", "ENCHANTED_CARROT", "ENCHANTED_GOLDEN_CARROT",
+        "ENCHANTED_POTATO", "ENCHANTED_BAKED_POTATO", "ENCHANTED_PUMPKIN", "POLISHED_PUMPKIN",
+        "ENCHANTED_SUGAR", "ENCHANTED_SUGAR_CANE", "ENCHANTED_MELON", "ENCHANTED_MELON_BLOCK",
+        "ENCHANTED_CACTUS_GREEN", "ENCHANTED_CACTUS", "ENCHANTED_COCOA", "ENCHANTED_COOKIE",
+        "ENCHANTED_RED_MUSHROOM", "ENCHANTED_BROWN_MUSHROOM", "ENCHANTED_HUGE_MUSHROOM_1", "ENCHANTED_HUGE_MUSHROOM_2",
+        "ENCHANTED_NETHER_STALK", "MUTANT_NETHER_STALK", "ENCHANTED_SUNFLOWER", "COMPACTED_SUNFLOWER",
+        "ENCHANTED_MOONFLOWER", "COMPACTED_MOONFLOWER", "ENCHANTED_WILD_ROSE", "COMPACTED_WILD_ROSE"
+    ];
+
+    /// <summary>
+    /// A pest's crop drop on the crop task farming <paramref name="ownCropForms"/>: a crop form pests drop that is not one
+    /// of the task's own (those are indistinguishable from the farmed crop and stay in it).
+    /// </summary>
+    public static bool IsOtherCropDrop(string tag, IReadOnlySet<string> ownCropForms)
+        => CropDrops.Contains(tag) && !ownCropForms.Contains(tag);
 
     /// <summary>
     /// Everything the garden crop tasks detect. Pests spawn while farming and a pest shard is worth
@@ -79,13 +111,17 @@ public class PestTask : MethodTask
     // Island/WikiUrl/Warp still resolve (same fix as BaseGardenCropTask below).
     protected override string Where => "The Garden";
     protected override HashSet<string> DetectionItems => PestEvidence.Items;
+    protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items) => PestEvidence.IsVisitorReward(items);
     protected override bool ExcludeShardItems => true;
     protected override string Category => "Garden";
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Pests";
     protected override string HowTo => "At Garden level V, claim a SkyMart Vacuum from Pesthunter Phillip or buy one at SkyMart. "
-        + "Left-click with a vacuum to locate pests on your plots, then hold right-click near them to kill them. Pests can only be damaged by vacuums.";
+        + "Left-click with a vacuum to locate pests on your plots, then hold right-click near them to kill them. Pests can only be damaged by vacuums. "
+        + "For more frequent spawns, the optional Pest Vest cloak reduces the pest cooldown by 15%. Talbot sells it for 250 Pelts. "
+        + "When vacuuming, a level 100 Legendary Hedgehog doubles damage to pests and gives +35 Overbloom for their rare drops. Pesthunter Phillip sells it for 500 Pests.";
+    protected override List<TaskRequirement> Requirements => [TaskRequirement.GardenLevel(5)];
     protected override List<RequiredItem> RequiredItems => [
-        new() { ItemTag = "SKYMART_VACUUM", Name = "SkyMart Vacuum", Reason = "A vacuum is required to damage pests; upgrades work too" }
+        HuntingGear.SkyMartVacuum("A vacuum is required to damage pests; upgrades work too")
     ];
     protected override List<DropEffect> Effects => [
         new() { Name = "Farming Fortune", Description = "Increases the quantity of crop drops from pest kills", EstimatedMultiplier = 1.3 },
@@ -102,6 +138,10 @@ public class PestTask : MethodTask
 public abstract class BaseGardenCropTask : MethodTask
 {
     protected override string MethodName => $"{CropName} Farming";
+    protected override IEnumerable<TaskBreakdownLine> BreakdownLinesFor(TaskEstimate estimate, MayorSnapshot mayor)
+        => [BreakdownLines.Pests(estimate, mayor, OwnCropForms)];
+    /// <summary>Crop forms this task farms itself; other crop forms a pest drops count as pest loot (<see cref="BreakdownLines.Pests"/>).</summary>
+    protected virtual IReadOnlySet<string> OwnCropForms => DetectionItems;
     protected override string Category => "Farming";
     protected override string ActionUnit => "crops";
     // Island key - real Garden zones are "The Garden" (with a per-visit pest count suffix) and
@@ -146,7 +186,7 @@ public abstract class BaseGardenCropTask : MethodTask
             Add(FarmingInstruction);
             if (ToolTag != null)
                 Add($"Use your {ToolName} for the best Farming Fortune.", WikiUrl);
-            Add($"You're doing it right when you start collecting: {string.Join(", ", DetectionItems.Take(4))}. That's what we track for your coins/hour.");
+            Add($"You're doing it right when you start collecting: {TaskItemNames.ReadableList(DetectionItems.OrderBy(tag => tag, System.StringComparer.Ordinal).Take(4))}. That's what we track for your coins/hour.");
             Add("Sell on the Bazaar.");
             Add("Check /cofl task again to see your real coins/hour.");
             return steps;
@@ -267,6 +307,10 @@ public class SunflowerFarmingTask : BaseGardenCropTask
     protected override string ToolTag => null;
     protected override string ToolName => null;
     protected override HashSet<string> DetectionItems => ["DOUBLE_PLANT", "ENCHANTED_SUNFLOWER", "COMPACTED_SUNFLOWER"];
+    // the same plant drops Moonflower at night, so that is farmed here too, not pest loot
+    protected override IReadOnlySet<string> OwnCropForms => SunAndMoonflower;
+    internal static readonly HashSet<string> SunAndMoonflower =
+        ["DOUBLE_PLANT", "ENCHANTED_SUNFLOWER", "COMPACTED_SUNFLOWER", "MOONFLOWER", "ENCHANTED_MOONFLOWER", "COMPACTED_MOONFLOWER"];
     protected override List<MethodDrop> FormulaDrops => [new("ENCHANTED_SUNFLOWER", 1900)];
 }
 
@@ -279,6 +323,8 @@ public class MoonflowerFarmingTask : BaseGardenCropTask
     protected override string ToolTag => null;
     protected override string ToolName => null;
     protected override HashSet<string> DetectionItems => ["MOONFLOWER", "ENCHANTED_MOONFLOWER", "COMPACTED_MOONFLOWER"];
+    // the same plant drops Sunflower by day, so that is farmed here too, not pest loot
+    protected override IReadOnlySet<string> OwnCropForms => SunflowerFarmingTask.SunAndMoonflower;
     protected override List<MethodDrop> FormulaDrops => [new("ENCHANTED_MOONFLOWER", 3300)];
 }
 
@@ -322,6 +368,11 @@ public class GardenVisitorsTask : MethodTask
     // serving visitors stands for at least one spawn interval, not the seconds spent claiming rewards
     protected override TimeSpan MinimumPeriodDuration => TimeSpan.FromMinutes(15);
     protected override List<MethodDrop> FormulaDrops => [new("JACOBS_TICKET", 5)];
+    // the rare visitor reward books worth more than the rare threshold (wiki Garden Visitors rewards)
+    protected override HashSet<string> RareDrops =>
+        ["ENCHANTMENT_DEDICATION_4", "ENCHANTMENT_CULTIVATING_1", "ENCHANTMENT_GREEN_THUMB_1", "ENCHANTMENT_DELICATE_5",
+            // a visitor reward potion (audit 2026-11-27: 31 players)
+            "POTION_harvest_harbinger"];
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Garden_Visitors";
     protected override string HowTo => "Talk to a visitor at your Garden, review the requested items and rewards, then accept the offer with those items in your inventory or sacks. The requested items are consumed.";
     public override string Description =>

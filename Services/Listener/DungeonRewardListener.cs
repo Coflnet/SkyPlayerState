@@ -19,11 +19,14 @@ public class RewardChest
     public List<string> Contents { get; set; } = [];
     /// <summary>True for a Catacombs chest tier ("Wood Chest".."Bedrock Chest"); false for anything
     /// else that also carries an "Open Reward Chest" button (currently only Kuudra's "Paid
-    /// Chest"/"Free Chest") - those must never be charged, see <see cref="DungeonRewardListener"/>.</summary>
+    /// Chest"/"Free Chest") - those never get a floor or a floor's coin cost, only their key's, see
+    /// <see cref="DungeonRewardListener"/>.</summary>
     public bool IsDungeonChest { get; set; }
     /// <summary>True when the chest lore says "Can't open another chest!" - the player already opened
-    /// one this run and has no key, so nothing can be charged for this view.</summary>
+    /// one this run and has no key - or "Already opened!", so nothing can be charged for this view.</summary>
     public bool CannotOpen { get; set; }
+    /// <summary>The Kuudra key the Cost section asks for ("Infernal Kuudra Key"), null when it names none.</summary>
+    public Tasks.KuudraKeyCost.KeyPrice KuudraKey { get; set; }
 }
 
 /// <summary>
@@ -135,8 +138,8 @@ public static class DungeonRewardChestParser
                 coins = parsed;
                 break;
             }
-            // anything else (a key item line, e.g. "Burning Kuudra Key"/"Dungeon Chest Key") is
-            // ignored - the key's cost shows up as its own negative item delta separately.
+            // anything else is a key line: a "Dungeon Chest Key" shows up as its own negative item delta; a Kuudra key
+            // ("Burning Kuudra Key") is bought when the chest opens and is read into RewardChest.KuudraKey below.
         }
 
         var isDungeonChest = DungeonChestTiers.Contains(chestType);
@@ -150,6 +153,8 @@ public static class DungeonRewardChestParser
             Contents = contents,
             IsDungeonChest = isDungeonChest,
             CannotOpen = stripped.Contains("Can't open another chest", StringComparison.OrdinalIgnoreCase)
+                || stripped.Contains("Already opened!", StringComparison.OrdinalIgnoreCase),
+            KuudraKey = costLines.Select(Tasks.KuudraKeyCost.OfName).FirstOrDefault(k => k != null)
         };
         return true;
     }
@@ -168,6 +173,19 @@ public static class DungeonRewardChestParser
             _ => "F3+", // F3-F7, every Master floor, and an unknown/unresolved floor
         };
         return FallbackCosts.GetValueOrDefault((bucket, chestType), 0);
+    }
+
+    /// <summary>
+    /// Base coin cost of the best paid chest a floor ("F1".."M7") offers, before the surcharge its loot adds: Bedrock
+    /// (2,000,000) from Floor V and on every Master floor, else Obsidian from the fallback table. 0 for an unknown floor.
+    /// </summary>
+    internal static long TopChestBaseCost(string floorLabel)
+    {
+        if (floorLabel is not { Length: 2 } || floorLabel[0] is not ('F' or 'M') || floorLabel[1] is < '1' or > '7')
+            return 0;
+        if (floorLabel[0] == 'M' || floorLabel[1] >= '5')
+            return FallbackCost("Bedrock Chest", null);
+        return FallbackCost("Obsidian Chest", $"The Catacombs ({floorLabel})");
     }
 
     private static List<string> ExtractSection(string[] lines, string header)
@@ -225,8 +243,9 @@ public class DungeonRewardListener : UpdateListener
     private static readonly TimeSpan SameStayDuplicateWindow = TimeSpan.FromMinutes(2);
     private static readonly Regex FloorHeaderRegex = new(@"^(Master Mode )?The Catacombs - (?:Floor ([IVX]+)|(Entrance))$", RegexOptions.Compiled);
     private static readonly Regex TeamScoreRegex = new(@"^Team Score: (\d+) \(([A-Z+]+)\)(?: \(NEW RECORD!\))?$", RegexOptions.Compiled);
-    private static readonly Regex EssenceLineRegex = new(@"^(\w+) Essence x(\d+)$", RegexOptions.Compiled);
-    private static readonly Regex ChestRewardsRegex = new(@"^(WOOD|GOLD|DIAMOND|EMERALD|OBSIDIAN|BEDROCK) CHEST REWARDS$", RegexOptions.Compiled);
+    private static readonly Regex EssenceLineRegex = new(@"^(\w+) Essence x([\d,]+)$", RegexOptions.Compiled);
+    // PAID/FREE: Kuudra's chests (wording from vexo's Kuudra ChestTracker, unverified); the chat regex does not pass them yet
+    private static readonly Regex ChestRewardsRegex = new(@"^(WOOD|GOLD|DIAMOND|EMERALD|OBSIDIAN|BEDROCK|PAID|FREE) CHEST REWARDS$", RegexOptions.Compiled);
 
     /// <summary>In-memory only (like <see cref="discoveryLogThrottle"/>): last counted run header per player, for the 60s duplicate window.</summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> lastRunHeader = new();
@@ -255,12 +274,12 @@ public class DungeonRewardListener : UpdateListener
                 var previousCompletion = args.currentState.ExtractedInfo.LastDungeonRunCompletedAt;
                 if (HandleFloorHeader(args, header)
                     && (!Tasks.DungeonRewardAttribution.IsFloorZone(args.currentState.ExtractedInfo.CurrentLocation)
-                        || RunLengthCredit.BelongsToPreviousRun(args.currentState.ExtractedInfo, "dungeon:", DateTime.UtcNow)))
+                        || RunLengthCredit.BelongsToPreviousRun(args.currentState.ExtractedInfo, "dungeon:", UpdateClock.Now(args))))
                 {
                     // a header that lands right after a direct requeue ended the previous run, not the new one
                     if (Tasks.DungeonRewardAttribution.IsFloorZone(args.currentState.ExtractedInfo.CurrentLocation))
                         args.currentState.ExtractedInfo.LastDungeonRunCompletedAt = previousCompletion;
-                    await RunLengthCredit.TryCredit(args, "dungeon:", DateTime.UtcNow, Logger);
+                    await RunLengthCredit.TryCredit(args, "dungeon:", UpdateClock.Now(args), Logger);
                 }
                 continue;
             }
@@ -292,7 +311,7 @@ public class DungeonRewardListener : UpdateListener
             zone = $"The Catacombs ({(header.Groups[1].Success ? "M" : "F")}{number})";
         }
         var info = args.currentState.ExtractedInfo;
-        var now = DateTime.UtcNow;
+        var now = UpdateClock.Now(args);
         var key = args.msg.PlayerId ?? args.currentState.PlayerId ?? string.Empty;
         // persisted (shared by all pods) check: a run was already completed in this very stay a moment ago. The time limit
         // keeps runs counting when requeues are not seen as a new stay (scoreboard without server id).
@@ -333,8 +352,35 @@ public class DungeonRewardListener : UpdateListener
             info.PendingDungeonChestCharge = null;
             return;
         }
+        if (IsKuudraPaidCharge(pending))
+        {
+            CreditEssencesOnly(args, pending);
+            return;
+        }
         Charge(args, pending);
     }
+
+    /// <summary>A Kuudra paid chest: its key's coins are only known from the purse, see <see cref="KuudraKeyCoinsPaid"/>.</summary>
+    private static bool IsKuudraPaidCharge(PendingDungeonChestCharge pending) => pending.MaxCostCoins > 0;
+
+    /// <summary>
+    /// The chat line proves a Kuudra paid chest was opened, but not that its key was bought then: a key from the inventory
+    /// shows up as its own negative item delta. Credits the essence and leaves the coins to the purse drop, unless the key
+    /// already left the inventory: then nothing is left to charge and a later purse drop must not be taken for the key.
+    /// </summary>
+    private static void CreditEssencesOnly(UpdateArgs args, PendingDungeonChestCharge pending)
+    {
+        foreach (var (tag, amount) in pending.Essences ?? [])
+            Tasks.ItemCountMath.Add(args.currentState.ItemsCollectedRecently, tag, amount);
+        pending.Essences = null;
+        if (KeyCameFromTheInventory(args, pending))
+            args.currentState.ExtractedInfo.PendingDungeonChestCharge = null;
+    }
+
+    /// <summary>The pending chest's key left the inventory since the chest was viewed (its count in the collected items fell).</summary>
+    private static bool KeyCameFromTheInventory(UpdateArgs args, PendingDungeonChestCharge pending)
+        => pending.KuudraKeyTag != null
+            && args.currentState.ItemsCollectedRecently.GetValueOrDefault(pending.KuudraKeyTag) < pending.KuudraKeysAtOpen;
 
     /// <summary>
     /// "Wither Essence x54" lines of a chest's Contents as ESSENCE_WITHER=54. Essence goes to the
@@ -347,7 +393,7 @@ public class DungeonRewardListener : UpdateListener
         foreach (var line in contents ?? [])
         {
             var match = EssenceLineRegex.Match(line.Trim());
-            if (!match.Success || !int.TryParse(match.Groups[2].Value, out var amount))
+            if (!match.Success || !int.TryParse(match.Groups[2].Value.Replace(",", ""), out var amount))
                 continue;
             var tag = "ESSENCE_" + match.Groups[1].Value.ToUpperInvariant();
             result[tag] = result.GetValueOrDefault(tag) + amount;
@@ -363,6 +409,9 @@ public class DungeonRewardListener : UpdateListener
         {
             var cost = (int)Math.Min(pending.CostCoins, int.MaxValue);
             Tasks.ItemCountMath.Add(collected, Tasks.PseudoItems.DUNGEON_CHEST_COST, -(long)cost);
+            // Kuudra paid chests are counted by their key (KUUDRA_PAID_CHEST); this counts the Catacombs ones
+            if (!IsKuudraPaidCharge(pending))
+                Tasks.ItemCountMath.Add(collected, Tasks.PseudoItems.DUNGEON_PAID_CHEST, -1);
             Logger.LogInformation("Dungeon chest cost {cost} charged to {playerId} for {chest} (floor {floor})",
                 pending.CostCoins, args.currentState.PlayerId, pending.ChestType, pending.Floor);
         }
@@ -392,7 +441,8 @@ public class DungeonRewardListener : UpdateListener
             // a reward chest viewed inside the tier zone means the run was won, the same signal as "KUUDRA DOWN!"
             // (which does not always reach us); at Croesus' hub it is just a claim and completes nothing
             if (Tasks.KuudraRewardAttribution.IsTierZone(info.CurrentLocation))
-                info.LastKuudraRunCompletedAt = DateTime.UtcNow;
+                info.LastKuudraRunCompletedAt = UpdateClock.Now(args);
+            RememberKuudraChest(args, chest);
             return;
         }
 
@@ -422,6 +472,48 @@ public class DungeonRewardListener : UpdateListener
             Essences = ParseEssences(chest.Contents),
             Floor = Tasks.DungeonRewardAttribution.FloorOf(info.LastDungeonFloor) ?? info.LastDungeonFloor
         };
+    }
+
+    /// <summary>
+    /// A Kuudra chest the player can still open becomes the pending charge, like a dungeon chest: a paid chest costs the
+    /// coins of its key, which Hypixel buys when the chest is opened (see <see cref="Tasks.KuudraKeyCost"/>), and is
+    /// confirmed by the purse dropping by them; a free chest only by its "FREE CHEST REWARDS" line. Either credits the
+    /// chest's essence once confirmed, which is the only way Crimson Essence is counted: it goes to the essence storage.
+    /// </summary>
+    private void RememberKuudraChest(UpdateArgs args, RewardChest chest)
+    {
+        if (chest.CannotOpen || KuudraChestCoins(chest) is not { } coins)
+            return;
+        var info = args.currentState.ExtractedInfo;
+        // a free chest is only confirmed by chat, it must not push out a paid chest still waiting for the purse
+        if (coins == 0 && info.PendingDungeonChestCharge != null)
+            return;
+        var now = DateTime.UtcNow;
+        if (info.PendingDungeonChestCharge != null)
+            EvaluatePending(args, info.Purse > 0 ? info.Purse : null, now);
+        info.PendingDungeonChestCharge = new PendingDungeonChestCharge
+        {
+            ChestType = chest.ChestType,
+            CostCoins = coins,
+            PurseAtOpen = info.Purse,
+            SeenAt = now,
+            Essences = ParseEssences(chest.Contents),
+            Floor = chest.KuudraKey != null ? $"Kuudra T{chest.KuudraKey.Tier}" : "Kuudra",
+            MaxCostCoins = coins == 0 ? 0 : chest.KuudraKey.MaxCoins,
+            PurchasesAtOpen = PurchaseCoins(args),
+            KuudraKeyTag = chest.KuudraKey?.Tag,
+            KuudraKeysAtOpen = chest.KuudraKey == null ? 0 : args.currentState.ItemsCollectedRecently.GetValueOrDefault(chest.KuudraKey.Tag)
+        };
+    }
+
+    /// <summary>Coins a Kuudra chest costs: its key's for the paid chest, 0 for the free one, null for a paid chest naming no key.</summary>
+    private static long? KuudraChestCoins(RewardChest chest)
+    {
+        if (chest.ChestType == KuudraFreeChest)
+            return 0;
+        if (chest.ChestType != KuudraPaidChest || chest.KuudraKey == null)
+            return null;
+        return chest.KuudraKey.Coins;
     }
 
     /// <summary>
@@ -506,9 +598,58 @@ public class DungeonRewardListener : UpdateListener
             return; // free chest: only the "<TIER> CHEST REWARDS" chat line confirms it (a purse drop would be meaningless)
         if (currentPurse is null or <= 0)
             return; // purse unknown - wait for a later valid reading, or expiry
-        if (pending.PurseAtOpen - currentPurse.Value < pending.CostCoins)
+        var drop = pending.PurseAtOpen - currentPurse.Value;
+        if (IsKuudraPaidCharge(pending))
+        {
+            ChargeKuudraKey(args, pending, drop);
+            return;
+        }
+        if (drop < pending.CostCoins)
             return; // purse has not dropped enough (yet) to confirm the purchase
 
         Charge(args, pending);
+    }
+
+    /// <summary>
+    /// Charges a Kuudra paid chest once the purse dropped by the key's price: <see cref="KuudraKeyCoinsPaid"/> books the
+    /// coins actually paid, between the full reputation and the listed price, and the open counts once as
+    /// <see cref="Tasks.PseudoItems.KUUDRA_PAID_CHEST"/>. A larger drop waits (another purchase may still be told apart)
+    /// and expires with the pending charge. A key that left the inventory was not bought: only the essence is credited.
+    /// </summary>
+    private void ChargeKuudraKey(UpdateArgs args, PendingDungeonChestCharge pending, long drop)
+    {
+        if (KeyCameFromTheInventory(args, pending))
+        {
+            CreditEssencesOnly(args, pending);
+            return;
+        }
+        if (KuudraKeyCoinsPaid(pending, drop, PurchaseCoins(args)) is not { } paid)
+            return;
+        pending.CostCoins = paid;
+        Tasks.ItemCountMath.Add(args.currentState.ItemsCollectedRecently, Tasks.PseudoItems.KUUDRA_PAID_CHEST, -1);
+        Charge(args, pending);
+    }
+
+    /// <summary>
+    /// Coins a purse drop of <paramref name="drop"/> paid for the pending key, null when it is no key purchase: Bazaar and
+    /// auction purchases recorded since the chest was viewed are taken out first, the rest must lie between the key's full
+    /// reputation price (<see cref="PendingDungeonChestCharge.CostCoins"/>) and its listed price.
+    /// </summary>
+    internal static long? KuudraKeyCoinsPaid(PendingDungeonChestCharge pending, long drop, long purchaseCoinsNow)
+    {
+        var purchasesSinceView = purchaseCoinsNow >= pending.PurchasesAtOpen
+            ? purchaseCoinsNow - pending.PurchasesAtOpen
+            : purchaseCoinsNow;
+        var paid = drop - purchasesSinceView;
+        return paid >= pending.CostCoins && paid <= pending.MaxCostCoins ? paid : null;
+    }
+
+    /// <summary>Bazaar and auction purchase coins collected so far (the evidence tags count coins spent).</summary>
+    private static long PurchaseCoins(UpdateArgs args)
+    {
+        var collected = args.currentState.ItemsCollectedRecently;
+        long bazaar = collected.GetValueOrDefault(Tasks.PseudoItems.BAZAAR_PURCHASE);
+        long auction = collected.GetValueOrDefault(Tasks.PseudoItems.AUCTION_PURCHASE);
+        return bazaar + auction;
     }
 }

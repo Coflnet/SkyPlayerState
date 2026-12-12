@@ -89,7 +89,7 @@ public class TaskRequirementTests
     [TestCase(522_425, 20)]
     [TestCase(1_222_425, 22)]
     [TestCase(3_022_425, 25)]
-    [TestCase(99_999_999, 25)]
+    [TestCase(999_999_999, 60)]
     public void SkillLevelFromXp_UsesTheCumulativeThresholds(double xp, int level)
     {
         PlayerProfileSnapshot.LevelFromXp(xp, PlayerProfileSnapshot.SkillXpCumulative).Should().Be(level);
@@ -361,8 +361,9 @@ public class TaskRequirementTests
 
         result.IsAccessible.Should().BeTrue();
         result.Breakdown.RequirementsMet.Should().BeTrue("only hard requirements count");
-        var recommended = result.Breakdown.Requirements.Single(r => !r.Hard);
+        var recommended = result.Breakdown.Requirements.Single(r => !r.Hard && r.Kind == RequirementKinds.SlayerLevel);
         recommended.Met.Should().BeFalse();
+        recommended.Target.Should().Be(6);
         recommended.CurrentText.Should().Be("5");
     }
 
@@ -376,17 +377,17 @@ public class TaskRequirementTests
     // ── Areas ──
 
     [Test]
-    public async Task CrystalHollows_NeedsHotm3_ModTierWinsOverTheProfile()
+    public async Task CrystalHollows_NeedsHotm4_ModTierWinsOverTheProfile()
     {
         var snapshot = Veteran();
-        snapshot.HotmTier = 2;
+        snapshot.HotmTier = 3;
 
         var blocked = await new CrystalHollowsTask().ExecuteWithRequirements(Params(snapshot));
-        blocked.InaccessibleReason.Should().Be("Needs Heart of the Mountain 3 (you: 2)");
+        blocked.InaccessibleReason.Should().Be("Needs Heart of the Mountain 4 (you: 3)");
 
         var parameters = Params(snapshot);
-        parameters.ExtractedInfo.HeartOfTheMountain = new HeartOfThe { Tier = 3 };
-        (await new CrystalHollowsTask().ExecuteWithRequirements(parameters)).IsAccessible.Should().BeTrue("the Crystal Hollows pass needs HOTM 3, a HOTM 5 player gets in");
+        parameters.ExtractedInfo.HeartOfTheMountain = new HeartOfThe { Tier = 4 };
+        (await new CrystalHollowsTask().ExecuteWithRequirements(parameters)).IsAccessible.Should().BeTrue();
     }
 
     [Test]
@@ -396,9 +397,13 @@ public class TaskRequirementTests
 
         Labels("The End").Should().Be("Combat 12");
         Labels("Smoldering Tomb").Should().Be("Combat 22");
-        Labels("Dwarven Mines").Should().Be("Mining 12");
-        Labels("Crystal Hollows").Should().Be("Mining 12, Heart of the Mountain 3");
-        Labels("Glacite Tunnels").Should().Be("Mining 12, Heart of the Mountain 7");
+        // SkyBlock 0.28: the Heart of the Mountain unlock replaced Mining 12 at the Dwarven Mines portal
+        Labels("Dwarven Mines").Should().Be("Heart of the Mountain 1");
+        Labels("Crystal Hollows").Should().Be("Mining 12, Heart of the Mountain 4");
+        Labels("Glacite Tunnels").Should().Be("Heart of the Mountain 1, Heart of the Mountain 7");
+        Labels("Copper Mine").Should().Be("Mining 1");
+        Labels("Gold Mine").Should().Be("Mining 1, Golemforge Chapter 2");
+        Labels("Lapis Quarry").Should().Be("Mining 1, Golemforge Chapter 3");
         Labels("The Rift").Should().Be("SkyBlock level 12");
         Labels("The Garden").Should().Be("SkyBlock level 5");
         Labels("Driptoad Delve").Should().Be("Foraging 12");

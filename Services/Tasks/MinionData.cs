@@ -14,7 +14,7 @@ namespace Coflnet.Sky.PlayerState.Tasks;
 /// DetectionItems set reflects exactly what the minion command already knows about instead of a
 /// hand-maintained list that can silently drift from it.
 /// </summary>
-internal static class MinionData
+public static class MinionData
 {
     /// <summary>Logical name registered for the embedded resource in SkyPlayerState.csproj.</summary>
     private const string ResourceName = "Coflnet.Sky.PlayerState.Tasks.minion_data.json";
@@ -42,15 +42,10 @@ internal static class MinionData
     /// </summary>
     public static IReadOnlySet<string> DetectionItems => LazyDetectionItems.Value;
 
-    /// <summary>
-    /// Minion outputs that minion_data.json does not list but production "Your Island" periods
-    /// show being collected (Profit summary logs 2026-09-27): the Inferno Minion's main product
-    /// (Crude Gabagool and its compacted form - the json only has its rare drops) and the
-    /// Corrupt Soil upgrade outputs of mob minions.
-    /// </summary>
+    /// <summary>Additional drops enabled by Inferno fuel or the Corrupt Soil upgrade.</summary>
     internal static readonly HashSet<string> ProductionVerifiedOutputs =
     [
-        "CRUDE_GABAGOOL", "VERY_CRUDE_GABAGOOL",
+        "CAPSAICIN_EYEDROPS", "CHILI_PEPPER", "INFERNO_VERTEX", "INFERNO_APEX", "REAPER_PEPPER", "GABAGOOL_THE_FISH",
         "CORRUPTED_FRAGMENT", "SULPHUR_ORE", "ENCHANTED_SULPHUR",
     ];
 
@@ -74,10 +69,49 @@ internal static class MinionData
         return JsonSerializer.Deserialize<List<Minion>>(stream, JsonOptions) ?? [];
     }
 
+    /// <summary>
+    /// minion_data.json name of each generator type ("REDSTONE_GENERATOR_9" is type "REDSTONE"). Source: the displayname
+    /// of the tier I items in NotEnoughUpdates-REPO and Hypixel's public SkyBlock item catalog.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, string> NamesByGeneratorType = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["ACACIA"] = "Acacia Minion", ["BIRCH"] = "Birch Minion", ["BLAZE"] = "Blaze Minion", ["CACTUS"] = "Cactus Minion",
+        ["CARROT"] = "Carrot Minion", ["CAVESPIDER"] = "Cave Spider Minion", ["CHICKEN"] = "Chicken Minion", ["CLAY"] = "Clay Minion",
+        ["COAL"] = "Coal Minion", ["COBBLESTONE"] = "Cobblestone Minion", ["COCOA"] = "Cocoa Beans Minion", ["COW"] = "Cow Minion",
+        ["CREEPER"] = "Creeper Minion", ["DARK_OAK"] = "Dark Oak Minion", ["DIAMOND"] = "Diamond Minion", ["EMERALD"] = "Emerald Minion",
+        ["ENDERMAN"] = "Enderman Minion", ["ENDER_STONE"] = "End Stone Minion", ["FISHING"] = "Fishing Minion", ["FLOWER"] = "Flower Minion",
+        ["GHAST"] = "Ghast Minion", ["GLOWSTONE"] = "Glowstone Minion", ["GOLD"] = "Gold Minion", ["GRAVEL"] = "Gravel Minion",
+        ["HARD_STONE"] = "Hard Stone Minion", ["ICE"] = "Ice Minion", ["INFERNO"] = "Inferno Minion", ["IRON"] = "Iron Minion",
+        ["JUNGLE"] = "Jungle Minion", ["LAPIS"] = "Lapis Minion", ["MAGMA_CUBE"] = "Magma Cube Minion", ["MELON"] = "Melon Minion",
+        ["MITHRIL"] = "Mithril Minion", ["MUSHROOM"] = "Mushroom Minion", ["MYCELIUM"] = "Mycelium Minion", ["NETHER_WARTS"] = "Nether Wart Minion",
+        ["OAK"] = "Oak Minion", ["OBSIDIAN"] = "Obsidian Minion", ["PIG"] = "Pig Minion", ["POTATO"] = "Potato Minion",
+        ["PUMPKIN"] = "Pumpkin Minion", ["QUARTZ"] = "Quartz Minion", ["RABBIT"] = "Rabbit Minion", ["REDSTONE"] = "Redstone Minion",
+        ["RED_SAND"] = "Red Sand Minion", ["REVENANT"] = "Revenant Minion", ["SAND"] = "Sand Minion", ["SHEEP"] = "Sheep Minion",
+        ["SKELETON"] = "Skeleton Minion", ["SLIME"] = "Slime Minion", ["SNOW"] = "Snow Minion", ["SPIDER"] = "Spider Minion",
+        ["SPRUCE"] = "Spruce Minion", ["SUGAR_CANE"] = "Sugar Cane Minion", ["SUNFLOWER"] = "Sunflower Minion", ["TARANTULA"] = "Tarantula Minion",
+        ["VAMPIRE"] = "Vampire Minion", ["VOIDLING"] = "Voidling Minion", ["WHEAT"] = "Wheat Minion", ["ZOMBIE"] = "Zombie Minion",
+        ["COD"] = "Cod Minion", ["COPPER"] = "Copper Minion", ["LILY_PAD"] = "Lily Pad Minion",
+        ["PUFFERFISH"] = "Pufferfish Minion", ["SALMON"] = "Salmon Minion", ["SPONGE"] = "Sponge Minion",
+        ["SQUID"] = "Squid Minion", ["TROPICAL_FISH"] = "Tropical Fish Minion",
+    };
+
+    private static readonly Lazy<Dictionary<string, Minion>> LazyByType = new(() => NamesByGeneratorType
+        .Select(e => (e.Key, Minion: LazyMinions.Value.FirstOrDefault(m => m.Name == e.Value)))
+        .Where(e => e.Minion != null)
+        .ToDictionary(e => e.Key, e => e.Minion!, StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>The data of a generator type ("REDSTONE", from <c>PlacedMinionParser.TypeOf</c>), null when minion_data.json has none.</summary>
+    public static Minion? ForType(string? generatorType)
+        => generatorType != null && LazyByType.Value.TryGetValue(generatorType, out var minion) ? minion : null;
+
     public class Minion
     {
         public string Name { get; set; } = "";
         public string Type { get; set; } = "";
+        /// <summary>Seconds between actions of tier 1.. without fuel or upgrades.</summary>
+        public List<double> TierDelay { get; set; } = [];
+        /// <summary>Items the storage holds at tier 1.. (a stack slot holds 64).</summary>
+        public List<int> Storage { get; set; } = [];
         public List<MinionProduct> Products { get; set; } = [];
     }
 
@@ -91,34 +125,28 @@ internal static class MinionData
 }
 
 /// <summary>
-/// Maps a minion's RAW product tag to its "compacted"/enchanted forms - the items a player actually
-/// collects when they craft the raw drops into their enchanted/block tier before selling (the minion
-/// command only tracks the raw production rate, but a player's inventory/collection log sees the
-/// compacted items instead). Verified against
-/// <c>NotEnoughUpdates-REPO/items/&lt;TAG&gt;.json</c> (see <c>MinionData.EnchantedForms.Tests.cs</c>) -
-/// entries that turned out not to exist (ENCHANTED_COOKED_CHICKEN, ENCHANTED_COOKED_BEEF,
-/// ENCHANTED_CHILI_PEPPER) were dropped rather than guessed at. ENCHANTED_WHEAT and
-/// ENCHANTED_SUNFLOWER are missing from that repo but are real production tags (seen in the
-/// "Profit summary" logs 2026-09-27) - see <see cref="ProductionVerified"/>. A raw tag with no entry here either has no enchanted form (e.g. RED_ROSE, YELLOW_FLOWER)
-/// or is tracked as itself only (the INFERNO_*/HEMOVIBE/GABAGOOL_THE_FISH/REAPER_PEPPER/
-/// CAPSAICIN_EYEDROPS group, and now CHILI_PEPPER) - either way <see cref="MinionData"/>
-/// already includes the raw tag itself in DetectionItems, so no entry is needed for those.
+/// Maps raw minion drops to compacted items observed in collections. Item IDs are verified against
+/// NotEnoughUpdates-REPO, Hypixel's item catalog, or production collection records.
 /// </summary>
 internal static class EnchantedForms
 {
     /// <summary>
-    /// Tags that are absent from NotEnoughUpdates-REPO/items but occur in production periods, the
-    /// logs are the authority for what the collection tracking actually reports.
+    /// Tags independently verified in production periods or Hypixel's public SkyBlock item catalog.
     /// </summary>
-    internal static readonly HashSet<string> ProductionVerified = ["ENCHANTED_WHEAT", "ENCHANTED_SUNFLOWER"];
+    internal static readonly HashSet<string> ProductionVerified =
+    [
+        "ENCHANTED_WHEAT", "ENCHANTED_SUNFLOWER",
+        "ENCHANTED_COPPER_INGOT", "ENCHANTED_COPPER_BLOCK", "ENCHANTED_COOKED_PUFFERFISH",
+        "ENCHANTED_COOKED_TROPICAL_FISH", "ENCHANTED_INK_PUDDLE",
+    ];
 
     private static readonly Dictionary<string, string[]> Map = new(StringComparer.OrdinalIgnoreCase)
     {
         ["SLIME_BALL"] = ["ENCHANTED_SLIME_BALL", "ENCHANTED_SLIME_BLOCK"],
         ["RAW_FISH"] = ["ENCHANTED_RAW_FISH", "ENCHANTED_COOKED_FISH"],
         ["RAW_FISH:1"] = ["ENCHANTED_RAW_SALMON", "ENCHANTED_COOKED_SALMON"],
-        ["RAW_FISH:2"] = ["ENCHANTED_CLOWNFISH"],
-        ["RAW_FISH:3"] = ["ENCHANTED_PUFFERFISH"],
+        ["RAW_FISH:2"] = ["ENCHANTED_CLOWNFISH", "ENCHANTED_COOKED_TROPICAL_FISH"],
+        ["RAW_FISH:3"] = ["ENCHANTED_PUFFERFISH", "ENCHANTED_COOKED_PUFFERFISH"],
         ["INK_SACK:4"] = ["ENCHANTED_LAPIS_LAZULI", "ENCHANTED_LAPIS_LAZULI_BLOCK"],
         ["INK_SACK:3"] = ["ENCHANTED_COCOA"],
         ["LOG"] = ["ENCHANTED_OAK_LOG"],
@@ -143,7 +171,7 @@ internal static class EnchantedForms
         ["QUARTZ"] = ["ENCHANTED_QUARTZ", "ENCHANTED_QUARTZ_BLOCK"],
         ["CLAY_BALL"] = ["ENCHANTED_CLAY_BALL"],
         ["WOOL"] = ["ENCHANTED_WOOL"],
-        ["HARD_STONE"] = ["ENCHANTED_HARD_STONE"],
+        ["HARD_STONE"] = ["ENCHANTED_HARD_STONE", "CONCENTRATED_STONE"],
         ["MITHRIL_ORE"] = ["ENCHANTED_MITHRIL"],
         ["BROWN_MUSHROOM"] = ["ENCHANTED_BROWN_MUSHROOM", "ENCHANTED_HUGE_MUSHROOM_2"],
         ["RED_MUSHROOM"] = ["ENCHANTED_RED_MUSHROOM", "ENCHANTED_HUGE_MUSHROOM_1"],
@@ -169,7 +197,11 @@ internal static class EnchantedForms
         ["FLINT"] = ["ENCHANTED_FLINT"],
         ["PRISMARINE_SHARD"] = ["ENCHANTED_PRISMARINE_SHARD"],
         ["PRISMARINE_CRYSTALS"] = ["ENCHANTED_PRISMARINE_CRYSTALS"],
-        ["SPONGE"] = ["ENCHANTED_SPONGE"],
+        ["COPPER_INGOT"] = ["ENCHANTED_COPPER_INGOT", "ENCHANTED_COPPER_BLOCK"],
+        ["CRUDE_GABAGOOL"] = ["VERY_CRUDE_GABAGOOL"],
+        ["INK_SACK"] = ["ENCHANTED_INK_SACK", "ENCHANTED_INK_PUDDLE"],
+        ["SPONGE"] = ["ENCHANTED_SPONGE", "ENCHANTED_WET_SPONGE"],
+        ["WATER_LILY"] = ["ENCHANTED_WATER_LILY", "CONDENSED_WATER_LILY"],
         ["ROTTEN_FLESH"] = ["ENCHANTED_ROTTEN_FLESH"],
         ["BONE"] = ["ENCHANTED_BONE", "ENCHANTED_BONE_BLOCK"],
         ["STRING"] = ["ENCHANTED_STRING"],
@@ -188,12 +220,39 @@ internal static class EnchantedForms
         ["MUTTON"] = ["ENCHANTED_MUTTON", "ENCHANTED_COOKED_MUTTON"],
         ["POISONOUS_POTATO"] = ["ENCHANTED_POISONOUS_POTATO"],
         // CHILI_PEPPER -> ENCHANTED_CHILI_PEPPER does NOT exist - dropped, tracked as itself only.
-        ["DOUBLE_PLANT"] = ["ENCHANTED_SUNFLOWER"],
+        ["DOUBLE_PLANT"] = ["ENCHANTED_SUNFLOWER", "COMPACTED_SUNFLOWER"],
+        ["MOONFLOWER"] = ["ENCHANTED_MOONFLOWER", "COMPACTED_MOONFLOWER"],
     };
 
     /// <summary>Compacted/enchanted forms of <paramref name="rawTag"/>, or empty if it has none tracked.</summary>
     public static IEnumerable<string> CompactedFormsOf(string rawTag) =>
         rawTag != null && Map.TryGetValue(rawTag, out var forms) ? forms : [];
+
+    /// <summary>Each tag of a compaction chain (raw first, then its forms in compaction order) with its chain and position.</summary>
+    private static readonly Lazy<Dictionary<string, (string Raw, int Step)>> ChainSteps = new(() =>
+    {
+        var steps = new Dictionary<string, (string Raw, int Step)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (raw, forms) in Map)
+        {
+            steps.TryAdd(raw, (raw, 0));
+            for (var i = 0; i < forms.Length; i++)
+                steps.TryAdd(forms[i], (raw, i + 1));
+        }
+        return steps;
+    });
+
+    /// <summary>
+    /// True when a (Super) Compactor turns <paramref name="input"/> into <paramref name="output"/>, directly or over
+    /// several steps: COAL into ENCHANTED_COAL or ENCHANTED_COAL_BLOCK, ENCHANTED_COAL into ENCHANTED_COAL_BLOCK.
+    /// </summary>
+    public static bool IsCompactedInto(string input, string output)
+    {
+        if (input == null || output == null)
+            return false;
+        if (!ChainSteps.Value.TryGetValue(input, out var from) || !ChainSteps.Value.TryGetValue(output, out var to))
+            return false;
+        return string.Equals(from.Raw, to.Raw, StringComparison.OrdinalIgnoreCase) && from.Step < to.Step;
+    }
 
     /// <summary>Public accessor for tests - the raw tag -&gt; enchanted forms map itself.</summary>
     internal static IReadOnlyDictionary<string, string[]> MapForTest => Map;

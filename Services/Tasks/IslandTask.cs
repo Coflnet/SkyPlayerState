@@ -10,6 +10,12 @@ namespace Coflnet.Sky.PlayerState.Tasks;
 public abstract class IslandTask : ProfitTask
 {
     protected abstract string RegionName { get; }
+
+    /// <summary>
+    /// What to do there and what it takes, in a few sentences: the island trackers add up everything a player earns in
+    /// their zones, so the page names the island's activities and access instead of one method.
+    /// </summary>
+    protected virtual string Guide => null;
     protected abstract HashSet<string> locationNames { get; }
 
     /// <summary>Every IslandTask's "where" is the first of its own locations (an island-wide tracker).</summary>
@@ -36,7 +42,9 @@ public abstract class IslandTask : ProfitTask
             var warp = EffectiveWarpCommand;
             if (warp != null)
                 Add($"Type {warp} to get close.", warp);
-            Add($"Go do anything profitable on {RegionName} - mining, farming, killing mobs, fishing, whatever this island is for.", WhereWikiUrl);
+            Add(Guide == null
+                ? $"Go do anything profitable on {RegionName} - mining, farming, killing mobs, fishing, whatever this island is for."
+                : Guide, WhereWikiUrl);
             Add("We automatically add up the coins from everything you collect while you're there.");
             Add("Check /cofl task again after a while to see your real coins/hour.");
             return steps;
@@ -142,5 +150,5 @@ public abstract class IslandTask : ProfitTask
         });
     }
 
-    public override string Description => $"Calculates profit while being on {RegionName} island";
+    public override string Description => Guide ?? $"Calculates profit while being on {RegionName} island";
 }

@@ -101,15 +101,19 @@ public class ExperimentationTableTask : LimitedTask
     protected override string Where => "Private Island";
     protected override string WarpCommand => "/is";
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Experimentation_Table";
+    protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("enchanting", 10)];
     protected override HashSet<string> DetectionItems => ["GRAND_EXP_BOTTLE", "TITANIC_EXP_BOTTLE", "COLOSSAL_EXP_BOTTLE", "EXPERIMENT_THE_FISH", "METAPHYSICAL_SERUM"];
     protected override List<MethodDrop> FormulaDrops => [new("GRAND_EXP_BOTTLE", 3), new("TITANIC_EXP_BOTTLE", 1)];
+    // the tier VI Superpairs books (audit 2026-11-27: 32-39 players each); single tier VII books were bought, not won
+    protected override HashSet<string> RareDrops =>
+        ["ENCHANTMENT_GROWTH_6", "ENCHANTMENT_PROTECTION_6", "ENCHANTMENT_SHARPNESS_6", "ENCHANTMENT_POWER_6"];
     protected override string Category => "Daily";
     protected override string HowTo => "Place an Experimentation Table on your Private Island (recipe unlocked at Enchanting X). " +
-        "Complete Chronomatron and Ultrasequencer, then Superpairs for enchanting XP and rewards. Charges regenerate 24 hours after the last charge is consumed; extra charges cost Bits. Bottle and unique item rewards are tracked; book-only rewards may be missed.";
-    protected override List<RequiredItem> RequiredItems => [];
-    protected override List<DropEffect> Effects => [
-        new() { Name = "Enchanting Level", Description = "Higher enchanting unlocks Superpairs and Ultrasequencer", EstimatedMultiplier = 1.5 }
-    ];
+        "Complete the available add-on experiments for extra clicks, then spend experience levels to start Superpairs. " +
+        "Higher tiers unlock better rewards, up to Metaphysical at Enchanting L. One free charge recovers every 24 hours, up to three stored. " +
+        "Extra charges cost Bits and experience levels.";
+    protected override List<RequiredItem> RequiredItems =>
+        [new() { ItemTag = "EXPERIMENTATION_TABLE", Reason = "Place it on your Private Island to start Superpairs" }];
 }
 
 // ── Rift Access (3x per day) ──
@@ -143,12 +147,34 @@ public class ViperShardNpcFlipTask : LimitedTask
     protected override HashSet<string> Locations => ["North Reaches"];
     protected override HashSet<string> DetectionItems => ["SHARD_VIPER"];
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Kiara";
-    protected override List<MethodDrop> FormulaDrops => []; // overriding Execute for custom calc
+    // Execute prices the flip itself; this seed is what the public estimate (TaskEstimator.FormulaRate) sees: 10 shards per
+    // ~3 minute run, each charged Kiara's 100k by ScaledFormulaCost below. Without it the estimate was 0 at any price.
+    protected override List<MethodDrop> FormulaDrops => [new("SHARD_VIPER", ShardsPerRun * 60 / MinutesPerRun)];
+    private const int ShardsPerRun = 10;
+    private const double MinutesPerRun = 3;
+    private const double KiaraPrice = 100_000;
+
+    /// <summary>
+    /// Nobody flips at a loss: like Execute (0 and inaccessible), the formula has no drops while the shard sells for Kiara's
+    /// price or less, or has no price, so the estimate is 0 instead of negative.
+    /// </summary>
+    public override List<MethodDrop> FormulaDropsAt(IReadOnlyDictionary<string, double> prices)
+        => prices != null && prices.GetValueOrDefault("SHARD_VIPER") > KiaraPrice ? FormulaDrops : [];
     protected override string Category => "Daily";
     protected override double ActionsPerHour => 20; // ~3 minutes per run = 20 runs/hour
     // This task's acquired shards are bought from Kiara for a fixed coin price, not a market-priced ingredient.
+    // Unpriced shards add no revenue, so they are not charged either (a lone cost made a thin task -20M/h).
     public override double ScaledFormulaCost(Dictionary<string, double> itemCounts, double hours, Func<string, double> priceOf)
-        => hours > 0 ? Math.Max(0, itemCounts?.GetValueOrDefault("SHARD_VIPER") ?? 0) * 100_000 : 0;
+        => FormulaCostLines(itemCounts, hours, priceOf).Sum(l => l.Value);
+
+    /// <summary>The shards bought from Kiara, priced at her fixed price.</summary>
+    internal override List<CostLine> FormulaCostLines(Dictionary<string, double> itemCounts, double hours, Func<string, double> priceOf)
+    {
+        if (hours <= 0 || priceOf("SHARD_VIPER") <= 0)
+            return [];
+        var shards = Math.Max(0, itemCounts?.GetValueOrDefault("SHARD_VIPER") ?? 0);
+        return [new CostLine("SHARD_VIPER", shards, shards * KiaraPrice)];
+    }
     protected override string HowTo => "Buy up to 10 Viper Shards per day from Kiara at North Reaches for 100k coins each (1M total), " +
         "then sell them on the Bazaar if the current sale price covers the cost and tax. Kiara's Abiphone contact increases stock to 11; this estimate uses 10. Allow about 3 minutes.";
 
@@ -157,8 +183,8 @@ public class ViperShardNpcFlipTask : LimitedTask
         var prices = parameters.GetPrices();
         var viperPrice = parameters.BazaarPrices?.FirstOrDefault(p => p.ProductId == "SHARD_VIPER")?.SellPrice
             ?? prices.GetValueOrDefault("SHARD_VIPER", 0);
-        var npcBuyPrice = 100_000f;
-        var quantity = 10;
+        var npcBuyPrice = (float)KiaraPrice;
+        var quantity = ShardsPerRun;
 
         if (viperPrice <= npcBuyPrice)
             return Task.FromResult(new TaskResult
@@ -172,7 +198,7 @@ public class ViperShardNpcFlipTask : LimitedTask
             });
 
         var profitPerRun = (viperPrice - npcBuyPrice) * quantity;
-        var minutesPerRun = 3.0;
+        var minutesPerRun = MinutesPerRun;
         var profitPerHour = profitPerRun / minutesPerRun * 60;
 
         var accessibilityIssue = CheckAccessibility(parameters);

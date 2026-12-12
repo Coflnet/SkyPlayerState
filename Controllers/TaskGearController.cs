@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Coflnet.Sky.Core;
 using Coflnet.Sky.PlayerState.Models;
 using Coflnet.Sky.PlayerState.Services.Gear;
+using Coflnet.Sky.PlayerState.Tasks;
 using Coflnet.Sky.PlayerState.Tasks.Gear;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -37,11 +38,27 @@ public class TaskGearController : ControllerBase
     /// Empty when no profile is shipped. Recomputed with the community estimates (about once a minute).
     /// </summary>
     [HttpGet]
-    [ResponseCache(Duration = 120)]
+    [ResponseCache(Duration = SetupsResponseSeconds)]
     [ProducesResponseType(typeof(List<TaskGearSetups>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<TaskGearSetups>>> GetAll(CancellationToken cancellationToken)
     {
-        return await gearSetups.GetAll(cancellationToken);
+        try
+        {
+            var all = await gearSetups.GetAll(cancellationToken);
+            await LimitCacheToEvents(cancellationToken);
+            return all;
+        }
+        catch (PricesUnavailableException)
+        {
+            return PricesUnavailable();
+        }
+    }
+
+    /// <summary>503 no cache may keep: setups valued with incomplete prices would be wrong.</summary>
+    private ObjectResult PricesUnavailable()
+    {
+        Response.Headers.CacheControl = "no-store";
+        return StatusCode(StatusCodes.Status503ServiceUnavailable, "Prices are not available yet, retry shortly");
     }
 
     /// <summary>
@@ -49,17 +66,39 @@ public class TaskGearController : ControllerBase
     /// unknown task, gear_setups_not_found for a task without a researched profile.
     /// </summary>
     [HttpGet("{taskName}")]
-    [ResponseCache(Duration = 120)]
+    [ResponseCache(Duration = SetupsResponseSeconds)]
     [ProducesResponseType(typeof(TaskGearSetups), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TaskGearSetups>> Get(string taskName, CancellationToken cancellationToken)
     {
         if (!gearSetups.IsKnownTask(taskName))
             return NotFound(new ErrorResponse { Slug = TaskNotFound, Message = $"No task named '{taskName}' is registered." });
-        var setups = await gearSetups.Get(taskName, cancellationToken);
+        TaskGearSetups? setups;
+        try
+        {
+            setups = await gearSetups.Get(taskName, cancellationToken);
+        }
+        catch (PricesUnavailableException)
+        {
+            return PricesUnavailable();
+        }
         if (setups == null)
             return NotFound(new ErrorResponse { Slug = NoGearSetups, Message = $"No gear setups are researched for '{taskName}' yet." });
+        await LimitCacheToEvents(cancellationToken);
         return setups;
+    }
+
+    private const int SetupsResponseSeconds = 120;
+
+    /// <summary>
+    /// The setups' rates include the bonuses of the events running now, so the response is cacheable only until the next
+    /// event start or end (the same limit as /Task/estimates).
+    /// </summary>
+    private async Task LimitCacheToEvents(CancellationToken cancellationToken)
+    {
+        var states = await gearSetups.CurrentEventStates(cancellationToken);
+        if (HttpContext != null)
+            Response.Headers.CacheControl = TaskController.CacheControlUntil(states.NextChangeAt, states.AsOf, SetupsResponseSeconds);
     }
 
     /// <summary>
@@ -95,7 +134,8 @@ public class TaskGearController : ControllerBase
         var model = await gearModels.GetResponse(taskName, cancellationToken);
         if (model == null)
             return NotFound(new ErrorResponse { Slug = TaskNotFound, Message = $"No task named '{taskName}' is registered." });
-        if (model.ComputedAt == null && Response != null)
+        // the measured model is useful without estimates, so 200 - but it must not be cached with the estimates missing
+        if ((model.ComputedAt == null || model.EstimatesPending) && Response != null)
             Response.Headers.CacheControl = "no-cache";
         return model;
     }

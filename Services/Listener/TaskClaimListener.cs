@@ -15,7 +15,7 @@ public class TaskClaimListener : UpdateListener
     {
         var claim = args.msg.ClaimedTask;
         args.currentState.ExtractedInfo.ClaimedTask = string.IsNullOrWhiteSpace(claim) ? null : claim;
-        args.currentState.ExtractedInfo.ClaimedAt = DateTime.UtcNow;
+        args.currentState.ExtractedInfo.ClaimedAt = UpdateClock.Now(args);
         return Task.CompletedTask;
     }
 }

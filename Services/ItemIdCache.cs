@@ -98,8 +98,14 @@ public class ItemIdCache
                 await limiter.WaitAsync();
                 try
                 {
-                    var found = await service.FindOrCreate(chunk);
+                    var found = await service.FindOrCreate(chunk.Select(group => group.Key));
                     Cache(found);
+                    // Storage can return other versions of the same UUID. Repeating the lookup
+                    // for every view in this batch cannot resolve a missing exact match.
+                    var matches = found.Where(i => i.Id != null).ToHashSet(new ItemCompare());
+                    foreach (var group in chunk.Where(g => !matches.Contains(g.Key)))
+                        foreach (var item in group)
+                            item.IdLookupMiss = true;
                     Interlocked.Add(ref resolved, found.Count(i => i.Id != null));
                 }
                 finally
@@ -120,10 +126,10 @@ public class ItemIdCache
         }
     }
 
-    private List<Item> CollectUncached(IEnumerable<UpdateMessage> updates, Func<string, StateObject?> getLoadedState)
+    private ILookup<Item, Item> CollectUncached(IEnumerable<UpdateMessage> updates, Func<string, StateObject?> getLoadedState)
     {
         var comparer = new ItemCompare();
-        var result = new HashSet<Item>(comparer);
+        var result = new List<Item>();
         var inRecentViews = new Dictionary<string, HashSet<Item>?>();
         foreach (var msg in updates)
         {
@@ -144,6 +150,6 @@ public class ItemIdCache
                 if (local == null || !local.Contains(item))
                     result.Add(item);
         }
-        return result.ToList();
+        return result.ToLookup(item => item, comparer);
     }
 }

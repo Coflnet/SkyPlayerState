@@ -42,9 +42,86 @@ public class BucketAggregate
     /// add none, so it can only undercount (see <see cref="TaskEstimator.RareEvidenceScale"/>).
     /// </summary>
     public HashSet<string> RareContributors = new();
+    /// <summary>
+    /// <see cref="RareCoins"/> per item tag. Rows written before it was stored add none, so its sum can be below
+    /// <see cref="RareCoins"/>; the difference is the untraced legacy pool.
+    /// </summary>
+    public Dictionary<string, double> RareItemCoins = new();
+    /// <summary>
+    /// Units behind the counted part of <see cref="RareItemCoins"/> (<see cref="RareItemCountedCoins"/>), decayed like
+    /// them; the rate re-prices them live (see <see cref="RareRepricing"/>). Rows written before they were stored add none.
+    /// </summary>
+    public Dictionary<string, double> RareItemCounts = new();
+    /// <summary>The part of <see cref="RareItemCoins"/> per tag that came with <see cref="RareItemCounts"/>; the rest counts at face value.</summary>
+    public Dictionary<string, double> RareItemCountedCoins = new();
+    /// <summary>
+    /// The rare pool candidates the task does not declare (see <see cref="TaskPeriodFolder.UndeclaredExpensive"/>): coins
+    /// per tag and player, ramp weighted and decayed like <see cref="RareItemCoins"/> but not part of
+    /// <see cref="RareCoins"/>. Only the <see cref="PromotedUndeclaredItemCoins"/> count in the rate.
+    /// </summary>
+    public Dictionary<string, Dictionary<string, double>> UndeclaredPlayerCoins = new();
+    /// <summary>Undeclared coins cut off by the per row bounds (see <see cref="UndeclaredPool.Trim"/>): kept, never counted.</summary>
+    public double UndeclaredTrimmedCoins;
+    /// <summary>
+    /// The undeclared tags with independent evidence over all buckets of the task (<see cref="UndeclaredPool.PromoteAll"/>):
+    /// they count like declared rare drops, in the rate and in the drops.
+    /// </summary>
+    public HashSet<string> PromotedUndeclared = new();
+    /// <summary>The counted (per player capped, see <see cref="UndeclaredPool"/>) coins of this bucket's promoted tags.</summary>
+    public Dictionary<string, double> PromotedUndeclaredItemCoins = new();
+    /// <summary>
+    /// Weighted, decayed seconds per player uuid, like <see cref="WSeconds"/>. Rows written before it was stored add
+    /// none, so it covers only part of <see cref="WSeconds"/> (see <see cref="TopPlayersRate"/>).
+    /// </summary>
+    public Dictionary<string, double> PlayerSeconds = new();
+    /// <summary>
+    /// Observed fold time coin value per player uuid, decayed like <see cref="PlayerSeconds"/>: the common items at fold
+    /// prices (observed costs included) plus the residual and rare coins of the player's folded periods, without formula
+    /// costs and promoted undeclared coins (see <see cref="PlayerTotals"/>).
+    /// </summary>
+    public Dictionary<string, double> PlayerCoins = new();
+    /// <summary>
+    /// The event pools per event key (<see cref="EventLootSet.Key"/>): drops of events the task does not own and the seconds
+    /// folded while they ran, kept out of the rate above (see <see cref="EventOnlyLoot"/>, <see cref="EventBonuses"/>). Rows
+    /// written before the pools existed add none.
+    /// </summary>
+    public Dictionary<string, EventAggregate> Events = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Distinct players that contributed data to this task+bucket.</summary>
     public int ContributorCount => Contributors.Count;
+
+    /// <summary>The whole undeclared pool per tag, promoted or not, uncapped.</summary>
+    public Dictionary<string, double> UndeclaredItemCoins()
+        => UndeclaredPlayerCoins.ToDictionary(e => e.Key, e => e.Value.Values.Sum());
+
+    /// <summary>The counted coins of the promoted undeclared tags.</summary>
+    public double PromotedUndeclaredCoins => PromotedUndeclaredItemCoins.Values.Sum();
+
+    /// <summary>The rare pool the rate counts: <see cref="RareCoins"/> plus the promoted undeclared coins.</summary>
+    public double EffectiveRareCoins => RareCoins + PromotedUndeclaredCoins;
+
+    /// <summary><see cref="EffectiveRareCoins"/> per tag: <see cref="RareItemCoins"/> plus the promoted undeclared tags.</summary>
+    public Dictionary<string, double> EffectiveRareItemCoins()
+    {
+        var result = new Dictionary<string, double>(RareItemCoins);
+        foreach (var (tag, coins) in PromotedUndeclaredItemCoins)
+            result[tag] = result.GetValueOrDefault(tag) + coins;
+        return result;
+    }
+
+    /// <summary>
+    /// Players behind <see cref="EffectiveRareCoins"/>: <see cref="RareContributors"/> plus those with counted coins of a
+    /// promoted tag. Read only: without promoted tags it is <see cref="RareContributors"/> itself.
+    /// </summary>
+    public HashSet<string> EffectiveRareContributors()
+    {
+        if (PromotedUndeclaredItemCoins.Count == 0)
+            return RareContributors;
+        var result = new HashSet<string>(RareContributors);
+        foreach (var tag in PromotedUndeclaredItemCoins.Keys)
+            result.UnionWith((UndeclaredPlayerCoins.GetValueOrDefault(tag) ?? new()).Where(p => p.Value > 0).Select(p => p.Key));
+        return result;
+    }
 }
 
 /// <summary>Merged, decayed view of how much time and coin value one task accumulated in one zone.</summary>
@@ -109,8 +186,20 @@ public class TaskAggregateService
         public bool RefUnknown;
         public readonly ConcurrentDictionary<string, double> ItemCounts = new();
         public readonly ConcurrentDictionary<string, double> ItemRefValues = new();
+        public readonly Dictionary<string, double> RareItemCoins = new();
+        /// <summary>units per tag behind <see cref="RareItemCoins"/>, see <see cref="RareTags"/></summary>
+        public readonly Dictionary<string, double> RareItemCounts = new();
+        /// <summary>the coins of <see cref="RareItemCoins"/> that came with <see cref="RareItemCounts"/></summary>
+        public readonly Dictionary<string, double> RareItemCountedCoins = new();
+        /// <summary>coins per <see cref="UndeclaredPool.PlayerEntry"/></summary>
+        public readonly Dictionary<string, double> UndeclaredPlayerCoins = new();
         public readonly HashSet<string> Players = new();
         public readonly HashSet<string> RarePlayers = new();
+        public readonly Dictionary<string, double> PlayerSeconds = new();
+        public readonly Dictionary<string, double> PlayerCoins = new();
+        /// <summary>see <see cref="EventPool"/></summary>
+        public readonly Dictionary<string, double> EventPlayerSeconds = new();
+        public readonly Dictionary<string, double> EventItemCounts = new();
         public readonly List<string> TraceIds = new();
         public readonly object gate = new();
     }
@@ -155,11 +244,17 @@ public class TaskAggregateService
     /// by the ramp. <paramref name="refItemValue"/> is the period's whole item value at fold time (see
     /// <see cref="BucketAggregate.RefItemValue"/>), <paramref name="weightedItemRefValues"/> the fold time market value
     /// of each of <paramref name="weightedItemCounts"/>, null when unknown. <paramref name="instance"/> overrides this
-    /// instance's row (the backfill).
+    /// instance's row (the backfill). <paramref name="rareItemCoins"/> splits <paramref name="rareCoins"/> by item tag,
+    /// <paramref name="rareItemCounts"/> are their weighted units (a tag without one counts at face value),
+    /// <paramref name="undeclaredItemCoins"/> are the period's weighted undeclared pool coins (see <see cref="UndeclaredPool"/>).
+    /// <paramref name="commonCoins"/> is the fold time value of <paramref name="weightedItemCounts"/> (costs included); with it
+    /// the period also adds to the player's totals (see <see cref="PlayerTotals"/>), without it (the backfill) it does not.
     /// </summary>
     public void AddContribution(string task, byte bucket, string playerUuid, double wSeconds,
         Dictionary<string, double> weightedItemCounts, double residualCoins, double rareCoins,
-        double refItemValue, Dictionary<string, double> weightedItemRefValues, string traceId, string instance = null)
+        double refItemValue, Dictionary<string, double> weightedItemRefValues, string traceId, string instance = null,
+        Dictionary<string, double> rareItemCoins = null, Dictionary<string, double> undeclaredItemCoins = null,
+        Dictionary<string, double> rareItemCounts = null, double? commonCoins = null)
     {
         var delta = pending.GetOrAdd((task, bucket, instance), _ => new PendingDelta());
         lock (delta.gate)
@@ -176,9 +271,40 @@ public class TaskAggregateService
             foreach (var (tag, count) in weightedItemCounts)
                 delta.ItemCounts.AddOrUpdate(tag, count, (_, prev) => prev + count);
             AddRefValues(delta, weightedItemRefValues);
+            RareRepricing.AddFresh(new RareTags(delta.RareItemCoins, delta.RareItemCounts, delta.RareItemCountedCoins),
+                rareItemCoins, rareItemCounts);
+            UndeclaredPool.Add(delta.UndeclaredPlayerCoins, undeclaredItemCoins, playerUuid);
+            if (playerUuid != null && commonCoins is { } common)
+                PlayerTotals.Add(delta.PlayerSeconds, delta.PlayerCoins, playerUuid, wSeconds, common + residualCoins + rareCoins);
             if (traceId != null && delta.TraceIds.Count < 5)
                 delta.TraceIds.Add(traceId);
         }
+    }
+
+    /// <summary>
+    /// Adds only to the undeclared pool (see <see cref="UndeclaredPool"/>): a period whose rate data is not folded (an
+    /// AFK or leftover period), but whose weighted <paramref name="undeclaredItemCoins"/> must not be lost. No seconds,
+    /// periods or players are added.
+    /// </summary>
+    public void AddUndeclared(string task, byte bucket, string playerUuid, Dictionary<string, double> undeclaredItemCoins)
+    {
+        var delta = pending.GetOrAdd((task, bucket, null), _ => new PendingDelta());
+        lock (delta.gate)
+            UndeclaredPool.Add(delta.UndeclaredPlayerCoins, undeclaredItemCoins, playerUuid);
+    }
+
+    /// <summary>
+    /// Adds a folded period's event shares (see <see cref="EventCapture"/>) times the ramp <paramref name="weight"/> to the
+    /// event pools of the task and bucket. Called with the same weight as the period's <see cref="AddContribution"/>.
+    /// </summary>
+    public void AddEventContribution(string task, byte bucket, string playerUuid, IReadOnlyCollection<EventShare> shares,
+        double weight)
+    {
+        if (task == null || shares == null || shares.Count == 0 || weight <= 0)
+            return;
+        var delta = pending.GetOrAdd((task, bucket, null), _ => new PendingDelta());
+        lock (delta.gate)
+            EventPool.Add(delta.EventPlayerSeconds, delta.EventItemCounts, playerUuid, shares, weight);
     }
 
     /// <summary>Adds per item fold values to the delta, or marks its reference unknown when there are none. Under its gate.</summary>
@@ -249,7 +375,7 @@ public class TaskAggregateService
                     r.DayBucket == dayBucket && r.TaskName == key.task && r.Bucket == bucketInt && r.InstanceId == rowInstance)
                     .ExecuteAsync()).FirstOrDefault();
                 MergeIntoRow(row, existing, RowItemLimit, TrimRules.For(registry?.GetByName(key.task) as MethodTask));
-                await table!.Insert(row).SetTTL(TTL_SECONDS).ExecuteAsync();
+                await InsertCommand(table!, row).ExecuteAsync();
             }
             catch (Exception e)
             {
@@ -257,6 +383,10 @@ public class TaskAggregateService
             }
         }
     }
+
+    /// <summary>The write of one day row, with the row TTL.</summary>
+    internal static CqlCommand InsertCommand(Table<TaskBucketAggregateRow> table, TaskBucketAggregateRow row)
+        => table.Insert(row).SetTTL(TTL_SECONDS);
 
     /// <summary>Items kept per day row besides the costs, bounds the row size.</summary>
     internal const int RowItemLimit = 20;
@@ -280,6 +410,14 @@ public class TaskAggregateService
                 ItemRefValues = delta.RefUnknown ? null : new Dictionary<string, double>(delta.ItemRefValues),
                 Players = new HashSet<string>(delta.Players),
                 RarePlayers = new HashSet<string>(delta.RarePlayers),
+                RareItemCoins = new Dictionary<string, double>(delta.RareItemCoins),
+                RareItemCounts = new Dictionary<string, double>(delta.RareItemCounts),
+                RareItemCountedCoins = new Dictionary<string, double>(delta.RareItemCountedCoins),
+                UndeclaredPlayerCoins = new Dictionary<string, double>(delta.UndeclaredPlayerCoins),
+                PlayerSeconds = new Dictionary<string, double>(delta.PlayerSeconds),
+                PlayerCoins = new Dictionary<string, double>(delta.PlayerCoins),
+                EventPlayerSeconds = new Dictionary<string, double>(delta.EventPlayerSeconds),
+                EventItemCounts = new Dictionary<string, double>(delta.EventItemCounts),
                 LastFoldTraceIds = delta.TraceIds.ToList()
             };
         }
@@ -305,6 +443,8 @@ public class TaskAggregateService
             && (existing == null || !IsLegacyRef(existing.ItemCounts, existing.ItemRefValues));
         if (existing != null)
             AddExisting(row, existing);
+        TrimRareItems(row);
+        UndeclaredPool.Trim(row);
         if (!refKnown)
         {
             TrimLegacyRow(row, limit, rules);
@@ -319,7 +459,9 @@ public class TaskAggregateService
     {
         row.ItemRefValues = null;
         if (row.ItemCounts.Count > limit)
-            row.ItemCounts = KeepCostsAndTop(row.ItemCounts, limit, keepTag: rules.KeepTagOf(row.ItemCounts));
+            // trimmed by count as before, except that a run counter is always kept
+            row.ItemCounts = KeepCostsAndTop(row.ItemCounts, limit, tag => PseudoItems.IsRunCounter(tag) ? 1 : 0,
+                rules.KeepTagOf(row.ItemCounts));
     }
 
     private static void AddExisting(TaskBucketAggregateRow row, TaskBucketAggregateRow existing)
@@ -335,6 +477,34 @@ public class TaskAggregateService
             row.Players.UnionWith(existing.Players);
         if (existing.RarePlayers != null)
             (row.RarePlayers ??= new()).UnionWith(existing.RarePlayers);
+        AddExistingRareItems(row, existing);
+        UndeclaredPool.AddExisting(row, existing);
+        row.PlayerSeconds = PlayerTotals.Sum(row.PlayerSeconds, existing.PlayerSeconds);
+        row.PlayerCoins = PlayerTotals.Sum(row.PlayerCoins, existing.PlayerCoins);
+        row.EventPlayerSeconds = PlayerTotals.Sum(row.EventPlayerSeconds, existing.EventPlayerSeconds);
+        row.EventItemCounts = PlayerTotals.Sum(row.EventItemCounts, existing.EventItemCounts);
+    }
+
+    /// <summary>
+    /// Rare tags kept per day row (and player row). A rare pool rarely holds more; the coins of a trimmed tag stay in the
+    /// pool, untraced, and its count goes with the tag.
+    /// </summary>
+    internal const int RareItemLimit = 40;
+
+    private static void TrimRareItems(TaskBucketAggregateRow row)
+        => RareRepricing.Trimmed(RareTags.Of(row), RareItemLimit).WriteTo(row);
+
+    /// <summary>
+    /// Adds the existing row's rare tags to the flushed row, normalized (see <see cref="RareRepricing.CountedPart"/>): the
+    /// coins older code added without units stay at face value.
+    /// </summary>
+    private static void AddExistingRareItems(TaskBucketAggregateRow row, TaskBucketAggregateRow existing)
+    {
+        if (existing.RareItemCoins == null)
+            return;
+        var merged = RareRepricing.Normalized(RareTags.Of(row));
+        RareRepricing.AddStored(merged, RareTags.Of(existing), 1);
+        merged.WriteTo(row);
     }
 
     private static void TrimRow(TaskBucketAggregateRow row, int limit, TrimRules rules)
@@ -446,6 +616,7 @@ public class TaskAggregateService
     /// <summary>Replaces the read snapshot, for tests.</summary>
     internal void SetSnapshotForTest(Dictionary<(string task, byte bucket), BucketAggregate> s)
     {
+        UndeclaredPool.PromoteAll(s);
         snapshot = s;
         snapshotAt = DateTime.UtcNow;
     }
@@ -488,18 +659,9 @@ public class TaskAggregateService
                 var weight = Math.Pow(0.5, dayOffset / DecayHalfLifeDays);
                 var rows = (await table!.Where(r => r.DayBucket == day).SetPageSize(MergePageSize).ExecuteAsync()).ToList();
                 foreach (var row in rows)
-                {
-                    if (TaskDataResets.IsBeforeReset(row.TaskName, row.DayBucket))
-                        continue;
-                    var key = (row.TaskName, (byte)row.Bucket);
-                    if (!merged.TryGetValue(key, out var agg))
-                    {
-                        agg = new BucketAggregate { TaskName = row.TaskName, Bucket = (byte)row.Bucket };
-                        merged[key] = agg;
-                    }
-                    AddRow(agg, row, weight);
-                }
+                    MergeDayRow(merged, row, weight);
             }
+            UndeclaredPool.PromoteAll(merged);
             snapshot = merged;
             snapshotAt = DateTime.UtcNow;
             await RefreshZoneSnapshot();
@@ -515,6 +677,21 @@ public class TaskAggregateService
         {
             mergeLock.Release();
         }
+    }
+
+    /// <summary>
+    /// Adds one day row to the aggregate of its task and bucket in <paramref name="merged"/>. A retired task's row counts
+    /// for its successor (see <see cref="RetiredTasks"/>); rows from before a task's reset are skipped.
+    /// </summary>
+    internal static void MergeDayRow(Dictionary<(string, byte), BucketAggregate> merged, TaskBucketAggregateRow row, double weight)
+    {
+        var taskName = RetiredTasks.Current(row.TaskName);
+        if (TaskDataResets.IsBeforeReset(taskName, row.DayBucket))
+            return;
+        var key = (taskName, (byte)row.Bucket);
+        if (!merged.TryGetValue(key, out var agg))
+            merged[key] = agg = new BucketAggregate { TaskName = taskName, Bucket = (byte)row.Bucket };
+        AddRow(agg, row, weight);
     }
 
     /// <summary>Adds one day row, scaled by its decay <paramref name="weight"/>, to the merged aggregate.</summary>
@@ -534,6 +711,31 @@ public class TaskAggregateService
             agg.Contributors.UnionWith(row.Players);
         if (row.RarePlayers != null)
             agg.RareContributors.UnionWith(row.RarePlayers);
+        RareRepricing.AddStored(RareTags.Of(agg), RareTags.Of(row), weight);
+        UndeclaredPool.AddRow(agg, row, weight);
+        PlayerTotals.AddInto(agg.PlayerSeconds, row.PlayerSeconds, weight);
+        PlayerTotals.AddInto(agg.PlayerCoins, row.PlayerCoins, weight);
+        EventPool.AddRow(agg, row, weight);
+    }
+
+    /// <summary>
+    /// Adds one zone row, scaled by its decay <paramref name="weight"/>, to the aggregate of its task and zone in
+    /// <paramref name="merged"/>. Same rules as <see cref="MergeDayRow"/>: retired task names count for their successor,
+    /// rows from before a task's reset are skipped.
+    /// </summary>
+    internal static void MergeZoneRow(Dictionary<string, Dictionary<string, ZoneAggregate>> merged, TaskZoneAggregateRow row, double weight)
+    {
+        var taskName = RetiredTasks.Current(row.TaskName);
+        if (TaskDataResets.IsBeforeReset(taskName, row.DayBucket))
+            return;
+        if (!merged.TryGetValue(taskName, out var zones))
+            merged[taskName] = zones = new();
+        if (!zones.TryGetValue(row.Zone, out var agg))
+            zones[row.Zone] = agg = new ZoneAggregate { Zone = row.Zone };
+        agg.WSeconds += row.WSeconds * weight;
+        agg.Value += row.Value * weight;
+        if (row.Players != null)
+            agg.Contributors.UnionWith(row.Players);
     }
 
     /// <summary>Merge-reads the zone rows of the last 8 days with the same 7 day half life decay. A failure keeps the previous zone snapshot.</summary>
@@ -551,18 +753,7 @@ public class TaskAggregateService
                 var weight = Math.Pow(0.5, dayOffset / DecayHalfLifeDays);
                 var rows = (await zoneTable!.Where(r => r.DayBucket == day).SetPageSize(MergePageSize).ExecuteAsync()).ToList();
                 foreach (var row in rows)
-                {
-                    if (TaskDataResets.IsBeforeReset(row.TaskName, row.DayBucket))
-                        continue;
-                    if (!merged.TryGetValue(row.TaskName, out var zones))
-                        merged[row.TaskName] = zones = new();
-                    if (!zones.TryGetValue(row.Zone, out var agg))
-                        zones[row.Zone] = agg = new ZoneAggregate { Zone = row.Zone };
-                    agg.WSeconds += row.WSeconds * weight;
-                    agg.Value += row.Value * weight;
-                    if (row.Players != null)
-                        agg.Contributors.UnionWith(row.Players);
-                }
+                    MergeZoneRow(merged, row, weight);
             }
             zoneSnapshot = merged;
         }
@@ -597,8 +788,8 @@ public class TaskAggregateService
 
     /// <summary>
     /// Drops the per player task stats. The day bucket aggregates the player was folded into still
-    /// list the uuid in their Players set, but those rows are written with a 14 day TTL and no
-    /// further deltas arrive for a deleted player, so the last trace expires on its own.
+    /// list the uuid in their Players set and hold their seconds and coins in the PlayerSeconds/PlayerCoins maps, but those
+    /// rows are written with a 14 day TTL and no further deltas arrive for a deleted player, so the last trace expires on its own.
     /// </summary>
     public async Task DeletePlayerStats(string playerUuid)
     {
@@ -653,18 +844,43 @@ public class TaskAggregateService
         zoneTable = created;
     }
 
-    private async Task Setup()
-    {
-        var mapping = new MappingConfiguration().Define(new Map<TaskBucketAggregateRow>()
+    /// <summary>
+    /// Mapping of the day rows. The per player maps and the event pools are frozen: every flush rewrites them whole, and a
+    /// frozen map is one cell instead of a collection tombstone plus one cell per player in the day partition.
+    /// </summary>
+    internal static MappingConfiguration BucketMapping() => new MappingConfiguration().Define(BucketMap());
+
+    /// <summary>The day row map of <see cref="BucketMapping"/>.</summary>
+    internal static Map<TaskBucketAggregateRow> BucketMap()
+        => new Map<TaskBucketAggregateRow>()
             .TableName("task_bucket_aggregates")
             .PartitionKey(r => r.DayBucket)
             .ClusteringKey(r => r.TaskName)
             .ClusteringKey(r => r.Bucket)
-            .ClusteringKey(r => r.InstanceId));
-        var created = new Table<TaskBucketAggregateRow>(session, mapping);
+            .ClusteringKey(r => r.InstanceId)
+            .Column(r => r.PlayerSeconds, c => c.AsFrozen())
+            .Column(r => r.PlayerCoins, c => c.AsFrozen())
+            .Column(r => r.EventPlayerSeconds, c => c.AsFrozen())
+            .Column(r => r.EventItemCounts, c => c.AsFrozen());
+
+    /// <summary>CQL type of the frozen per player maps (see <see cref="BucketMapping"/>).</summary>
+    internal const string FrozenPlayerMapType = "frozen<map<text, double>>";
+
+    private async Task Setup()
+    {
+        var created = new Table<TaskBucketAggregateRow>(session, BucketMapping());
         await created.CreateIfNotExistsAsync();
         await AddColumnIfMissing("task_bucket_aggregates", "itemrefvalues", "map<text, double>");
         await AddColumnIfMissing("task_bucket_aggregates", "rareplayers", "set<text>");
+        await AddColumnIfMissing("task_bucket_aggregates", "rareitemcoins", "map<text, double>");
+        await AddColumnIfMissing("task_bucket_aggregates", "rareitemcounts", "map<text, double>");
+        await AddColumnIfMissing("task_bucket_aggregates", "rareitemcountedcoins", "map<text, double>");
+        await AddColumnIfMissing("task_bucket_aggregates", "undeclaredplayercoins", "map<text, double>");
+        await AddColumnIfMissing("task_bucket_aggregates", "undeclaredtrimmedcoins", "double");
+        await AddColumnIfMissing("task_bucket_aggregates", "playerseconds", FrozenPlayerMapType);
+        await AddColumnIfMissing("task_bucket_aggregates", "playercoins", FrozenPlayerMapType);
+        await AddColumnIfMissing("task_bucket_aggregates", "eventplayerseconds", FrozenPlayerMapType);
+        await AddColumnIfMissing("task_bucket_aggregates", "eventitemcounts", FrozenPlayerMapType);
 
         var playerMapping = new MappingConfiguration().Define(new Map<TaskPlayerStatRow>()
             .TableName("task_player_stats")
@@ -673,6 +889,9 @@ public class TaskAggregateService
         var createdPlayers = new Table<TaskPlayerStatRow>(session, playerMapping);
         await createdPlayers.CreateIfNotExistsAsync();
         await AddColumnIfMissing("task_player_stats", "itemrefvalues", "map<text, double>");
+        await AddColumnIfMissing("task_player_stats", "rareitemcoins", "map<text, double>");
+        await AddColumnIfMissing("task_player_stats", "rareitemcounts", "map<text, double>");
+        await AddColumnIfMissing("task_player_stats", "rareitemcountedcoins", "map<text, double>");
         table = created;
         playerTable = createdPlayers;
     }
@@ -723,6 +942,33 @@ public class TaskBucketAggregateRow
     public HashSet<string> Players { get; set; } = new();
     /// <summary>players whose periods added rare coins; null on rows written before it existed</summary>
     public HashSet<string> RarePlayers { get; set; } = new();
+    /// <summary>rare pool coins per item tag; null on rows written before it existed</summary>
+    public Dictionary<string, double> RareItemCoins { get; set; } = new();
+    /// <summary>
+    /// units per tag behind <see cref="RareItemCoins"/>, re-priced live at read; a tag without one counts at face value
+    /// (see <see cref="RareRepricing"/>). Null on rows written before it existed
+    /// </summary>
+    public Dictionary<string, double> RareItemCounts { get; set; } = new();
+    /// <summary>
+    /// the coins of <see cref="RareItemCoins"/> per tag that came with <see cref="RareItemCounts"/>; coins beyond them (added
+    /// by code without counts) count at face value. Null on rows written before it existed
+    /// </summary>
+    public Dictionary<string, double> RareItemCountedCoins { get; set; } = new();
+    /// <summary>undeclared pool coins per "TAG|player" (<see cref="UndeclaredPool.PlayerEntry"/>); null on rows written before it existed</summary>
+    public Dictionary<string, double> UndeclaredPlayerCoins { get; set; } = new();
+    /// <summary>undeclared coins cut off by <see cref="UndeclaredPool.Trim"/>, never counted; null on rows written before it existed</summary>
+    public double? UndeclaredTrimmedCoins { get; set; }
+    /// <summary>weighted seconds per player uuid (see <see cref="PlayerTotals"/>); null on rows written before it existed</summary>
+    public Dictionary<string, double> PlayerSeconds { get; set; } = new();
+    /// <summary>fold time coin value per player uuid (see <see cref="PlayerTotals"/>); null on rows written before it existed</summary>
+    public Dictionary<string, double> PlayerCoins { get; set; } = new();
+    /// <summary>
+    /// weighted seconds folded while an event ran, per "eventKey|player" (see <see cref="EventPool"/>); null on rows written
+    /// before it existed
+    /// </summary>
+    public Dictionary<string, double> EventPlayerSeconds { get; set; } = new();
+    /// <summary>weighted counts of event drops kept out of the rate, per "eventKey|TAG"; null on rows written before it existed</summary>
+    public Dictionary<string, double> EventItemCounts { get; set; } = new();
     public List<string> LastFoldTraceIds { get; set; } = new();
 }
 
@@ -759,6 +1005,12 @@ public class TaskPlayerStatRow
     public Dictionary<string, double> ItemCounts { get; set; } = new();
     /// <summary>decayed fold time coin value of each stored item count; null on rows written before it existed</summary>
     public Dictionary<string, double> ItemRefValues { get; set; }
+    /// <summary>decayed <see cref="RareCoins"/> per rare tag; null on rows written before it existed (all untraced)</summary>
+    public Dictionary<string, double> RareItemCoins { get; set; }
+    /// <summary>decayed units behind <see cref="RareItemCoins"/> (see <see cref="RareRepricing"/>); null on rows written before it existed</summary>
+    public Dictionary<string, double> RareItemCounts { get; set; }
+    /// <summary>decayed coins of <see cref="RareItemCoins"/> that came with <see cref="RareItemCounts"/>; null on rows written before it existed</summary>
+    public Dictionary<string, double> RareItemCountedCoins { get; set; }
     /// <summary>decayed cumulative minutes on the task, drives the personal blend ramp</summary>
     public double CumulativeMinutes { get; set; }
     public DateTime LastFold { get; set; }
@@ -776,9 +1028,13 @@ internal record TrimRules(Func<string, double?> NonMarketUnitValue, Func<Diction
     public static TrimRules For(MethodTask task)
         => task == null ? None : new(CoinValueRegistry.NonMarketValueOrNull, task.CostReferenceTag);
 
-    /// <summary>Rank of each stored item: its non market value when it has one, else its fold value.</summary>
+    /// <summary>
+    /// Rank of each stored item: first a run counter (<see cref="PseudoItems.IsRunCounter"/>, worth 0 coins but the basis
+    /// of the published runs per hour), then its non market value when it has one, else its fold value.
+    /// </summary>
     public Func<string, double> RankValue(Dictionary<string, double> counts, Dictionary<string, double> refValues)
-        => tag => NonMarketUnitValue?.Invoke(tag) is { } unit
-            ? unit * counts.GetValueOrDefault(tag)
-            : refValues?.GetValueOrDefault(tag) ?? 0;
+        => tag => PseudoItems.IsRunCounter(tag) ? double.MaxValue
+            : NonMarketUnitValue?.Invoke(tag) is { } unit
+                ? unit * counts.GetValueOrDefault(tag)
+                : refValues?.GetValueOrDefault(tag) ?? 0;
 }

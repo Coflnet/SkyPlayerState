@@ -40,6 +40,152 @@ public class BazaarOrderTests
         invokeCount = 0;
     }
     [Test]
+    public async Task FillAfterSwitchMatchesOnlyTheCurrentProfilesOrder()
+    {
+        var switched = DateTime.UtcNow.AddMinutes(-1);
+        currentState.ExtractedInfo.CurrentProfileId = Guid.NewGuid();
+        var previous = new Offer { ItemName = "Coal", Amount = 64, Created = switched.AddMinutes(-1) };
+        currentState.BazaarOffers.Add(previous);
+        var join = CreateArgs("Profile ID: " + Guid.NewGuid());
+        join.msg.Kind = UpdateMessage.UpdateKind.CHAT;
+        join.msg.ReceivedAt = switched;
+        await new ProfileSwitchListener().Process(join);
+        currentState.BazaarOffers.Add(new Offer { ItemName = "Coal", Amount = 64, Created = switched.AddSeconds(1) });
+        var args = CreateArgs("[Bazaar] Your Buy Order for 64x Coal was filled!");
+        args.msg.ReceivedAt = switched.AddSeconds(-1);
+        await listener.Process(args);
+        Assert.That(currentState.BazaarOffers.Single().FilledAmount, Is.Zero);
+        args.msg.ReceivedAt = DateTime.UtcNow;
+        await listener.Process(args);
+        Assert.That(previous.FilledAmount, Is.Zero);
+        Assert.That(currentState.BazaarOffers.Single().FilledAmount, Is.EqualTo(64));
+    }
+
+    [Test]
+    public async Task OnlyLinesAfterTheJoinCanMutateTheNewLedger()
+    {
+        var previous = currentState.ExtractedInfo.CurrentProfileId = Guid.NewGuid();
+        var cancelled = new Offer { ItemTag = "ANCIENT_CLAW", ItemName = "Ancient Claw", Amount = 64, IsSell = true, Created = DateTime.UtcNow.AddMinutes(-1) };
+        currentState.BazaarOffers.Add(cancelled);
+        var args = CreateArgs("[Bazaar] Cancelled! Refunded 64x Ancient Claw from cancelling Sell Offer!",
+            "[Bazaar] Buy Order Setup! 4x Magma Core for 2,182,638 coins.",
+            "You are playing on profile: Pear", "Profile ID: " + Guid.NewGuid(),
+            "[Bazaar] Buy Order Setup! 64x Coal for 134.4 coins");
+        args.msg.Kind = UpdateMessage.UpdateKind.CHAT;
+        args.msg.ReceivedAt = DateTime.UtcNow.AddSeconds(-1);
+        await new BazaarOrderListener { BeforeProfileSwitch = true }.Process(args);
+        await new ProfileSwitchListener().Process(args);
+        await listener.Process(args);
+        Assert.That(currentState.InactiveBazaarOrders[previous].Open.Single().ItemName, Is.EqualTo("Magma Core"));
+        orderBookApi.Verify(a => a.RemoveOrderAsync("ANCIENT_CLAW", "5", cancelled.Created, 0, default), Times.Once);
+        Assert.That(currentState.BazaarOffers.Single().ItemName, Is.EqualTo("Coal"));
+        Assert.That(invokeCount, Is.EqualTo(3));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task TabCanSelectTheJoiningProfileBeforeTheBufferedChatArrives(bool alreadyObserved)
+    {
+        var apple = currentState.ExtractedInfo.CurrentProfileId = Guid.NewGuid();
+        currentState.ExtractedInfo.CurrentProfileName = "Apple";
+        currentState.BazaarOffers.Add(new Offer { ItemName = "Ancient Claw", ItemTag = "ANCIENT_CLAW", Amount = 64,
+            FilledAmount = 64, PricePerUnit = 100, Created = DateTime.UtcNow.AddMinutes(-1) });
+        var kiwi = Guid.NewGuid();
+        currentState.Profiles.Add(new() { Uuid = kiwi, Name = "Kiwi" });
+        var args = CreateArgs("[Bazaar] Buy Order Setup! 4x Magma Core for 2,182,638 coins.",
+            "[Bazaar] Order Flipped! 64x Ancient Claw for 16,915 coins of total expected profit.",
+            "Profile ID: " + kiwi, "[Bazaar] Buy Order Setup! 64x Coal for 134.4 coins");
+        var profit = new Mock<IBazaarProfitTracker>();
+        args.AddService(profit.Object);
+        itemsApi.Setup(i => i.ItemsSearchTermGetAsync("Ancient Claw", null, 0, default))
+            .ReturnsAsync(new List<Items.Client.Model.SearchResult> { new() { Tag = "ANCIENT_CLAW" } });
+        args.msg.Kind = UpdateMessage.UpdateKind.CHAT;
+        args.msg.ReceivedAt = DateTime.UtcNow.AddSeconds(-1);
+        var profiles = new ProfileSwitchListener();
+        if (alreadyObserved)
+        {
+            currentState.BazaarObservedAt = args.msg.ReceivedAt.AddMilliseconds(100);
+            currentState.BazaarOffers.Add(new Offer { ItemName = "Magma Core", Amount = 4, Created = currentState.BazaarObservedAt });
+        }
+        await profiles.Process(new MockedUpdateArgs { currentState = currentState,
+            msg = new UpdateMessage { Kind = UpdateMessage.UpdateKind.Tab, ReceivedAt = args.msg.ReceivedAt.AddMilliseconds(alreadyObserved ? 200 : -200),
+                Tab = ["Profile: Kiwi"] } });
+        await new BazaarOrderListener { BeforeProfileSwitch = true }.Process(args);
+        await profiles.Process(args);
+        await listener.Process(args);
+
+        Assert.That(currentState.BazaarOffers.Single().ItemName, Is.EqualTo("Coal"));
+        var orders = currentState.InactiveBazaarOrders[apple].Open;
+        Assert.That(orders.Single(o => o.IsSell).ItemName, Is.EqualTo("Ancient Claw"));
+        Assert.That(orders.Single(o => !o.IsSell).ItemName, Is.EqualTo("Magma Core"));
+        profit.Verify(p => p.RecordOrderFlip(It.IsAny<Guid>(), "ANCIENT_CLAW", 64, 64000, 169150, args.msg.ReceivedAt), Times.Once);
+        Assert.That(invokeCount, Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task DelayedBazaarChatRecordsTransactionsWithoutChangingTheCurrentProfile()
+    {
+        var args = CreateArgs(
+            "[Bazaar] Buy Order Setup! 4x Magma Core for 2,182,638 coins.",
+            "[Bazaar] Sell Offer Setup! 32x Coal for 96 coins.",
+            "[Bazaar] Cancelled! Refunded 128 coins from cancelling Buy Order!",
+            "[Bazaar] Cancelled! Refunded 32x Coal from cancelling Sell Offer!",
+            "[Bazaar] Claimed 16x Coal worth 32 coins bought for 2 each!",
+            "[Bazaar] Claimed 24 coins from selling 8x Coal at 3 each!",
+            "[Bazaar] Bought 64x Coal for 320 coins!",
+            "[Bazaar] Sold 64x Coal for 256 coins!",
+            "[Bazaar] Order Flipped! 64x Coal for 64 coins of total expected profit.");
+        var switched = args.msg.ReceivedAt.AddSeconds(-1);
+        args.msg.ReceivedAt = switched.AddSeconds(-1);
+        currentState.McInfo.Uuid = Guid.NewGuid();
+        currentState.ExtractedInfo.CurrentProfileId = Guid.NewGuid();
+        ReceivedAtGuard.TryClaim(currentState, ReceivedAtGuard.ProfileSwitch, switched);
+        currentState.RecentViews.Last().OpenedAt = switched;
+        var buy = new Offer { ItemTag = "COAL", ItemName = "Coal", Amount = 64, PricePerUnit = 2, Created = switched };
+        var sell = new Offer { ItemTag = "COAL", ItemName = "Coal", Amount = 32, PricePerUnit = 3, IsSell = true, Created = switched };
+        currentState.BazaarOffers.Add(buy);
+        currentState.BazaarOffers.Add(sell);
+        var lifecycle = new Mock<IBazaarOrderLifecycleProducer>();
+        var profit = new Mock<IBazaarProfitTracker>();
+        var sync = new Mock<BazaarOrderSync>(new System.Net.Http.HttpClient());
+        args.AddService(lifecycle.Object);
+        args.AddService(profit.Object);
+        args.AddService(sync.Object);
+        itemsApi.Setup(i => i.ItemsSearchTermGetAsync("Coal", null, 0, default))
+            .ReturnsAsync(new List<Items.Client.Model.SearchResult> { new() { Tag = "COAL" } });
+
+        await listener.Process(args);
+
+        var transactions = transactionService.Invocations.SelectMany(i => (Transaction[])i.Arguments[0]).ToList();
+        const long coins = TradeDetect.IdForCoins;
+        Assert.That(transactions.Select(t => (t.Type, t.ItemId, t.Amount)), Is.EquivalentTo(new[]
+        {
+            (Transaction.TransactionType.BazaarListSell, coins, 21826380L),
+            (Transaction.TransactionType.BazaarListSell, 5L, 32L),
+            (Transaction.TransactionType.BazaarListBuy, coins, 1280L),
+            (Transaction.TransactionType.BazaarListBuy, 5L, 32L),
+            (Transaction.TransactionType.BazaarListBuy, 5L, 16L),
+            (Transaction.TransactionType.BazaarListBuy, coins, 240L),
+            (Transaction.TransactionType.BazaarBuy, 5L, 64L),
+            (Transaction.TransactionType.BazaarSell, coins, 3200L),
+            (Transaction.TransactionType.BazaarSell, 5L, 64L),
+            (Transaction.TransactionType.BazaarBuy, coins, 2560L),
+        }));
+        Assert.That(transactions.All(t => t.TimeStamp == args.msg.ReceivedAt && t.PlayerUuid == currentState.McInfo.Uuid), Is.True);
+        Assert.That(currentState.BazaarOffers, Is.EqualTo(new[] { buy, sell }));
+        Assert.That(buy.ClaimedAmount, Is.Null);
+        Assert.That(sell.ClaimedAmount, Is.Null);
+        Assert.That(currentState.BazaarUpdatedAt, Is.EqualTo(default(DateTime)));
+        lifecycle.VerifyNoOtherCalls();
+        profit.Verify(p => p.RecordBuyOrder(currentState.McInfo.Uuid, "COAL", 16, 320, args.msg.ReceivedAt), Times.Once);
+        profit.Verify(p => p.RecordSellOrder(currentState.McInfo.Uuid, "COAL", "Coal", 8, 240, args.msg.ReceivedAt), Times.Once);
+        profit.VerifyNoOtherCalls();
+        sync.VerifyNoOtherCalls();
+        orderBookApi.VerifyNoOtherCalls();
+        scheduleApi.VerifyNoOtherCalls();
+    }
+
+    [Test]
     public async Task BuyOrderCreateAndFill()
     {
         UpdateArgs args = CreateArgs("[Bazaar] Submitting buy order...",
@@ -787,6 +933,26 @@ public class BazaarOrderTests
                 new(){ Text = "ultimate wise 3 enchant - bazaar", Tag = "ENCHANTMENT_ULTIMATE_WISE_3", Flags = Items.Client.Model.ItemFlags.BAZAAR },
             });
         Assert.That(await BazaarOrderListener.GetTagForName(args, "Ultimate Wise V"), Is.EqualTo("ENCHANTMENT_ULTIMATE_WISE_5"));
+    }
+
+    /// <summary>
+    /// Regression: ultimate enchantments are named without "Ultimate" in chat, so the candidate ENCHANTMENT_BOBBIN_TIME_3
+    /// matched nothing and the ranking picked tier 5. The purchase discount then took the wrong tag off the drops and 26
+    /// bought Bobbin' Time III books (1.7B coins) became Helix Honey Lathering loot (production 2026-11-26).
+    /// </summary>
+    [TestCase("Bobbin' Time III", "ENCHANTMENT_ULTIMATE_BOBBIN_TIME_3")]
+    [TestCase("Habanero Tactics IV", "ENCHANTMENT_ULTIMATE_HABANERO_TACTICS_4")]
+    public async Task UltimateEnchantWithoutUltimateInItsName_PicksTheUltimateTagOfThatLevel(string name, string expected)
+    {
+        var args = CreateArgs();
+        var baseTag = expected[..^2];
+        itemsApi.Setup(i => i.ItemsSearchTermGetAsync(It.IsAny<string>(), null, 0, default))
+            .ReturnsAsync(() => Enumerable.Range(1, 5).Reverse().Select(level => new Items.Client.Model.SearchResult
+            {
+                Text = $"{name} {level} enchant - bazaar", Tag = $"{baseTag}_{level}", Flags = Items.Client.Model.ItemFlags.BAZAAR
+            }).ToList());
+
+        Assert.That(await BazaarOrderListener.GetTagForName(args, name), Is.EqualTo(expected));
     }
 
     [Test]

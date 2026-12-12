@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Coflnet.Sky.PlayerState.Models;
@@ -18,17 +17,10 @@ public partial class BitListener : UpdateListener
             return;
 
         var chestName = args.msg.Chest.Name;
-        string? shopType = null;
-
-        // Only process if it's a Community Shop or Bits Shop; store the full chest name
-        if (chestName.StartsWith("Community Shop") || chestName.StartsWith("Bits Shop"))
-            shopType = chestName;
-        else
+        if (!chestName.StartsWith("Community Shop") && !chestName.StartsWith("Bits Shop"))
             return;
 
-        var service = args.GetService<IBitService>();
-
-        // Process each item in the inventory
+        var prices = new Dictionary<string, long>();
         foreach (var item in args.msg.Chest.Items ?? new List<Item>())
         {
             if (string.IsNullOrEmpty(item.Tag) || item.Description == null)
@@ -38,13 +30,11 @@ public partial class BitListener : UpdateListener
             if (bitValue == null)
                 continue;
 
-            await service.StoreTagToBitMapping(new BitTagMapping
-            {
-                ShopName = shopType,
-                ItemTag = item.Tag,
-                BitValue = bitValue.Value
-            });
+            prices[item.Tag] = bitValue.Value;
         }
+
+        if (prices.Count > 0)
+            await args.GetService<IBitService>().StoreBitPrices(chestName, prices);
     }
 
     /// <summary>

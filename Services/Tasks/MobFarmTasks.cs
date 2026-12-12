@@ -88,7 +88,8 @@ public class MatchoTask : BaseGalateaMobTask
     // not the bug it would be for a slayer - this drop really is island-wide by game design.
     protected override HashSet<string> Locations => ["Crimson Isle", "Blazing Volcano"];
     protected override HashSet<string> DetectionItems => ["SHARD_MATCHO"];
-    protected override List<MethodDrop> FormulaDrops => [new("SHARD_MATCHO", 260)];
+    // Reseeded 2026-12-08 from 260: live median 16.6 shards/h (Matchos exist only after an eruption, every 120-150 minutes).
+    protected override List<MethodDrop> FormulaDrops => [new("SHARD_MATCHO", 17)];
     protected override string HowTo => "Wait for the Blazing Volcano on the Crimson Isle to erupt (every 120-150 minutes), then look for Matchos anywhere a coal block landed and charm them or capture them with a Black Hole to obtain shards.";
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Matcho";
     protected override List<TaskStep> Steps =>
@@ -172,6 +173,7 @@ public class CoralotTask : BaseGalateaMobTask
     // Island/WikiUrl/Warp still resolve (same fix as HelixForagingTask/FigForagingTask).
     protected override string Where => "Murkwater Loch";
     protected override HashSet<string> DetectionItems => ["SHARD_CORALOT"];
+    protected override BulkItemRule BulkYield => MoongladeWoodcutting.Rule;
     protected override List<MethodDrop> FormulaDrops => [new("SHARD_CORALOT", 260)];
     protected override string HowTo => "Go to Murkwater Loch or the Wetlands on Galatea. Approach a Coralot and stand still until its warning sign disappears, then capture it with a Fishing Net or Lasso.";
 }
@@ -217,10 +219,16 @@ public class DreadwingTask : BaseGalateaMobTask
     protected override HashSet<string> Locations => ["Moonglade"];
     protected override string Where => "Moonglade Marsh";
     protected override HashSet<string> DetectionItems => ["SHARD_DREADWING"];
+    // The 0.27.3 phantom loot includes Fig Logs, so small stacks can be part of a hunt.
+    // https://hypixel.net/threads/hypixel-skyblock-0-27-3-magic-find-rework-accessory-bag-revamp-and-more.6169127/
+    // Production 2026-11-27–29: Dreadwing also claimed periods with 1700+ raw logs or 10+ enchanted logs.
+    protected override BulkItemRule BulkYield => MoongladeWoodcutting.Rule;
     // Dreadwing 3, Phanflare 7 and Phanpyre 6 per 5 minutes (shard calculator); Phanflare/Phanpyre also come from Fig and
     // Mangrove tree gifts, so they are only rates here and no detection items.
     protected override List<MethodDrop> FormulaDrops => [new("SHARD_DREADWING", 36), new("SHARD_PHANFLARE", 84), new("SHARD_PHANPYRE", 72)];
-    protected override string HowTo => "Break trees in Moonglade Marsh on Galatea for a chance to spawn Dreadwings. Throw a Lasso at a Dreadwing and reel it in to capture its shard.";
+    protected override string HowTo =>
+        "Use /warp galatea and cut Fig or Mangrove trees in Moonglade Marsh to spawn Dreadwings, Phanflares and Phanpyres. "
+        + "Throw a Lasso at each phantom and reel it in to capture its shard. Tree Lurker improves their spawn chances.";
 }
 public class SpikeTask : BaseGalateaMobTask
 {
@@ -410,9 +418,12 @@ public class GhostMistTask : MethodTask
     protected override string ActionUnit => "kills";
     protected override HashSet<string> Locations => ["The Mist"];
     protected override HashSet<string> DetectionItems => ["SORROW", "VOLTA", "PLASMA"];
-    // Production medians (2026-09).
-    protected override List<MethodDrop> FormulaDrops => [new("VOLTA", 25), new("SORROW", 8), new("PLASMA", 10)];
-    protected override double ActionsPerHour => 2000;
+    // Reseeded 2026-12-08 (batch-4 audit): 0.27.3 raised Volta 0.2% -> 1%, Sorrow 0.12% -> 0.4%, Plasma 0.1% -> 0.4%
+    // (https://hypixelskyblock.minecraft.wiki/w/Ghost). Live pooled rates over 78.8 h: Sorrow 31.7/h, Plasma 28.1/h;
+    // Volta is not in the published drop rows, so it follows the 24h Mist summaries' Volta:Sorrow ratio (1,010:394).
+    // About 5,000 kills/h (Ghost Guide, 0.27.3) gives 20 Sorrow/h at 0.4%; the live 30/h implies about +50% Magic Find.
+    protected override List<MethodDrop> FormulaDrops => [new("VOLTA", 80), new("SORROW", 30), new("PLASMA", 28)];
+    protected override double ActionsPerHour => 5000;
     // Verified on the community wiki 2026-09: Ghosts have 1,000,000 HP and are immune to bows/arrows,
     // magic and ability damage - only melee weapon hits work (Fire Aspect/Venomous enchant procs
     // still apply on a melee hit). No gear:HUNT_WEAPON factor - that's the unrelated Galatea
@@ -439,7 +450,7 @@ public class GhostMistTask : MethodTask
         new() { Number = 4, Text = "Go down into The Mist, in the Dwarven Mines.", OnClick = WhereWikiUrl },
         new() { Number = 5, Text = "Ghosts have 1M HP and are immune to bows, magic and abilities - only melee weapon hits work.", OnClick = WikiUrl },
         new() { Number = 6, Text = "Target the Ghosts standing on stone walls - they're the easiest to hit." },
-        new() { Number = 7, Text = "You're doing it right when you start collecting: SORROW, VOLTA, PLASMA. That's what we track for your coins/hour." },
+        new() { Number = 7, Text = $"You're doing it right when you start collecting: {TaskItemNames.ReadableList(["SORROW", "VOLTA", "PLASMA"])}. That's what we track for your coins/hour." },
         new() { Number = 8, Text = "Sell Sorrow, Volta and Plasma on the Bazaar." },
         new() { Number = 9, Text = "Check /cofl task again to see your real coins/hour." },
     ];
@@ -448,11 +459,12 @@ public class GhostMistTask : MethodTask
 // Renamed from BlazeFarmingTask 2026-09 ("Blaze Farming (Smoldering Tomb)" -> "Blaze Slayer",
 // Category "Mob Farming" -> "Slayer"): Derelict Ashe is only dropped by the Inferno Demonlord
 // (Blaze Slayer boss), never by regular Blazes, so periods collecting DERELICT_ASHE are Blaze
-// Slayer sessions, not passive mob farming - production data (2026-09 median 4 Derelict Ashe + 25
-// Blaze Rods per period) shows this spread over Smoldering Tomb, The Wasteland, Stronghold, Magma
-// Chamber and Mystic Marsh, not just the Tomb.
+// Slayer sessions, not passive mob farming - production data (2026-09) shows this spread over Smoldering
+// Tomb, The Wasteland, Stronghold, Magma Chamber and Mystic Marsh, not just the Tomb.
 public class BlazeSlayerTask : MethodTask
 {
+    // the boss's RNG meter drops
+    protected override HashSet<string> RareDrops => DeclaredLoot.Slayer("Inferno Demonlord");
     protected override List<TaskRequirement> Requirements => SlayerRequirements.Unlock("blaze");
     protected override string MethodName => "Blaze Slayer";
     protected override string Category => "Slayer";
@@ -478,8 +490,12 @@ public class BlazeSlayerTask : MethodTask
         "ENCHANTMENT_ULTIMATE_REITERATE_1", "CRUDE_GABAGOOL_DISTILLATE", "POTION_wisp_ice"
     ];
     protected override HashSet<string> EvidenceItems => ["ENCHANTMENT_SMOLDERING_1"];
-    // Production medians (2026-09): 4 Derelict Ashe + 25 Blaze Rods per period, per hour below.
-    protected override List<MethodDrop> FormulaDrops => [new("DERELICT_ASHE", 60), new("BLAZE_ROD", 400), new("BLAZE_ASHES", 20)];
+    // Per player medians of production (2026-12-06..08, 28 players with 30+ minutes in the Crimson Isle zones). The boss
+    // drops 64-96 Derelict Ashe at Tier IV (wiki), and since 0.27.3 (2026-11-17) every point of Magic Find adds a 1% chance
+    // of another full set to a 100% drop, so with a few hundred Magic Find a kill gives several hundred. The 2026-09 seed
+    // (60 Ashe/h) was ~100x below that: a fresh aggregate was shrunk toward it, and drops without data showed it.
+    protected override List<MethodDrop> FormulaDrops =>
+        [new("DERELICT_ASHE", 6_300), new("BLAZE_ROD", 3_300), new("BLAZE_ASHES", 36)];
     protected override double ActionsPerHour => 4; // bosses, not regular kills
     public override List<StatFactor> StatFactors => [new("skill:Combat", 1.0, 60)];
     // No RequiredItems - the weapon choice is covered in the Steps below instead.
@@ -496,7 +512,7 @@ public class BlazeSlayerTask : MethodTask
         new() { Number = 4, Text = "Go to the Smoldering Tomb (or The Wasteland) and kill regular Blazes there - that's where most players get their Blaze Slayer Combat XP.", OnClick = "https://hypixelskyblock.minecraft.wiki/w/Smoldering_Tomb" },
         new() { Number = 5, Text = "For Tier II+ bring paired Blaze Slayer daggers and match their attunement to the boss and demons. Use health and True Defense against true damage." },
         new() { Number = 6, Text = "Once you've killed enough Blazes, the Inferno Demonlord boss spawns - kill it to finish the quest.", OnClick = WikiUrl },
-        new() { Number = 7, Text = "You're doing it right when you start collecting: DERELICT_ASHE, BLAZE_ROD, BLAZE_ASHES. That's what we track for your coins/hour." },
+        new() { Number = 7, Text = $"You're doing it right when you start collecting: {TaskItemNames.ReadableList(["DERELICT_ASHE", "BLAZE_ROD", "BLAZE_ASHES"])}. That's what we track for your coins/hour." },
         new() { Number = 8, Text = "Sell Derelict Ashe and Blaze Rods on the Bazaar." },
         new() { Number = 9, Text = "Check /cofl task again to see your real coins/hour." },
     ];

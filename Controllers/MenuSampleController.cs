@@ -71,6 +71,17 @@ public class MenuSampleController : ControllerBase
         return samples;
     }
 
+    /// <summary>Observed tier stats and incremental crafting materials. Missing or conflicting evidence stays unknown.</summary>
+    [HttpGet("minion")]
+    public async Task<ActionResult<MinionUpgradeSample>> GetMinion(string tag, [FromServices] RecipeService recipes)
+    {
+        if (MinionUpgradeSamples.Generator(tag) is not { } target)
+            return BadRequest("Expected a generator tag such as LILY_PAD_GENERATOR_8");
+        var samples = await store.GetMany([MinionUpgradeSamples.Book(target.Type),
+            MinionUpgradeSamples.Preview(target.Type, target.Tier), "* Minion Recipes", "* Minion #"]);
+        return MinionUpgradeSamples.Read(target.Type, target.Tier, samples.Values.SelectMany(s => s), await recipes.GetRecipes(tag));
+    }
+
     /// <summary>
     /// Case-insensitive text search over chest name, item name, item tag and description (colour codes stripped).
     /// Bounded: scans the stored names newest first in batches and stops at <paramref name="limit"/> chest names

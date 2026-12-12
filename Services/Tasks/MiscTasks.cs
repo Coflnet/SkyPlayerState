@@ -19,7 +19,7 @@ public class ZealotsFdTask : MethodTask
     protected override List<MethodDrop> FormulaDrops => [new("SUMMONING_EYE", 4), new("ENDER_PEARL", 300)];
     protected override string Category => "Combat";
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Zealot";
-    protected override string HowTo => "Go to The End and grind Zealots for Summoning Eyes, mostly in the Dragon's Nest and the Zealot Bruiser Hideout. Kill Zealots rapidly; Special Zealots have a guaranteed eye drop. Formula-based estimate.";
+    protected override string HowTo => "Go to The End and grind Zealots for Summoning Eyes, mostly in the Dragon's Nest and the Zealot Bruiser Hideout. Kill Zealots rapidly; Special Zealots have a guaranteed eye drop.";
     protected override List<RequiredItem> RequiredItems => [
         new() { ItemTag = "ASPECT_OF_THE_DRAGON", Reason = "One-shot zealots for fast farming" }
     ];
@@ -35,13 +35,17 @@ public class EnderDragonTask : MethodTask
 {
     private static readonly string[] DragonTypes = ["OLD", "UNSTABLE", "YOUNG", "WISE", "STRONG", "PROTECTOR", "SUPERIOR", "HOLY"];
     protected override string MethodName => "Ender Dragon";
+    protected override IEnumerable<TaskBreakdownLine> BreakdownLinesFor(TaskEstimate estimate, MayorSnapshot mayor)
+        => [BreakdownLines.DragonFight(estimate)];
     protected override HashSet<string> Locations => ["Dragon's Nest", "The End"];
-    protected override HashSet<string> DetectionItems => [
+    /// <summary>What only a dragon fight drops (fragments, dragon parts, armor); the other End tasks use it as a fight marker.</summary>
+    internal static readonly string[] DragonLoot = [
         "OLD_FRAGMENT", "UNSTABLE_FRAGMENT", "YOUNG_FRAGMENT", "WISE_FRAGMENT", "STRONG_FRAGMENT", "PROTECTOR_FRAGMENT",
         "SUPERIOR_FRAGMENT", "HOLY_FRAGMENT", "DRAGON_HORN", "DRAGON_CLAW", "DRAGON_SCALE", "ASPECT_OF_THE_DRAGON",
         "RITUAL_RESIDUE", "SHARD_DRACONIC",
         .. DragonTypes.SelectMany(type => new[] { "HELMET", "CHESTPLATE", "LEGGINGS", "BOOTS" }.Select(piece => $"{type}_DRAGON_{piece}"))
     ];
+    protected override HashSet<string> DetectionItems => [.. DragonLoot];
     // A period of only placed eyes (negative count, see CollectionListener.BookPlacedSummoningEyes) is the cost of a
     // fight whose loot was booked elsewhere. The classifier lets a negative evidence count stand in for a detection
     // item; positive eyes (Zealot drops) stay Zealots (FD)'s.
@@ -56,9 +60,15 @@ public class EnderDragonTask : MethodTask
     ];
     // about 6 fights an hour with 2 own eyes each
     protected override List<MethodDrop> FormulaCosts => [new("SUMMONING_EYE", 12)];
+    // CollectionListener.BookPlacedSummoningEyes books every eye placed in the Dragon's Nest as it happens, so observed eyes
+    // are the whole cost; topping them up to the fragment-scaled formula charged eyes nobody placed (a 15 minute row with 20
+    // Young fragments and 3 placed eyes: 17 more eyes, 20M against 6k of fragments).
+    protected override bool TopsUpObservedCosts => false;
+    // the Ender Dragon pet (wiki: dropped by every dragon type)
+    protected override HashSet<string> RareDrops => ["PET_ENDER_DRAGON"];
     protected override string Category => "Combat";
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Ender_Dragon";
-    protected override string HowTo => "Place Summoning Eyes (from Zealots or the Bazaar) on the altar in the Dragon's Nest to summon the Ender Dragon and deal damage for loot quality. More own eyes placed means better drops. Formula-based estimate.";
+    protected override string HowTo => "Place Summoning Eyes (from Zealots or the Bazaar) on the altar in the Dragon's Nest to summon the Ender Dragon and deal damage for loot quality. More own eyes placed means better drops.";
 }
 
 // ── Mushroom Desert farming ──
@@ -100,6 +110,9 @@ public class MyceliumTask : MethodTask
     // minion output belongs to Minion Collection.
     protected override HashSet<string> Locations => ["Mystic Marsh", "Mage Outpost", "Scarleton"];
     protected override HashSet<string> DetectionItems => ["MYCEL", "ENCHANTED_MYCELIUM"];
+    // Lava fishing at the Mystic Marsh catches a few dozen Mycelium next to trophy fish and spent bait (28 of 77 Mycelium
+    // periods in 2026-12-03..07); that evidence keeps the period with Crimson Fishing. Miners collect thousands.
+    protected override Dictionary<string, HashSet<string>> ZoneExcludedItems => CrimsonLava.Veto(Locations);
     protected override List<MethodDrop> FormulaDrops => [new("ENCHANTED_MYCELIUM", 250)];
     protected override string Category => "Farming";
     protected override string HowTo => "Go to the Crimson Isle (Mystic Marsh, Mage Outpost, or Scarleton) and mine Mycelium blocks with a shovel.";

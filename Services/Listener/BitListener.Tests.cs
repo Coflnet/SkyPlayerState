@@ -123,11 +123,7 @@ public class BitListenerTests
     public async Task Process_CommunityShopChest_StoresBitMapping()
     {
         // Arrange
-        BitTagMapping? capturedMapping = null;
         var service = new Mock<IBitService>();
-        service.Setup(x => x.StoreTagToBitMapping(It.IsAny<BitTagMapping>()))
-            .Returns(Task.CompletedTask)
-            .Callback<BitTagMapping>(m => capturedMapping = m);
 
         var args = new MockedUpdateArgs()
         {
@@ -158,22 +154,15 @@ public class BitListenerTests
         await listener.Process(args);
 
         // Assert
-        service.Verify(x => x.StoreTagToBitMapping(It.IsAny<BitTagMapping>()), Times.Once);
-        Assert.That(capturedMapping, Is.Not.Null);
-        Assert.That(capturedMapping!.ShopName, Is.EqualTo("Community Shop"));
-        Assert.That(capturedMapping.ItemTag, Is.EqualTo("GOD_POTION_2"));
-        Assert.That(capturedMapping.BitValue, Is.EqualTo(1500L));
+        service.Verify(x => x.StoreBitPrices("Community Shop", It.Is<IReadOnlyDictionary<string, long>>(
+            prices => prices.Count == 1 && prices["GOD_POTION_2"] == 1500)), Times.Once);
     }
 
     [Test]
     public async Task Process_BitsShopChest_StoresBitMapping()
     {
         // Arrange
-        BitTagMapping? capturedMapping = null;
         var service = new Mock<IBitService>();
-        service.Setup(x => x.StoreTagToBitMapping(It.IsAny<BitTagMapping>()))
-            .Returns(Task.CompletedTask)
-            .Callback<BitTagMapping>(m => capturedMapping = m);
 
         var args = new MockedUpdateArgs()
         {
@@ -204,11 +193,8 @@ public class BitListenerTests
         await listener.Process(args);
 
         // Assert
-        service.Verify(x => x.StoreTagToBitMapping(It.IsAny<BitTagMapping>()), Times.Once);
-        Assert.That(capturedMapping, Is.Not.Null);
-        Assert.That(capturedMapping!.ShopName, Is.EqualTo("Bits Shop"));
-        Assert.That(capturedMapping.ItemTag, Is.EqualTo("KISMET_FEATHER"));
-        Assert.That(capturedMapping.BitValue, Is.EqualTo(1350L));
+        service.Verify(x => x.StoreBitPrices("Bits Shop", It.Is<IReadOnlyDictionary<string, long>>(
+            prices => prices.Count == 1 && prices["KISMET_FEATHER"] == 1350)), Times.Once);
     }
 
     [Test]
@@ -237,18 +223,14 @@ public class BitListenerTests
         await listener.Process(args);
 
         // Assert
-        service.Verify(x => x.StoreTagToBitMapping(It.IsAny<BitTagMapping>()), Times.Never);
+        service.VerifyNoOtherCalls();
     }
 
     [Test]
     public async Task Process_MultipleItems_StoresAllMappings()
     {
         // Arrange
-        var capturedMappings = new List<BitTagMapping>();
         var service = new Mock<IBitService>();
-        service.Setup(x => x.StoreTagToBitMapping(It.IsAny<BitTagMapping>()))
-            .Returns(Task.CompletedTask)
-            .Callback<BitTagMapping>(m => capturedMappings.Add(m));
 
         var args = new MockedUpdateArgs()
         {
@@ -291,24 +273,17 @@ public class BitListenerTests
         await listener.Process(args);
 
         // Assert
-        Assert.That(capturedMappings, Has.Count.EqualTo(3));
-        Assert.That(capturedMappings[0].ItemTag, Is.EqualTo("GOD_POTION_2"));
-        Assert.That(capturedMappings[0].BitValue, Is.EqualTo(1500L));
-        Assert.That(capturedMappings[1].ItemTag, Is.EqualTo("KISMET_FEATHER"));
-        Assert.That(capturedMappings[1].BitValue, Is.EqualTo(1350L));
-        Assert.That(capturedMappings[2].ItemTag, Is.EqualTo("ANOTHER_ITEM"));
-        Assert.That(capturedMappings[2].BitValue, Is.EqualTo(2500L));
+        service.Verify(x => x.StoreBitPrices("Community Shop", It.Is<IReadOnlyDictionary<string, long>>(
+            prices => prices.Count == 3 && prices["GOD_POTION_2"] == 1500 && prices["KISMET_FEATHER"] == 1350
+                && prices["ANOTHER_ITEM"] == 2500)), Times.Once);
+        service.VerifyNoOtherCalls();
     }
 
     [Test]
     public async Task Process_ItemWithoutBitCost_SkipsItem()
     {
         // Arrange
-        var capturedMappings = new List<BitTagMapping>();
         var service = new Mock<IBitService>();
-        service.Setup(x => x.StoreTagToBitMapping(It.IsAny<BitTagMapping>()))
-            .Returns(Task.CompletedTask)
-            .Callback<BitTagMapping>(m => capturedMappings.Add(m));
 
         var args = new MockedUpdateArgs()
         {
@@ -345,7 +320,7 @@ public class BitListenerTests
         await listener.Process(args);
 
         // Assert
-        Assert.That(capturedMappings, Has.Count.EqualTo(1));
-        Assert.That(capturedMappings[0].ItemTag, Is.EqualTo("GOD_POTION_2"));
+        service.Verify(x => x.StoreBitPrices(It.IsAny<string>(), It.Is<IReadOnlyDictionary<string, long>>(
+            prices => prices.Count == 1 && prices.ContainsKey("GOD_POTION_2"))), Times.Once);
     }
 }

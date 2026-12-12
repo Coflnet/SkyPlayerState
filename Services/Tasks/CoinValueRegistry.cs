@@ -81,6 +81,11 @@ public class CoinValueRegistry
             value = CopperValue.Current;
             return true;
         }
+        if (tag == PseudoItems.KILL_COINS)
+        {
+            value = 1;
+            return true;
+        }
         return (cachedOverrides ?? SeedValues).TryGetValue(tag, out value);
     }
 

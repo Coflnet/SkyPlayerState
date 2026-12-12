@@ -43,6 +43,16 @@ public class TaskDataResetsTests
         TaskDataResets.IsBeforeReset("Yog and Bal", cutoff).Should().BeFalse();
     }
 
+    /// <summary>Regression: stockpile moves credited as Kuudra T5 claims (2000 teeth, 382M untraced rare pool, 77M/h shown).</summary>
+    [Test]
+    public void KuudraT5_DataFromBeforeTheClaimEvidenceFix_IsReset()
+    {
+        var cutoff = new DateTime(2026, 11, 29, 0, 0, 0, DateTimeKind.Utc);
+        TaskDataResets.IsBeforeReset("Kuudra T5", new DateTime(2026, 11, 28, 0, 0, 0, DateTimeKind.Utc)).Should().BeTrue("the deploy day's rows hold old-version claims");
+        TaskDataResets.IsBeforeReset("Kuudra T5", cutoff).Should().BeFalse();
+        TaskDataResets.IsBeforeReset("Kuudra T4", new DateTime(2026, 11, 28, 0, 0, 0, DateTimeKind.Utc)).Should().BeFalse("only T5 held the stockpiles");
+    }
+
     [Test]
     public void Diana_IsReset_AndItsFormulaMatchesTheObservedEventRate()
     {
@@ -73,6 +83,23 @@ public class TaskCountTruncationTests
         kept.Should().ContainKey("DUNGEON_CHEST_COST").And.ContainKey("KISMET_FEATHER");
         kept.Count.Should().Be(10);
         kept.Keys.Where(k => k.StartsWith("ITEM_")).Should().BeEquivalentTo(Enumerable.Range(12, 8).Select(i => $"ITEM_{i}"));
+    }
+}
+
+public class IslandTrackerCostFoldTests
+{
+    [Test]
+    public void IslandTrackerFold_DropsSlayerQuestCost_ButKeepsOtherCosts()
+    {
+        var period = new Dictionary<string, int>
+        {
+            [PseudoItems.SLAYER_QUEST_COST] = -2_000_000, [PseudoItems.DUNGEON_CHEST_COST] = -5_000_000, ["WOLF_TOOTH"] = 10
+        };
+
+        var owned = TaskPeriodFolder.FilterOwnedItems(period, null);
+
+        owned.Should().NotContainKey(PseudoItems.SLAYER_QUEST_COST);
+        owned.Should().ContainKey(PseudoItems.DUNGEON_CHEST_COST);
     }
 }
 

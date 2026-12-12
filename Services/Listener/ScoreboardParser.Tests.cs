@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using AwesomeAssertions;
@@ -171,6 +172,62 @@ public class ScoreboardParserTests
     }
 
     [Test]
+    public async Task AlphaPurseAndProfileCannotReplaceMainNetworkReadings()
+    {
+        var state = new StateObject();
+        var profile = state.ExtractedInfo.CurrentProfileId = Guid.NewGuid();
+        var now = DateTime.UtcNow;
+        var args = new MockedUpdateArgs { currentState = state };
+        var collection = new CollectionListener();
+        args.msg = new UpdateMessage { Kind = UpdateMessage.UpdateKind.Scoreboard,
+            Scoreboard = ["Purse: 100", "www.hypixel.net"], ReceivedAt = now.AddSeconds(-2) };
+        await collection.Process(args);
+        args.msg = new UpdateMessage { Kind = UpdateMessage.UpdateKind.Scoreboard,
+            Scoreboard = ["Purse: 0", "alpha.hypixel.net"], ReceivedAt = now.AddSeconds(-1) };
+        await collection.Process(args);
+        state.ExtractedInfo.OnAlphaNetwork.Should().BeTrue();
+        args.msg = new UpdateMessage { Kind = UpdateMessage.UpdateKind.CHAT,
+            ChatBatch = ["Profile ID: " + Guid.NewGuid()], ReceivedAt = now };
+        await new ProfileSwitchListener().Process(args);
+        state.ExtractedInfo.CurrentProfileId.Should().Be(profile);
+        Tasks.PlayerTaskContext.PurseOf(state).Should().Be(100);
+        state.DataReceivedAt[ReceivedAtGuard.Purse].Should().Be(now.AddSeconds(-2));
+    }
+
+    [Test]
+    public async Task Purse_TracksZeroAndRejectsLateReadingsAcrossProfileSwitches()
+    {
+        var state = new StateObject();
+        var now = DateTime.UtcNow;
+        var args = new MockedUpdateArgs { currentState = state };
+        var collection = new CollectionListener();
+        async Task Scoreboard(string line, DateTime at)
+        {
+            args.msg = new UpdateMessage { Kind = UpdateMessage.UpdateKind.Scoreboard, Scoreboard = [line], ReceivedAt = at };
+            await collection.Process(args);
+        }
+
+        await Scoreboard("Purse: 100", now.AddSeconds(-5));
+        Tasks.PlayerTaskContext.PurseOf(state).Should().Be(100);
+
+        args.msg = new UpdateMessage
+        {
+            Kind = UpdateMessage.UpdateKind.CHAT,
+            ChatBatch = [$"Profile ID: {Guid.NewGuid():N}"],
+            ReceivedAt = now.AddSeconds(-4)
+        };
+        await new ProfileSwitchListener().Process(args);
+        Tasks.PlayerTaskContext.PurseOf(state).Should().BeNull();
+
+        await Scoreboard("Purse: 200", now.AddMilliseconds(-4500));
+        Tasks.PlayerTaskContext.PurseOf(state).Should().BeNull();
+
+        await Scoreboard("Purse: 0", now.AddSeconds(-1));
+        await Scoreboard("Purse: 300", now.AddSeconds(-2));
+        Tasks.PlayerTaskContext.PurseOf(state).Should().Be(0);
+    }
+
+    [Test]
     public void ParseBits_ReadsBits()
     {
         ScoreboardParser.ParseBits(new[] { "Bits: 10,920", "Purse: 5" }).Should().Be(10_920);
@@ -186,6 +243,8 @@ public class ScoreboardParserTests
     [TestCase("§7Copper: §c3,416", 3416)]
     [TestCase("Copper: 1,234 (+12)", 1234)]
     [TestCase("§cCopper: §c1,234 §a(+12)", 1234)]
+    [TestCase("Brass: 3,416", 3416)] // 0.28 renamed the Garden currency
+    [TestCase("§cBrass: §c1,234 §a(+12)", 1234)]
     public void ParseCopper_ReadsCopper(string line, long expected)
     {
         ScoreboardParser.ParseCopper(new[] { "Purse: 5", line }).Should().Be(expected);

@@ -79,7 +79,8 @@ public class PlayerStatsListener : UpdateListener
                 info.PlayerStatSetAt[name] = now;
             }
         }
-        info.PlayerStatsAt = now;
+        if (now > info.PlayerStatsAt)
+            info.PlayerStatsAt = now;
     }
 
     private static string Clean(string text) => Glyphs.Replace(MenuTitleNormalizer.StripColors(text), " ").Trim();

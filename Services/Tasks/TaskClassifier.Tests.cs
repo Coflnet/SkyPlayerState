@@ -32,6 +32,15 @@ public class TaskClassifierTests
             var items = new Dictionary<string, int>();
             foreach (var tag in sig.DetectionItems.Take(2))
                 items[tag] = 10;
+            // These methods require corroborating positive loot. A single detection tag can be a purchase or another activity.
+            switch (task)
+            {
+                case SpookyCandyTask: items["GREEN_CANDY"] = 20; break;
+                case DefendJerrysWorkshopTask: items["WHITE_GIFT"] = 20; break;
+                case KeyGuardianTask: items["FLAWED_AMETHYST_GEM"] = 32 * items["JUNGLE_KEY"]; break;
+                case AshfangTask: items["BLAZE_ROD"] = 200; break;
+                case NetherrackMiningTask: items["ENCHANTED_NETHERRACK"] = 500; break;
+            }
             if (sig.RequireShardItems && !items.Keys.Any(k => k.StartsWith("SHARD_")))
                 items["SHARD_TESTFIXTURE"] = 10;
             if (items.Count == 0)
@@ -70,7 +79,7 @@ public class TaskClassifierTests
         var items = new Dictionary<string, int> { { "SPOOKY_BAIT", -8 }, { "RAW_FISH", 100 } };
         var result = Classifier.Classify("Backwater Bayou", items, 15);
         result.Should().NotBeNull();
-        result.TaskName.Should().Be("Spooky Fishing");
+        result.TaskName.Should().Be("Spooky Fishing (Backwater Bayou)");
         result.ItemMatched.Should().BeTrue();
     }
 
@@ -1275,9 +1284,18 @@ public class TaskClassifierTests
 
     // ── 2026-10-01 coverage pass ──
 
+    // batch 4 audit (2026-12-08): the Hub Ruins serve low tier wolf quests and are no Sven Slayer zone any more
     [Test]
-    public void RuinsWithWolfTooth_ClassifiesToSvenSlayer()
-        => NameAt("Ruins", new() { { "WOLF_TOOTH", 711 }, { "BONE", 221 }, { "FURBALL", 2 } }).Should().Be("Sven Slayer");
+    public void RuinsWithWolfTooth_IsNotSvenSlayer()
+        => NameAt("Ruins", new() { { "WOLF_TOOTH", 711 }, { "BONE", 221 }, { "FURBALL", 2 } }).Should().NotBe("Sven Slayer");
+
+    [Test]
+    public void RuinsLowTierWolfQuest_IsNotSvenSlayer()
+        => NameAt("Ruins", new() { { "WOLF_TOOTH", 22 }, { "BONE", 21 } }).Should().NotBe("Sven Slayer");
+
+    [Test]
+    public void HowlingCaveWithWolfTooth_StillClassifiesToSvenSlayer()
+        => NameAt("Howling Cave", new() { { "WOLF_TOOTH", 22 }, { "BONE", 21 } }).Should().Be("Sven Slayer");
 
     [Test]
     public void RuinsWithOnlyBone_IsNotSvenSlayer()
@@ -1288,8 +1306,8 @@ public class TaskClassifierTests
         => NameAt("Spider's Den", new() { { "RAW_FISH", 310 }, { "WATER_LILY", 210 }, { "INK_SACK", 89 } }).Should().Be("Water Fishing");
 
     [Test]
-    public void JungleFishing_ClassifiesToWaterFishing()
-        => NameAt("Jungle", new() { { "RAW_FISH", 310 }, { "WATER_LILY", 210 }, { "INK_SACK", 89 } }).Should().Be("Water Fishing");
+    public void JungleFishing_ClassifiesToTheCrystalHollowsFishingTask()
+        => NameAt("Jungle", new() { { "RAW_FISH", 310 }, { "WATER_LILY", 210 }, { "INK_SACK", 89 } }).Should().Be("Crystal Hollows Fishing (Hunting)");
 
     [Test]
     public void GoblinHoldoutFishWithWormMembrane_StillWaterWormFishing()
@@ -1318,7 +1336,7 @@ public class TaskClassifierTests
 
     [Test]
     public void BayouFishWithWerewolfSkin_IsSpookyFishing()
-        => NameAt("Backwater Bayou", new() { { "RAW_FISH", 100 }, { "WEREWOLF_SKIN", 2 } }).Should().Be("Spooky Fishing");
+        => NameAt("Backwater Bayou", new() { { "RAW_FISH", 100 }, { "WEREWOLF_SKIN", 2 } }).Should().Be("Spooky Fishing (Backwater Bayou)");
 
     [Test]
     public void BellyOfTheBeastHeavyPearls_ClassifiesToHeavyPearls()
@@ -1472,6 +1490,14 @@ public class TaskClassifierTests
     [TestCase("Fossil Research Center", "FOSSIL_THE_FISH")]
     public void FossilItems_ClassifyToFossilExcavation(string zone, string item)
         => NameAt(zone, new() { { item, 6 } }).Should().Be("Fossil Excavation");
+
+    /// <summary>The excavator's flawed gems prove it in the research center only; tunnel gem mining keeps its gems.</summary>
+    [TestCase("Fossil Research Center", "FLAWED_PERIDOT_GEM", "Fossil Excavation")]
+    [TestCase("Fossil Research Center", "FLAWED_ONYX_GEM", "Fossil Excavation")]
+    [TestCase("Glacite Tunnels", "FLAWED_PERIDOT_GEM", "Peridot Mining")]
+    [TestCase("Glacite Tunnels", "FLAWED_ONYX_GEM", "Onyx Mining")]
+    public void ExcavatedFlawedGems_StayWithGemMiningOutsideTheResearchCenter(string zone, string item, string expected)
+        => NameAt(zone, new() { { item, 40 } }).Should().Be(expected);
 
     [Test]
     public void GlaciteMiningWithExpensiveScrap_StaysMining()
@@ -1817,10 +1843,51 @@ public class TaskClassifierTests
         => NameAtPriced("Glacite Tunnels", new() { { "MITHRIL_ORE", 2000 }, { "TITANIUM_ORE", 60 }, { "HARD_STONE", 900 } },
             TunnelPrices).Should().Be("Glacite Mineshafts");
 
-    /// <summary>Known gap: mithril and titanium alone in the tunnels (no hard stone, no tunnel ore) match no task.</summary>
+    [TestCase("Glacite Tunnels")]
+    [TestCase("Great Glacite Lake")]
+    public void MithrilOnlyInTheTunnels_IsTheMineshaftHunt(string zone)
+        => NameAtPriced(zone, new() { { "MITHRIL_ORE", 3000 }, { "TITANIUM_ORE", 100 } }, TunnelPrices).Should().Be("Glacite Mineshafts");
+
+    [TestCase("FINE_JASPER_GEM")]
+    [TestCase("FLAWED_JADE_GEM")]
+    [TestCase("ROUGH_OPAL_GEM")]
+    [TestCase("SHARD_LITTLEFOOT")]
+    [TestCase("LITTLEFOOT_FLUFF")]
+    [TestCase("GLACITE_SHARD")]
+    [TestCase("DYE_FROSTBITTEN")]
+    public void LootSpecificToMineshafts_IsDetectedWithoutOtherShaftLoot(string tag)
+    {
+        var items = new Dictionary<string, int> { [tag] = 1 };
+
+        NameAt("Glacite Mineshafts", items).Should().Be("Glacite Mineshafts");
+        NameAt("Dwarven Base Camp", items).Should().NotBe("Glacite Mineshafts");
+    }
+
+    [TestCase("REFINED_UMBER", "Forge Claims")]
+    [TestCase(PseudoItems.AUCTION_PURCHASE, "Auction Purchases")]
+    public void TunnelMiningEvidence_TakesPrecedenceOverAnAccountingRecord(string tag, string accountingTask)
+    {
+        var items = new Dictionary<string, int> { [tag] = 1 };
+        var prices = new Dictionary<string, double> { [tag] = 3_000_000, ["ENCHANTED_MITHRIL"] = 500 };
+
+        NameAtPriced("Glacite Tunnels", items, prices).Should().Be(accountingTask);
+        items["ENCHANTED_MITHRIL"] = 67;
+        NameAtPriced("Glacite Tunnels", items, prices).Should().Be("Glacite Mineshafts");
+    }
+
     [Test]
-    public void MithrilOnlyInTheTunnels_IsUnclassified()
-        => NameAtPriced("Glacite Tunnels", new() { { "MITHRIL_ORE", 3000 }, { "TITANIUM_ORE", 100 } }, TunnelPrices).Should().BeNull();
+    public void TopazInAMineshaft_TakesPrecedenceOverIncidentalRedstone()
+        => NameAtPriced("Glacite Mineshafts", new() { ["FLAWED_TOPAZ_GEM"] = 2751, ["REDSTONE"] = 680 },
+            new() { ["FLAWED_TOPAZ_GEM"] = 200, ["REDSTONE"] = 5 }).Should().Be("Glacite Mineshafts");
+
+    [Test]
+    public void CompactedQuartz_IsMiningEvidenceOnlyInAbandonedQuarry()
+    {
+        var items = new Dictionary<string, int> { ["ENCHANTED_QUARTZ_BLOCK"] = 3 };
+
+        NameAt("Abandoned Quarry", items).Should().Be("Quartz Mining");
+        NameAt("Royal Mines", items).Should().NotBe("Quartz Mining");
+    }
 
     [Test]
     public void MithrilWithCorpseLootAtTheBaseCamp_IsTheMineshaftHunt()
@@ -2147,8 +2214,7 @@ public class TaskClassifierTests
     {
         // production 2026-10-11: one Enchanted End Stone (254 coins) outvalued 33 pearls and took the period
         NameAtPriced("Void Sepulture", new() { { "ENDER_PEARL", 33 }, { "ENCHANTED_ENDSTONE", 1 } }, Round2Prices).Should().Be("Zealots (FD)");
-        NameAtPriced("The End", new() { { "MITE_GEL", 29 }, { "ENCHANTED_ENDSTONE", 36 }, { "ENDER_PEARL", 3 }, { "ENCHANTED_ENDER_PEARL", 1 } }, Round2Prices)
-            .Should().Be("Zealots (FD)");
+        // (a Mite Gel period like "29 Mite Gel, 36 Enchanted End Stone" is node mining, see EnderNodesTaskTests)
         NameAtPriced("Dragon's Nest", new() { { "ENCHANTED_ENDSTONE", 10 }, { "CRYSTAL_FRAGMENT", 2 }, { "ENCHANTED_ENDER_PEARL", 3 } }, Round2Prices)
             .Should().Be("Zealots (FD)");
     }
@@ -2204,7 +2270,7 @@ public class TaskClassifierTests
         {
             { "PURPLE_CANDY", 51 }, { "GREEN_CANDY", 395 }, { "WEREWOLF_SKIN", 3 }, { "PUMPKIN", 878 },
             { "ENCHANTED_PUMPKIN", 26 }, { "PRISMARINE_CRYSTALS", 63 }, { "SPOOKY_BAIT", -59 }
-        }).Should().Be("Spooky Fishing");
+        }).Should().Be("Spooky Fishing (Backwater Bayou)");
 
     [Test]
     public void PlainBayouPeriod_StaysBayouFishing()
@@ -2219,5 +2285,5 @@ public class TaskClassifierTests
     [TestCase("PHANTOM_ROD")]
     [TestCase("PET_ITEM_VAMPIRE_FANG")]
     public void NewSpookyExclusiveDrops_ClassifyToSpookyFishing(string drop)
-        => NameAt("Backwater Bayou", new() { { drop, 1 }, { "RAW_FISH", 100 } }).Should().Be("Spooky Fishing");
+        => NameAt("Backwater Bayou", new() { { drop, 1 }, { "RAW_FISH", 100 } }).Should().Be("Spooky Fishing (Backwater Bayou)");
 }

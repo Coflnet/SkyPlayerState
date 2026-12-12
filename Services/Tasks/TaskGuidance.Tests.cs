@@ -149,4 +149,40 @@ public class TaskGuidanceTests
         task.StepsForTest.Should().NotContain(s => s.OnClick == "/warp isle" || (s.Text != null && s.Text.Contains("/warp isle")),
             "no OasisFishingTask step should send the player to the Crimson Isle warp");
     }
+
+    private const int MinimumHandWrittenDescription = 60;
+
+    private static string StepText(ProfitTask task) => string.Join(" ", task.StepsForTest.Select(step => step.Text));
+
+    /// <summary>
+    /// A player who never did the method must be able to do it from the page: the generic MethodTask fallback
+    /// ("Go to the relevant location and perform ...") and the island trackers' one-line description tell them nothing.
+    /// </summary>
+    [Test]
+    public void EveryPublicTask_HasItsOwnHowTo()
+    {
+        var generic = Registry.PublicTasks
+            .Where(t => StepText(t).Contains("Go to the relevant location") || t.Description.StartsWith("Calculates profit"))
+            .Select(t => t.Name);
+        generic.Should().BeEmpty("the generic fallback text is not guidance, write a HowTo or a Description");
+    }
+
+    [Test]
+    public void EveryPublicTask_NamesAZone_ExceptTheExemptOnes()
+    {
+        var missing = Registry.PublicTasks
+            .Where(t => string.IsNullOrEmpty(t.WhereForTest) && !NoWarpIsExpected.Contains(t.Name))
+            .Select(t => t.Name);
+        missing.Should().BeEmpty("every task needs the zone to stand in; the exempt ones are listed with a reason");
+    }
+
+    /// <summary>Method tasks get a generated "what, where, requirements" line and explain the how in their steps; the others have no steps text of their own.</summary>
+    [Test]
+    public void NonMethodTasks_HaveAHandWrittenDescription()
+    {
+        var thin = Registry.PublicTasks
+            .Where(t => t is not MethodTask && t.Description.Length < MinimumHandWrittenDescription)
+            .Select(t => $"{t.Name}: {t.Description}");
+        thin.Should().BeEmpty();
+    }
 }

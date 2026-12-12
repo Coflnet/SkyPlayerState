@@ -50,31 +50,94 @@ public class TaskController : ControllerBase
     /// is keyed by name, not uuid. Calling this with a uuid instead degrades gracefully to
     /// community-only estimates (<see cref="TaskEstimator"/> treats an unresolved/empty state the
     /// same as no personal data), it does not throw.</param>
+    /// <param name="events">Which event bonuses count in the rates (see <see cref="EventInclusion.Parse"/>): "active" (default,
+    /// the events running now), "all", "none" or comma separated event keys (spooky_festival, fishing_festival, mining_fiesta).</param>
     /// <param name="cancellationToken"></param>
     [HttpGet("{playerId}")]
-    public async Task<List<TaskEstimate>> GetEstimates(string playerId, CancellationToken cancellationToken)
+    [ProducesResponseType(typeof(List<TaskEstimate>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<List<TaskEstimate>>> GetEstimates(string playerId, CancellationToken cancellationToken,
+        [FromQuery] string events = null)
     {
+        var inclusion = EventInclusion.Parse(events);
+        if (inclusion == null)
+            return UnknownEvents(events);
         var stateTask = LoadState(playerId, cancellationToken);
         var pricesTask = prices.GetPrices(cancellationToken);
         var state = await stateTask;
         var priceLookup = await pricesTask;
-        var estimates = await estimator.EstimateAll(state, priceLookup, cancellationToken);
+        var estimates = await estimator.EstimateAll(state, priceLookup, cancellationToken, inclusion);
         return estimates.OrderByDescending(e => e.CoinsPerHour).ToList();
+    }
+
+    private BadRequestObjectResult NonCanonicalEvents(string events, EventInclusion inclusion)
+    {
+        if (HttpContext != null)
+            Response.Headers.CacheControl = "no-store";
+        return BadRequest($"Write the events value as '{inclusion.CanonicalValue}' (lowercase, event keys sorted), not '{events}'.");
+    }
+
+    /// <summary>400 that no cache may keep (the community endpoint's response cache would otherwise apply).</summary>
+    private BadRequestObjectResult UnknownEvents(string events)
+    {
+        if (HttpContext != null)
+            Response.Headers.CacheControl = "no-store";
+        return BadRequest($"Unknown events '{events}': use active, all, none or event keys "
+            + string.Join(", ", EventOnlyLoot.Sets.Select(s => s.Key)));
     }
 
     /// <summary>
     /// Community-only estimates for every public (non hidden) method task, best coins per hour first. No player
     /// state is involved: every task is estimated from the tracked data of all players (all stat buckets, see
     /// <see cref="TaskEstimator.EstimateCommunity"/>), so personal fields are zero/empty and TraceId is null.
-    /// Cached for ~2 minutes (response cache) on top of the estimator's own 60 second in-memory cache.
+    /// Cached for ~2 minutes (response cache) on top of the estimator's own 60 second in-memory cache, but never past the
+    /// next known start or end of an event: the default rates include the bonus of the events running now.
     /// </summary>
+    /// <param name="cancellationToken"></param>
+    /// <param name="events">Which event bonuses count, see <see cref="GetEstimates"/>.</param>
     [HttpGet("estimates")]
-    [ResponseCache(Duration = 120)]
+    [ResponseCache(Duration = CommunityResponseSeconds, VaryByQueryKeys = new[] { "events" })]
     [ProducesResponseType(typeof(List<TaskEstimate>), StatusCodes.Status200OK)]
-    public async Task<List<TaskEstimate>> GetCommunityEstimates(CancellationToken cancellationToken)
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<List<TaskEstimate>>> GetCommunityEstimates(CancellationToken cancellationToken,
+        [FromQuery] string events = null)
     {
-        var priceLookup = await prices.GetPrices(cancellationToken);
-        return await estimator.GetCommunityEstimates(priceLookup, cancellationToken);
+        var inclusion = EventInclusion.Parse(events);
+        if (inclusion == null)
+            return UnknownEvents(events);
+        // the response cache keys on the raw value: one spelling per inclusion keeps variants from filling it
+        if (!inclusion.IsCanonical(events))
+            return NonCanonicalEvents(events, inclusion);
+        var priceSet = await prices.GetPriceSet(cancellationToken);
+        if (!priceSet.IsComplete)
+            return PricesUnavailable();
+        var states = await estimator.CurrentEventStates(cancellationToken);
+        var estimates = await estimator.GetCommunityEstimates(priceSet.Prices, cancellationToken, inclusion);
+        Response.Headers.CacheControl = CacheControlUntil(states.NextChangeAt, states.AsOf, CommunityResponseSeconds);
+        return estimates;
+    }
+
+    private const int CommunityResponseSeconds = 120;
+
+    /// <summary>
+    /// Public caching for at most <paramref name="maxSeconds"/>, and never past <paramref name="nextChange"/> (an event
+    /// starting or ending changes the rates); "no-store" when that is less than a second away.
+    /// </summary>
+    internal static string CacheControlUntil(DateTime? nextChange, DateTime now, int maxSeconds)
+    {
+        var seconds = maxSeconds;
+        if (nextChange is { } change)
+            seconds = (int)Math.Min(maxSeconds, Math.Floor((change - now).TotalSeconds));
+        return seconds >= 1 ? $"public,max-age={seconds}" : "no-store";
+    }
+
+    /// <summary>503 that no cache (response cache, proxies) may keep: priced with missing sources, every drop would be valued wrong.</summary>
+    private ObjectResult PricesUnavailable()
+    {
+        Response.Headers.CacheControl = "no-store";
+        logger.LogWarning("task prices incomplete, answering 503");
+        return StatusCode(StatusCodes.Status503ServiceUnavailable, "Prices are not available yet, retry shortly");
     }
 
     private async Task<StateObject> LoadState(string playerId, CancellationToken cancellationToken)
@@ -182,15 +245,19 @@ public class TaskController : ControllerBase
         var task = registry.GetByName(taskName) as MethodTask;
         if (task == null)
             return NotFound($"No task named '{taskName}' is registered.");
-        var priceLookup = await prices.GetPrices(cancellationToken);
-        return BuildAggregateInfo(task, aggregates.GetSnapshot(), priceLookup);
+        var priceSet = await prices.GetPriceSet(cancellationToken);
+        return BuildAggregateInfo(task, aggregates.GetSnapshot(), priceSet.Prices, priceSet.FetchedAt);
     }
 
     internal static List<TaskAggregateInfo> BuildAggregateInfo(MethodTask task,
-        Dictionary<(string task, byte bucket), BucketAggregate> snapshot, Dictionary<string, double> priceLookup)
+        Dictionary<(string task, byte bucket), BucketAggregate> snapshot, Dictionary<string, double> priceLookup,
+        DateTime? pricesFetchedAt = null)
     {
         var name = task.GetDetectionSignature().MethodName;
-        return snapshot.Where(e => string.Equals(e.Key.task, name, StringComparison.OrdinalIgnoreCase))
+        var buckets = snapshot.Where(e => string.Equals(e.Key.task, name, StringComparison.OrdinalIgnoreCase)).ToList();
+        var undeclaredPlayers = UndeclaredPool.TaskPlayerCoins(buckets.Select(e => e.Value))
+            .ToDictionary(e => e.Key, e => UndeclaredPool.EvidencePlayers(e.Value));
+        return buckets
             .OrderBy(e => e.Key.bucket)
             .Select(e =>
             {
@@ -199,6 +266,7 @@ public class TaskController : ControllerBase
                 return new TaskAggregateInfo
                 {
                     Bucket = e.Key.bucket,
+                    PricesFetchedAt = pricesFetchedAt,
                     WSeconds = agg.WSeconds,
                     Hours = agg.WSeconds / 3600.0,
                     WPeriods = agg.WPeriods,
@@ -212,7 +280,16 @@ public class TaskController : ControllerBase
                     FormulaCost = parts.FormulaCost,
                     DriftScale = parts.DriftScale,
                     ScaledResidualCoins = parts.ScaledResidualCoins,
-                    ScaledRareCoins = parts.ScaledRareCoins
+                    ScaledRareCoins = parts.ScaledRareCoins,
+                    RareItemCoins = new Dictionary<string, double>(agg.RareItemCoins),
+                    RareItemCounts = new Dictionary<string, double>(agg.RareItemCounts),
+                    UntracedRareCoins = agg.RareCoins - agg.RareItemCoins.Values.Sum(),
+                    UndeclaredItemCoins = agg.UndeclaredItemCoins(),
+                    UndeclaredPlayers = agg.UndeclaredPlayerCoins.Keys.ToDictionary(tag => tag, tag => undeclaredPlayers.GetValueOrDefault(tag)),
+                    PromotedUndeclaredItemCoins = new Dictionary<string, double>(agg.PromotedUndeclaredItemCoins),
+                    PromotedUndeclaredCoins = agg.PromotedUndeclaredCoins,
+                    UntracedUndeclaredCoins = agg.UndeclaredTrimmedCoins,
+                    Events = agg.Events.ToDictionary(ev => ev.Key, ev => EventLootInfo.Of(task, ev.Value, priceLookup))
                 };
             }).ToList();
     }
@@ -305,6 +382,8 @@ public class MethodMetadata
 public class TaskAggregateInfo
 {
     public byte Bucket { get; set; }
+    /// <summary>When the prices this rate was valued with were fetched (differs between pods, see PriceHistory).</summary>
+    public DateTime? PricesFetchedAt { get; set; }
     public double WSeconds { get; set; }
     public double Hours { get; set; }
     public double WPeriods { get; set; }
@@ -320,6 +399,58 @@ public class TaskAggregateInfo
     public double DriftScale { get; set; }
     /// <summary>Residual pool after drift scaling.</summary>
     public double ScaledResidualCoins { get; set; }
-    /// <summary>Rare EV pool after drift scaling.</summary>
+    /// <summary>
+    /// Rare EV pool as the rate counts it (before the evidence scale), the promoted undeclared coins included: drift
+    /// scaled with full value rates off, its counted tags at live prices with them on.
+    /// </summary>
     public double ScaledRareCoins { get; set; }
+    /// <summary>The rare pool per item tag (unscaled, like <see cref="RareCoins"/>).</summary>
+    public Dictionary<string, double> RareItemCoins { get; set; }
+    /// <summary>
+    /// Units behind the counted part of <see cref="RareItemCoins"/>, re-priced live when full value rates are on (see
+    /// <see cref="ScaledRareCoins"/>); tags without a count are counted at face value.
+    /// </summary>
+    public Dictionary<string, double> RareItemCounts { get; set; }
+    /// <summary>Rare coins no tag explains: rows written before the pool was itemized.</summary>
+    public double UntracedRareCoins { get; set; }
+    /// <summary>
+    /// The undeclared pool per item tag (unscaled, uncapped): expensive gains the task does not declare. Not in
+    /// <see cref="RareCoins"/>; only <see cref="PromotedUndeclaredItemCoins"/> count in the rate.
+    /// </summary>
+    public Dictionary<string, double> UndeclaredItemCoins { get; set; }
+    /// <summary>
+    /// Players per tag of <see cref="UndeclaredItemCoins"/> over all buckets of the task with at least
+    /// UndeclaredPool.MinPlayerCoins of it (the promotion evidence; capped per day row).
+    /// </summary>
+    public Dictionary<string, int> UndeclaredPlayers { get; set; }
+    /// <summary>
+    /// The counted coins of this bucket's promoted tags (found by UndeclaredPool.PromotionPlayers players, each player
+    /// capped at the second largest player's coins), unscaled; part of the rate's rare pool.
+    /// </summary>
+    public Dictionary<string, double> PromotedUndeclaredItemCoins { get; set; }
+    /// <summary>Sum of <see cref="PromotedUndeclaredItemCoins"/>.</summary>
+    public double PromotedUndeclaredCoins { get; set; }
+    /// <summary>Undeclared coins cut off by the per day row bounds: kept here, never counted in the rate.</summary>
+    public double UntracedUndeclaredCoins { get; set; }
+    /// <summary>The event pools of this bucket per event key, kept out of <see cref="CoinsPerHour"/> (see EventOnlyLoot).</summary>
+    public Dictionary<string, EventLootInfo> Events { get; set; }
+}
+
+/// <summary>One event pool of a bucket: drops of an event the task does not own and the time folded while it ran.</summary>
+public class EventLootInfo
+{
+    /// <summary>Weighted, decayed hours folded while the event ran.</summary>
+    public double Hours { get; set; }
+    public int Contributors { get; set; }
+    public Dictionary<string, double> ItemCounts { get; set; }
+    /// <summary>The bonus while the event runs: the drops at live prices over <see cref="Hours"/>, before saturation and the contributor gate.</summary>
+    public double CoinsPerHour { get; set; }
+
+    internal static EventLootInfo Of(MethodTask task, EventAggregate pool, Dictionary<string, double> prices) => new()
+    {
+        Hours = pool.WSeconds / 3600.0,
+        Contributors = pool.Contributors,
+        ItemCounts = new Dictionary<string, double>(pool.ItemCounts),
+        CoinsPerHour = EventBonuses.Rate(task, pool, prices)
+    };
 }

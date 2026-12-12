@@ -106,7 +106,7 @@ public class HuntingGapTasksTests
         string[] names =
         [
             "Mangrove Honey Lathering", "Fig Honey Lathering", "Helix Honey Lathering", "Lotus Lily Pad Critters", "Tewtil (Hunting)",
-            "Lotum (Hunting)", "Critter Safari Party (Loot Share)", "Critter Safari: Haunted", "Critter Safari: Forest", "Critter Safari: Cavern", "Critter Safari: Icy",
+            "Lotum (Hunting)", "Critter Safari: Haunted", "Critter Safari: Forest", "Critter Safari: Cavern", "Critter Safari: Icy",
             "Torrhus Sea Creatures (Hunting)", "Sepialot and Goldolot (Hunting)", "Ant (Hunting)", "Thyst (Hunting)",
             "Soul of the Alpha (Hunting)", "Dive Ghast (Hunting)", "Cinderbat (Hunting)"
         ];
@@ -157,6 +157,43 @@ public class HuntingGapTasksTests
                 .Should().BeEquivalentTo(["FUN_SIZED_POT_OF_HONEYCOMB", "FAMILY_SIZED_POT_OF_HONEYCOMB", "JUMBO_POT_OF_HONEYCOMB", "BEHEMOTH_POT_OF_HONEYCOMB"]);
         // a consumed pot without a shard says nothing about which tree it was applied to
         Name("Murkwater Loch", new() { { "MANGROVE_LOG", 500 }, { "JUMBO_POT_OF_HONEYCOMB", -3 } }).Should().Be("Mangrove Foraging");
+    }
+
+    [TestCase("Fig Honey Lathering", "SHARD_HONEYHOG", "SHARD_HONEYMITE", "SHARD_HEWVER")]
+    [TestCase("Mangrove Honey Lathering", "SHARD_STAG_BEETLE", "SHARD_WOODLOUSE", "SHARD_MURKBAT")]
+    [TestCase("Helix Honey Lathering", "SHARD_POLLENDART", "SHARD_PARCHED", "SHARD_HIVETHIEF")]
+    public void LatheringFormula_CountsOnePotPerSpawn(string name, string common, string uncommon, string rare)
+    {
+        const string pot = "FAMILY_SIZED_POT_OF_HONEYCOMB";
+        var task = Method(name);
+        var prices = new Dictionary<string, double>
+        {
+            [common] = 10_000, [uncommon] = 20_000, [rare] = 30_000, ["ENCHANTED_HONEYCOMB"] = 15_000,
+            [pot] = 12_000
+        };
+        TaskEstimator.FormulaRate(task, prices)
+            .Should().Be(12 * 10_000 + 8 * 20_000 + 4 * 30_000 + 40 * 15_000 - 24 * 12_000);
+    }
+
+    [Test]
+    public void LatheringCommunityRate_CreditsPotsOfAnySizeAlreadyCharged()
+    {
+        var task = new FigHoneyLatheringTask();
+        var prices = new Dictionary<string, double> { ["FAMILY_SIZED_POT_OF_HONEYCOMB"] = 12_000 };
+        var items = new Dictionary<string, double>
+        {
+            ["ENCHANTED_HONEYCOMB"] = 10, ["FAMILY_SIZED_POT_OF_HONEYCOMB"] = -1, ["JUMBO_POT_OF_HONEYCOMB"] = -2
+        };
+        // observed pots are topped up only from the scheduled start, like every other formula cost
+        ScheduledChanges.SetNowForTest(ScheduledChanges.FormulaCostTopUpFrom);
+        try
+        {
+            task.ScaledFormulaCost(items, 0.25, prices.GetValueOrDefault).Should().Be(36_000);
+        }
+        finally
+        {
+            ScheduledChanges.SetNowForTest(null);
+        }
     }
 
     [Test]
@@ -215,24 +252,51 @@ public class HuntingGapTasksTests
 
     // ── Critter Safari ──
 
-    [TestCase("SHARD_HIDEONWALL")]
-    [TestCase("SHARD_HIDEONFLOOR")]
-    [TestCase("SHARD_SNOOZLE")]
-    [TestCase("SHARD_WUMPA")]
-    public void SafariLootShare_WinsEvenWithValuableBiomeShards(string shard)
+    /// <summary>
+    /// User decision 2026-12-08: a loot share run is no task of its own. The marker no longer vetoes the biome tasks, so the
+    /// run classifies to its most valuable biome and the fold splits it by biome (CritterSafariLootShareTests).
+    /// </summary>
+    [TestCase("SHARD_HIDEONWALL", "Critter Safari: Haunted")]
+    [TestCase("SHARD_HIDEONFLOOR", "Critter Safari: Forest")]
+    [TestCase("SHARD_SNOOZLE", "Critter Safari: Cavern")]
+    [TestCase("SHARD_WUMPA", "Critter Safari: Icy")]
+    public void SafariLootShare_ClassifiesToTheBiomeOfItsShards(string shard, string biome)
     {
         var items = new Dictionary<string, int> { { PseudoItems.SAFARI_LOOT_SHARE, 1 }, { shard, 1000 } };
-        Name("Critter Safari", items).Should().Be("Critter Safari Party (Loot Share)");
-        Name("Critter Safari", items, priced: false).Should().Be("Critter Safari Party (Loot Share)");
+        Name("Critter Safari", items).Should().Be(biome);
+        Name("Critter Safari", items, priced: false).Should().Be(biome);
     }
 
     [Test]
-    public void SafariLootShare_RequiresPositiveEvidenceInTheSafari()
+    public void SafariLootShare_IsNoTaskOfItsOwn()
     {
-        Name("Critter Safari", new() { { PseudoItems.SAFARI_LOOT_SHARE, 1 } }).Should().Be("Critter Safari Party (Loot Share)");
+        Registry.GetByName("Critter Safari Party (Loot Share)").Should().BeNull();
+        Registry.MethodTasks.Select(t => t.GetDetectionSignature().MethodName).Should().NotContain(n => n.Contains("Loot Share"));
+        TaskCatalog.IntentionallyUnregistered.Should().Contain(typeof(CritterSafariPartyTask));
+        // a shared shard of no listed critter, or the marker alone, stays with the leftover Safari bucket
+        Name("Critter Safari", new() { { PseudoItems.SAFARI_LOOT_SHARE, 1 } }).Should().Be("Critter Safari");
+        Name("Critter Safari", new() { { PseudoItems.SAFARI_LOOT_SHARE, 1 }, { "ESSENCE_SAFARI", 40 } }).Should().Be("Critter Safari");
         Name("Critter Safari", new() { { PseudoItems.SAFARI_LOOT_SHARE, 0 }, { "SHARD_HIDEONWALL", 2 } }).Should().Be("Critter Safari: Haunted");
-        Name("Critter Safari", new() { { PseudoItems.SAFARI_LOOT_SHARE, -1 }, { "ESSENCE_SAFARI", 40 } }).Should().Be("Critter Safari");
-        Name("Critter Safari Entrance", new() { { PseudoItems.SAFARI_LOOT_SHARE, 1 } }).Should().NotBe("Critter Safari Party (Loot Share)");
+    }
+
+    [Test]
+    public void SafariBiomes_MatchTheWikiCritterLists()
+    {
+        // wiki Critter_Safari, checked 2026-12-08; tags from Constants.ShardNames
+        CritterSafariBiomes.ShardsByTask[CritterSafariBiomes.Cavern].Should().BeEquivalentTo(
+            ["SHARD_CAVERNFISH", "SHARD_FLITTER", "SHARD_SHYWORM", "SHARD_DRIFTLING", "SHARD_CHUCKWALLA", "SHARD_ROCKMITE",
+             "SHARD_SCRAPPY", "SHARD_SNOOZLE", "SHARD_GEMZIE"]);
+        CritterSafariBiomes.ShardsByTask[CritterSafariBiomes.Forest].Should().BeEquivalentTo(
+            ["SHARD_FOXTROT", "SHARD_BLUEBIRD", "SHARD_HONEYBUG", "SHARD_TREEFROG", "SHARD_WOODCHUCKER", "SHARD_FLUFFLING",
+             "SHARD_HIDEONFLOOR", "SHARD_PARAKEET", "SHARD_MACAW"]);
+        CritterSafariBiomes.ShardsByTask[CritterSafariBiomes.Haunted].Should().BeEquivalentTo(
+            ["SHARD_AREITA", "SHARD_BLOODBAT", "SHARD_DUPLICO", "SHARD_GAZER", "SHARD_LITTERBUG", "SHARD_SOLSNATCHER",
+             "SHARD_GIMMIEGOLD", "SHARD_HIDEONWALL", "SHARD_HIDEYHO", "SHARD_DOOMSPIRAL"]);
+        CritterSafariBiomes.ShardsByTask[CritterSafariBiomes.Icy].Should().BeEquivalentTo(
+            ["SHARD_STRONGARM", "SHARD_TEPID", "SHARD_POLARIS", "SHARD_SHUDDERSQUID", "SHARD_BILLYGOAT", "SHARD_MANTIS_SHRIMP",
+             "SHARD_NOZZLENOSE", "SHARD_TROODON", "SHARD_WUMPA"]);
+        foreach (var (biome, shards) in CritterSafariBiomes.ShardsByTask)
+            Method(biome).GetDetectionSignature().DetectionItems.Should().BeEquivalentTo(shards);
     }
 
     [TestCase("SHARD_HIDEONWALL", "Critter Safari: Haunted")]
@@ -282,9 +346,9 @@ public class HuntingGapTasksTests
         Name("Spring Depths", new() { { "SHARD_SPRAWL", 2 }, { "SHARD_HAGGARD", 5 } }).Should().Be("Torrhus Sea Creatures (Hunting)");
         Name("Spring Depths", new() { { "SHARD_SOLAR", 5 }, { "SHARD_EMBER", 2 } }).Should().Be("Spring Critters (Hunting)");
         Name("Spring Shallows", new() { { "HELIX_LOG", 300 }, { "ENCHANTED_HELIX_LOG", 20 } }).Should().Be("Helix Foraging");
-        // the exclusive drops only add weight to a period that holds a shard; without one the fishing stays Helix Foraging
+        // Shards distinguish the hunting variant. The exclusive loot proves rod fishing in both cases.
         Name("Spring Shallows", new() { { "SHARD_HAGGARD", 1 }, { "SUBLIME_SILK", 1 }, { "HELIX_LOG", 20_000 } }).Should().Be("Torrhus Sea Creatures (Hunting)");
-        Name("Spring Shallows", new() { { "SUBLIME_SILK", 1 }, { "HELIX_LOG", 100 } }).Should().Be("Helix Foraging");
+        Name("Spring Shallows", new() { { "SUBLIME_SILK", 1 }, { "HELIX_LOG", 100 } }).Should().Be("Torrhus Fishing");
     }
 
     [Test]
@@ -340,11 +404,53 @@ public class HuntingGapTasksTests
         Registry.GetByName("Torrhus Springs (Hunting)").Should().BeNull("renamed to Spring Critters (Hunting)");
     }
 
-    [Test]
-    public void DiveGhast_WinsItsShard_CrimsonIsleMobsKeepTheRest()
+    [TestCase("The Wasteland")]
+    [TestCase("Forgotten Skull")]
+    [TestCase("Crimson Isle")]
+    public void DiveGhast_WinsItsShard_CrimsonIsleMobsKeepTheRest(string zone)
     {
-        Name("The Wasteland", new() { { "SHARD_DIVE_GHAST", 1 }, { "GHAST_TEAR", 2 } }).Should().Be("Dive Ghast (Hunting)");
-        Name("The Wasteland", new() { { "ROTTEN_FLESH", 50 }, { "GHAST_TEAR", 2 } }).Should().Be("Crimson Isle Mobs");
+        Name(zone, new() { { "SHARD_DIVE_GHAST", 1 }, { "GHAST_TEAR", 2 } }).Should().Be("Dive Ghast (Hunting)");
+        Name(zone, new() { { "ROTTEN_FLESH", 50 }, { "GHAST_TEAR", 2 } }).Should().Be("Crimson Isle Mobs");
+    }
+
+    /// <summary>
+    /// Over the Wasteland the scoreboard often shows the bare zone "Crimson Isle": 6 of 11 shard periods in 7 days
+    /// (2026-11-30..12-07) went to Crimson Isle Mobs or to no task.
+    /// </summary>
+    [Test]
+    public void DiveGhast_ProductionPeriodsAtTheBareCrimsonIsleZone()
+    {
+        Name("Crimson Isle", new() { { "GHAST_TEAR", 52 }, { "SULPHUR_ORE", 1 }, { "SHARD_DIVE_GHAST", 3 } })
+            .Should().Be("Dive Ghast (Hunting)");
+        Name("Crimson Isle", new() { { "SHARD_DIVE_GHAST", 1 }, { "PORK", 16 }, { "GHAST_TEAR", 2 } })
+            .Should().Be("Dive Ghast (Hunting)");
+    }
+
+    /// <summary>
+    /// Away from the Wasteland a Dive Ghast shard is no catch (Hunting Box withdrawal, trade, missed purchase): its value
+    /// must not take the period away from the activity done there.
+    /// </summary>
+    [Test]
+    public void DiveGhast_ShardsAtOtherCrimsonZones_DoNotTakeThePeriod()
+    {
+        Name("Stronghold", new() { { "MAGMA_FISH", 300 }, { "LUMP_OF_MAGMA", 40 }, { "SHARD_DIVE_GHAST", 2 } })
+            .Should().NotBe("Dive Ghast (Hunting)");
+        Name("Dragontail", new() { { "ROTTEN_FLESH", 200 }, { "GHAST_TEAR", 10 }, { "SHARD_DIVE_GHAST", 4 } })
+            .Should().Be("Crimson Isle Mobs");
+        Name("Scarleton", new() { { "SHARD_DIVE_GHAST", 64 } }).Should().NotBe("Dive Ghast (Hunting)");
+    }
+
+    /// <summary>
+    /// The public page showed no drops and 0 coins/h: below 3 contributors the estimate and the drop list fall back to
+    /// the formula, which was empty.
+    /// </summary>
+    [Test]
+    public void DiveGhast_FormulaFillsThePageWhileCommunityDataIsThin()
+    {
+        var task = Method("Dive Ghast (Hunting)");
+
+        TaskEstimator.FormulaRate(task, Prices).Should().BeApproximately(40 * 141_100, 1);
+        TaskEstimator.BuildDrops(task, null, 0, Prices).Select(d => d.ItemTag).Should().Equal("SHARD_DIVE_GHAST");
     }
 
     [Test]
@@ -394,7 +500,7 @@ public class HuntingGapTasksTests
     public void FishingHuntingVariants_NameTheirZoneShards()
     {
         StepText("Bayou Fishing (Hunting)").Should().Contain("Bayou Sludge");
-        StepText("Crimson Fishing (Hunting)").Should().Contain("Lava Leech");
+        StepText("Crimson Fishing").Should().Contain("Lava Leech");
         StepText("Lotus Atoll").Should().Contain("Net Lotusfish").And.NotContain("fish you catch for Lotusfish");
     }
 

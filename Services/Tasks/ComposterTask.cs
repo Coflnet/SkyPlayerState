@@ -56,5 +56,5 @@ public class ComposterTask : ProfitTask
             Breakdown = breakdown
         };
     }
-    public override string Description => "Composter on the garden island.";
+    public override string Description => "Fill the Composter on your Garden (/warp garden) with the cheapest organic matter and machine fuel from the Bazaar, wait for it to finish and sell the Compost on the Bazaar. It runs on its own while you do something else.";
 }

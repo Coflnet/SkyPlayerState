@@ -51,12 +51,22 @@ public class GearSetupService
     public async Task<TaskGearSetups?> Get(string taskName, CancellationToken cancellationToken = default)
         => (await GetCurrent(cancellationToken)).ByTask.GetValueOrDefault(taskName);
 
+    /// <summary>
+    /// Which events run now: the community rates the setups are built from include their bonuses, so a response may only be
+    /// cached until the next start or end (<see cref="EventStates.NextChangeAt"/>).
+    /// </summary>
+    public Task<EventStates> CurrentEventStates(CancellationToken cancellationToken = default)
+        => estimator.CurrentEventStates(cancellationToken);
+
     /// <summary>Whether <paramref name="taskName"/> is a public method task at all (for 404 slugs).</summary>
     public bool IsKnownTask(string taskName) => GearProfileValidator.IsPublicTask(registry, taskName);
 
     private async Task<CachedResult> GetCurrent(CancellationToken cancellationToken)
     {
-        var priceLookup = await prices.GetPrices(cancellationToken);
+        var priceSet = await prices.GetPriceSet(cancellationToken);
+        if (!priceSet.IsComplete)
+            throw new PricesUnavailableException();
+        var priceLookup = priceSet.Prices;
         var community = await estimator.GetCommunityEstimates(priceLookup, cancellationToken);
         var current = cached;
         if (current != null && ReferenceEquals(current.Source, community))
