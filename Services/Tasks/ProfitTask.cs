@@ -40,20 +40,13 @@ public abstract class ProfitTask
     /// </summary>
     private List<TaskRequirement> SpotRequirements(List<TaskRequirement> hard)
     {
-        if (string.IsNullOrEmpty(Where))
-            return [];
-        return AreaRequirements.ForZone(Where).Where(r => !IsCoveredBy(r, hard)).Select(AsRecommended).ToList();
+        var spot = AreaRequirements.ForZone(Where).Where(r => !IsCoveredBy(r, hard)).ToList();
+        spot.ForEach(r => r.Hard = false);
+        return spot;
     }
 
     private static bool IsCoveredBy(TaskRequirement spot, List<TaskRequirement> hard)
         => hard.Any(r => r.Kind == spot.Kind && r.Key == spot.Key && r.Target >= spot.Target);
-
-    private static TaskRequirement AsRecommended(TaskRequirement requirement)
-    {
-        var copy = requirement.Clone();
-        copy.Hard = false;
-        return copy;
-    }
 
     /// <summary>
     /// <see cref="Execute"/> plus the requirement check against <see cref="TaskParams.ProfileSnapshot"/>: fills

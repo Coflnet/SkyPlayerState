@@ -137,8 +137,8 @@ public class MinisterAvailabilityTests
 
     private readonly TestClock clock = new();
 
-    private CurrentMayorService Service(bool withElectionApi = true)
-        => new(mayorApi.Object, NullLogger<CurrentMayorService>.Instance, clock, withElectionApi ? electionApi.Object : null);
+    private CurrentMayorService Service()
+        => new(mayorApi.Object, NullLogger<CurrentMayorService>.Instance, electionApi.Object, clock);
 
     private void FailingPeriods()
         => electionApi.Setup(a => a.ElectionPeriodRangeGetAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
@@ -259,15 +259,6 @@ public class MinisterAvailabilityTests
         FailingPeriods();
 
         var mayor = await Service().GetCurrentMayorSnapshot();
-
-        mayor.Name.Should().Be("diaz");
-        mayor.Minister.Should().BeNull();
-    }
-
-    [Test]
-    public async Task WithoutElectionApi_TheMinisterIsUnknown()
-    {
-        var mayor = await Service(withElectionApi: false).GetCurrentMayorSnapshot();
 
         mayor.Name.Should().Be("diaz");
         mayor.Minister.Should().BeNull();

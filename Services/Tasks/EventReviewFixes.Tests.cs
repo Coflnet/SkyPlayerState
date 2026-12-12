@@ -79,7 +79,8 @@ public class MayorFreshnessTests
         var answers = new Queue<Func<Task<CoflnetSkyMayorModelsModelCandidate>>>();
         var api = new Mock<Mayor.Client.Api.IMayorApi>();
         api.Setup(a => a.MayorCurrentGetAsync(It.IsAny<int>(), It.IsAny<CancellationToken>())).Returns(() => answers.Dequeue()());
-        return (new CurrentMayorService(api.Object, NullLogger<CurrentMayorService>.Instance, clock), answers, api);
+        return (new CurrentMayorService(api.Object, NullLogger<CurrentMayorService>.Instance,
+            Mock.Of<Mayor.Client.Api.IElectionPeriodsApi>(), clock), answers, api);
     }
 
     [Test]
@@ -201,7 +202,8 @@ public class EventFoldMayorTests
         var api = new Mock<Mayor.Client.Api.IMayorApi>();
         api.Setup(a => a.MayorCurrentGetAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .Returns(new TaskCompletionSource<CoflnetSkyMayorModelsModelCandidate>().Task);
-        var events = new SkyblockEventClock(new CurrentMayorService(api.Object, NullLogger<CurrentMayorService>.Instance));
+        var events = new SkyblockEventClock(new CurrentMayorService(api.Object, NullLogger<CurrentMayorService>.Instance,
+            Mock.Of<Mayor.Client.Api.IElectionPeriodsApi>()));
         var transactions = new Mock<ITransactionService>();
         transactions.Setup(t => t.GetTransactions(It.IsAny<Guid>(), It.IsAny<TimeSpan>(), It.IsAny<DateTime>()))
             .Returns(Task.FromResult<IEnumerable<Transaction>>(new List<Transaction>()));

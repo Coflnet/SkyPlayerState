@@ -705,7 +705,8 @@ public class SkyblockEventClockTests
         answers.Enqueue(Candidate("Diana", "Mythological Ritual"));
         var api = new Moq.Mock<Mayor.Client.Api.IMayorApi>();
         api.Setup(a => a.MayorCurrentGetAsync(Moq.It.IsAny<int>(), Moq.It.IsAny<System.Threading.CancellationToken>())).Returns(() => answers.Dequeue());
-        var mayors = new CurrentMayorService(api.Object, NullLogger<CurrentMayorService>.Instance, clock);
+        var mayors = new CurrentMayorService(api.Object, NullLogger<CurrentMayorService>.Instance,
+            Moq.Mock.Of<Mayor.Client.Api.IElectionPeriodsApi>(), clock);
         var events = new SkyblockEventClock(mayors, clock);
 
         var before = await events.Current();

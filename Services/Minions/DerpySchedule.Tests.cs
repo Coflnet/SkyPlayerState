@@ -88,7 +88,8 @@ public class DerpyScheduleTests
 
     private DerpySchedule Schedule(TimeSpan? cap = null)
         => new(mayorApi.Object, electionApi.Object,
-            new CurrentMayorService(mayorApi.Object, NullLogger<CurrentMayorService>.Instance, clock),
+            new CurrentMayorService(mayorApi.Object, NullLogger<CurrentMayorService>.Instance,
+                Mock.Of<Mayor.Client.Api.IElectionPeriodsApi>(), clock),
             NullLogger<DerpySchedule>.Instance, clock, cap ?? TimeSpan.FromSeconds(5));
 
     private static DateTimeOffset At(int year, int month, int day, int hour = 12, int minute = 0)

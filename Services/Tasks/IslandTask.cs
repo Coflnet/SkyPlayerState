@@ -42,9 +42,8 @@ public abstract class IslandTask : ProfitTask
             var warp = EffectiveWarpCommand;
             if (warp != null)
                 Add($"Type {warp} to get close.", warp);
-            Add(Guide == null
-                ? $"Go do anything profitable on {RegionName} - mining, farming, killing mobs, fishing, whatever this island is for."
-                : Guide, WhereWikiUrl);
+            Add(Guide ?? $"Go do anything profitable on {RegionName} - mining, farming, killing mobs, fishing, whatever this island is for.",
+                WhereWikiUrl);
             Add("We automatically add up the coins from everything you collect while you're there.");
             Add("Check /cofl task again after a while to see your real coins/hour.");
             return steps;

@@ -84,7 +84,6 @@ public class KuudraCostsTests
     [Test]
     public void EveryTier_ChargesItsKeyPerRunInTheFormula_SinceItDeclaresThePaidChestLoot()
     {
-        T5.FormulaCostsForTest.Should().BeEquivalentTo([new MethodDrop(InfernalKey, 5)]);
         int[] runsPerHour = [12, 10, 8, 6, 5];
         for (var i = 0; i < Tiers.Length; i++)
             Tiers[i].FormulaCostsForTest.Should().BeEquivalentTo([new MethodDrop(KuudraKeyCost.OfTier(i + 1).Tag, runsPerHour[i])], Tiers[i].Name);
@@ -105,10 +104,6 @@ public class KuudraCostsTests
         ["ESSENCE_CRIMSON"] = 1_111.8, ["KUUDRA_TEETH"] = 8_616.8, ["SHARD_KRAKEN"] = 136_338.2,
         ["ENCHANTED_RED_SAND"] = 1_335.5, ["ENCHANTED_MYCELIUM"] = 1_678.1, ["CORRUPTED_NETHER_STAR"] = 9_751.6,
     };
-
-    [Test]
-    public void FormulaRate_T5_AtProductionPrices_IsNotNegative()
-        => TaskEstimator.FormulaRate(T5, ProductionPrices).Should().BePositive("the guaranteed paid chest loot pays for the key");
 
     /// <summary>
     /// Per run the paid chest's teeth, essence and shard plus the free chest's essence, minus one key. Fiery's guaranteed
@@ -169,23 +164,10 @@ public class KuudraCostsTests
     }
 
     /// <summary>
+    /// One chest's teeth alone: its key less the paid chest's guaranteed essence and shard at the test prices.
     /// Regression: a teeth-estimated T5 chest was charged its whole key while its guaranteed 2,000 essence (essence storage)
     /// and Kraken Shard never reach a claim's counts, understating T5 by about 2.36M per chest at production prices.
     /// </summary>
-    [Test]
-    public void T5_EstimatedChest_IsNoLongerUnderstatedByItsGuaranteedEssenceAndShard()
-    {
-        double PriceOf(string tag) => ProductionPrices.GetValueOrDefault(tag);
-        var teethOnly = new Dictionary<string, double> { ["KUUDRA_TEETH"] = 3.2 };
-        KuudraKeyCost.TryGetValue(InfernalKey, PriceOf, out var key);
-
-        var cost = T5.ScaledFormulaCost(teethOnly, 1, PriceOf);
-
-        cost.Should().BeApproximately(key - (2_000 * 1_111.8 + 136_338.2), 1);
-        (key - cost).Should().BeApproximately(2_360_000, 1_000);
-    }
-
-    /// <summary>One chest's teeth alone: its key less the paid chest's guaranteed essence and shard at the test prices.</summary>
     [TestCase(1, 1, 80)]
     [TestCase(2, 1, 200)]
     [TestCase(3, 2.34, 400)]

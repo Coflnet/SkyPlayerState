@@ -29,8 +29,8 @@ public class CurrentMayorService
     private DateTimeOffset nextRefresh = DateTimeOffset.MinValue;
     private DateTimeOffset requestsBlockedUntil = DateTimeOffset.MinValue;
 
-    public CurrentMayorService(Mayor.Client.Api.IMayorApi mayorApi, ILogger<CurrentMayorService> logger, TimeProvider time = null,
-        Mayor.Client.Api.IElectionPeriodsApi electionApi = null)
+    public CurrentMayorService(Mayor.Client.Api.IMayorApi mayorApi, ILogger<CurrentMayorService> logger,
+        Mayor.Client.Api.IElectionPeriodsApi electionApi, TimeProvider time = null)
     {
         this.mayorApi = mayorApi;
         this.electionApi = electionApi;
@@ -134,7 +134,7 @@ public class CurrentMayorService
     /// </summary>
     private async Task<(MinisterSnapshot Minister, bool Loaded)> LoadMinister(string mayorName)
     {
-        if (electionApi == null || mayorName == null)
+        if (mayorName == null)
             return (null, true);
         try
         {

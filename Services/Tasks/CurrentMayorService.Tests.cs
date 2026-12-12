@@ -30,7 +30,8 @@ public class CurrentMayorServiceTests
         clock = new();
         answers = new();
         api.Setup(a => a.MayorCurrentGetAsync(It.IsAny<int>(), It.IsAny<CancellationToken>())).Returns(() => answers.Dequeue());
-        service = new CurrentMayorService(api.Object, NullLogger<CurrentMayorService>.Instance, clock);
+        service = new CurrentMayorService(api.Object, NullLogger<CurrentMayorService>.Instance,
+            new Mock<Mayor.Client.Api.IElectionPeriodsApi>().Object, clock);
     }
 
     private static Task<CoflnetSkyMayorModelsModelCandidate> Mayor(string name) =>

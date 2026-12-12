@@ -297,7 +297,7 @@ public class FishingFestivalEvent : SkyblockEvent
             return perkActive ? TaskAvailability.Always : FestivalDayWithoutPerk(mayor);
         if (mayor?.Name == null)
             return new TaskAvailability(true, $"Only possible during {Window}. The current mayor could not be checked.");
-        if (FoxyMaySchedule(mayor))
+        if (mayor.MayScheduleExtraEvent(PerkName))
             return FoxyExtraEvent;
         // without the perk on the mayor the next month only has a festival if the minister grants it
         return new TaskAvailability(false, $"Only possible during {Window}.", perkActive ? NextMonthStart(utcNow) : null);
@@ -310,7 +310,7 @@ public class FishingFestivalEvent : SkyblockEvent
     {
         if (mayor?.Name == null)
             return new TaskAvailability(true, $"Only possible during {Window}. The current mayor could not be checked.");
-        if (FoxyMaySchedule(mayor))
+        if (mayor.MayScheduleExtraEvent(PerkName))
             return FoxyExtraEvent;
         // neither the mayor nor the known minister grants the perk, so no festival runs this month
         if (mayor.Minister != null)
@@ -331,8 +331,6 @@ public class FishingFestivalEvent : SkyblockEvent
         var termEnd = SkyblockCalendar.MayorTermEnd(utcNow);
         return festivalEnd < termEnd ? festivalEnd : termEnd;
     }
-
-    private static bool FoxyMaySchedule(MayorSnapshot mayor) => mayor.MayScheduleExtraEvent(PerkName);
 
     private static DateTime NextMonthStart(DateTime utc)
     {

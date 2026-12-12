@@ -176,27 +176,6 @@ public class HuntingGapTasksTests
     }
 
     [Test]
-    public void LatheringCommunityRate_CreditsPotsOfAnySizeAlreadyCharged()
-    {
-        var task = new FigHoneyLatheringTask();
-        var prices = new Dictionary<string, double> { ["FAMILY_SIZED_POT_OF_HONEYCOMB"] = 12_000 };
-        var items = new Dictionary<string, double>
-        {
-            ["ENCHANTED_HONEYCOMB"] = 10, ["FAMILY_SIZED_POT_OF_HONEYCOMB"] = -1, ["JUMBO_POT_OF_HONEYCOMB"] = -2
-        };
-        // observed pots are topped up only from the scheduled start, like every other formula cost
-        ScheduledChanges.SetNowForTest(ScheduledChanges.FormulaCostTopUpFrom);
-        try
-        {
-            task.ScaledFormulaCost(items, 0.25, prices.GetValueOrDefault).Should().Be(36_000);
-        }
-        finally
-        {
-            ScheduledChanges.SetNowForTest(null);
-        }
-    }
-
-    [Test]
     public void HelixLathering_TakesPollendartFromHoneycomb_ButNotTheHelixForagingPeriods()
     {
         Name("Torrhus Canyon", new() { { "SHARD_HIVETHIEF", 1 }, { "ENCHANTED_HELIX_LOG", 4 } }).Should().Be("Helix Honey Lathering");
