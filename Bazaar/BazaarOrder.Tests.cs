@@ -574,7 +574,8 @@ public class BazaarOrderTests
         ), Times.Once);
         AssertCoalSell();
         Assert.That(3, Is.EqualTo(invokeCount));
-        orderBookApi.Verify(o => o.RemoveOrderAsync("COAL", "5", createTime, 0, default), Times.Once);
+        Mock.Get(args.GetService<BazaarOrderSync>()).Verify(s => s.Claim(args,
+            It.Is<Offer>(o => o.Created == createTime && o.IsSell && o.FilledAmount == 64 && o.ClaimedAmount == 64), true), Times.Once);
     }
     [Test]
     public async Task InstaBuy()
@@ -755,7 +756,8 @@ public class BazaarOrderTests
         orderBookApi.Verify(a => a.RemoveOrderAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), 0, default), Times.Never);
         args.msg.ChatBatch = new() { "[Bazaar] Claimed 633.6 coins from selling 64x Coal at 9.9 each!" };
         await listener.Process(args);
-        orderBookApi.Verify(a => a.RemoveOrderAsync("COAL", "5", created.AddSeconds(1), 0, default), Times.Once);
+        Mock.Get(args.GetService<BazaarOrderSync>()).Verify(s => s.Claim(args,
+            It.Is<Offer>(o => o.IsSell && o.Created == created.AddSeconds(1)), true), Times.Once);
         Assert.That(currentState.BazaarOffers.Single().IsSell, Is.False);
     }
 
@@ -788,12 +790,12 @@ public class BazaarOrderTests
         Assert.That(currentState.BazaarOffers.Single(), Is.SameAs(order));
         Assert.That(order.FilledAmount, Is.EqualTo(1024));
         Assert.That(order.ClaimedAmount, Is.EqualTo(512));
-        sync.Verify(s => s.Claim(args, order), Times.Once);
+        sync.Verify(s => s.Claim(args, order, false), Times.Once);
         orderBookApi.Verify(a => a.RemoveOrderAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), 0, default), Times.Never);
         args.msg.ReceivedAt = args.msg.ReceivedAt.AddSeconds(1);
         await listener.Process(args);
         Assert.That(currentState.BazaarOffers, Is.Empty);
-        orderBookApi.Verify(a => a.RemoveOrderAsync("COAL", "5", created, 0, default), Times.Once);
+        sync.Verify(s => s.Claim(args, order, true), Times.Once);
         orderBookApi.Verify(a => a.AddOrderAsync(It.IsAny<Coflnet.Sky.Bazaar.Client.Model.OrderEntry>(), 0, default), Times.Never,
             "Withdrawing an old fill must not announce a new completion");
     }
@@ -869,7 +871,8 @@ public class BazaarOrderTests
         args.msg.ReceivedAt = observedAt.AddSeconds(5);
         await listener.Process(args);
         Assert.That(currentState.BazaarOffers, Is.Empty);
-        orderBookApi.Verify(a => a.RemoveOrderAsync("GILL_MEMBRANE", "5", order.Created, 0, default), Times.Once);
+        Mock.Get(args.GetService<BazaarOrderSync>()).Verify(s => s.Claim(args,
+            It.Is<Offer>(o => o.Created == order.Created && o.ItemTag == "GILL_MEMBRANE"), true), Times.Once);
     }
 
     [TestCase(false)]
@@ -1008,21 +1011,19 @@ public class BazaarOrderTests
         Assert.That(currentState.BazaarOffers, Is.Empty);
         Assert.That(currentState.ClosedBazaarOffers.Single().ClaimedAmount, Is.Null);
         args.msg.ReceivedAt = claimTime; // The claim upload arrived after the newer empty menu.
-        var calls = new List<string>();
+        var calls = new List<Offer>();
         var sync = new Mock<BazaarOrderSync>(new System.Net.Http.HttpClient());
-        sync.Setup(s => s.Claim(args, order)).Callback(() => {
+        sync.Setup(s => s.Claim(args, order, true)).Callback(() => {
             Assert.That(order.ClaimedAmount, Is.EqualTo(64));
             Assert.That(order.IsExpired, Is.True);
-            calls.Add("claim");
+            calls.Add(order);
         }).Returns(Task.CompletedTask);
         args.AddService(sync.Object);
-        orderBookApi.Setup(a => a.RemoveOrderAsync("COAL", "5", created, 0, default))
-            .Callback(() => calls.Add("delete")).Returns(Task.CompletedTask);
         await listener.Process(args);
-        Assert.That(calls, Is.EqualTo(new[] { "claim", "delete" }));
+        Assert.That(calls, Is.EqualTo(new[] { order }));
         Assert.That(currentState.ClosedBazaarOffers.Single().ClaimedAmount, Is.EqualTo(64));
         await listener.Process(args); // Replayed final chat cannot withdraw the same order again.
-        Assert.That(calls.Count, Is.EqualTo(2));
+        Assert.That(calls.Count, Is.EqualTo(1));
     }
 
     [Test]

@@ -9,7 +9,6 @@ using System.Linq;
 using Newtonsoft.Json;
 using System.Globalization;
 using Coflnet.Sky.EventBroker.Client.Api;
-using Coflnet.Sky.Bazaar.Client.Api;
 using Microsoft.Extensions.Logging;
 
 namespace Coflnet.Sky.PlayerState.Bazaar;
@@ -585,32 +584,28 @@ public class BazaarOrderListener : UpdateListener
 
     private static async Task RegisterUserEvents(UpdateArgs args, Transaction.TransactionType side, int amount, string itemName, long price, Offer order)
     {
-        var scheduleTask = Task.Run(async () =>
-        {
-            var scheduleApi = args.GetService<IScheduleApi>();
-            await scheduleApi.ScheduleUserIdPostAsync(args.msg.UserId, args.msg.ReceivedAt + TimeSpan.FromDays(7), new()
-            {
-                Summary = "Bazaar order expired",
-                Message = $"Your bazaar order for {itemName} expired",
-                Reference = BazaarListener.OrderKey(order),
-                SourceType = "BazaarExpire",
-                SourceSubId = itemName
-            });
-        });
+        await Task.WhenAll(AddOrderToOrderBook(args, itemName, amount, price,
+            side.HasFlag(Transaction.TransactionType.REMOVE), order.Created), ScheduleExpiration());
 
-        var orderBookTask = Task.Run(async () =>
+        async Task ScheduleExpiration()
         {
             try
             {
-                await AddOrderToOrderBook(args, itemName, amount, price, side.HasFlag(Transaction.TransactionType.REMOVE), order.Created);
+                var scheduleApi = args.GetService<IScheduleApi>();
+                await scheduleApi.ScheduleUserIdPostAsync(args.msg.UserId, args.msg.ReceivedAt + TimeSpan.FromDays(7), new()
+                {
+                    Summary = "Bazaar order expired",
+                    Message = $"Your bazaar order for {itemName} expired",
+                    Reference = BazaarListener.OrderKey(order),
+                    SourceType = "BazaarExpire",
+                    SourceSubId = itemName
+                });
             }
             catch (Exception e)
             {
-                args.GetService<ILogger<BazaarOrderListener>>().LogError(e, "Error adding order to order book");
+                args.GetService<ILogger<BazaarOrderListener>>().LogError(e, "Error scheduling Bazaar order expiration");
             }
-        });
-
-        await Task.WhenAll(scheduleTask, orderBookTask);
+        }
     }
 
     private static async Task AddOrderToOrderBook(UpdateArgs args, string itemName, int amount, long price, bool isSell, DateTime? created = null)
@@ -620,7 +615,6 @@ public class BazaarOrderListener : UpdateListener
             if (args.msg.UserId == null || amount == 0)
                 return;
 
-            var orderBookApi = args.GetService<IOrderBookApi>();
             string tag = await GetTagForName(args, itemName);
             if (string.IsNullOrWhiteSpace(tag))
             {
@@ -629,17 +623,17 @@ public class BazaarOrderListener : UpdateListener
                     args.currentState.McInfo.Name, itemName);
                 return;
             }
-            await BazaarOrderSync.Retry(() => orderBookApi.AddOrderAsync(new()
+            var timestamp = created ?? args.msg.ReceivedAt;
+            await args.GetService<BazaarOrderSync>().UpdateOrder(args, "register", tag, timestamp, new()
             {
                 Amount = amount,
                 UserId = args.msg.UserId,
                 ItemId = tag,
                 PricePerUnit = Math.Round((double)price / amount) / 10,
                 IsSell = isSell,
-                Timestamp = created ?? args.msg.ReceivedAt,
+                Timestamp = timestamp,
                 PlayerName = args.currentState.McInfo.Name
-            }), args.GetService<ILogger<BazaarOrderListener>>(), operation: "register", userId: args.msg.UserId, itemTag: tag, created: created ?? args.msg.ReceivedAt);
-            args.GetService<ILogger<BazaarOrderListener>>().LogInformation("Added order to order book for {user} {item} {amount} {price}", args.currentState.McInfo.Name, tag, amount, price);
+            });
         }
         catch (Exception e)
         {
@@ -728,11 +722,10 @@ public class BazaarOrderListener : UpdateListener
         if (order.ClaimedAmount >= order.Amount || order.ClosedAt.HasValue && order.ClaimedAmount >= order.FilledAmount)
         {
             BazaarListener.RetainClosedOrder(args.currentState, order, args.msg.ReceivedAt);
-            // Post the final cumulative quantity before deleting the live order. A missing order is not claim evidence.
+            // Keep the final cumulative quantity and the removal together across retries.
             if (!string.IsNullOrEmpty(args.msg.UserId))
-                await args.GetService<BazaarOrderSync>().Claim(args, order);
+                await args.GetService<BazaarOrderSync>().Claim(args, order, removeAfter: true);
             args.currentState.BazaarOffers.Remove(order);
-            await RemoveOrderFromBook(args, order);
             await BazaarOrderLifecycle.EmitResolved(args, order, BazaarOrderLifecycleEvent.SourceChatClaim, BazaarOrderLifecycleEvent.StateClosed);
         }
         else
@@ -763,8 +756,7 @@ public class BazaarOrderListener : UpdateListener
                     args.currentState.McInfo.Name, order.ItemName);
                 return;
             }
-            await BazaarOrderSync.Retry(() => args.GetService<IOrderBookApi>().RemoveOrderAsync(tag, args.msg.UserId, order.Created),
-                args.GetService<ILogger<BazaarOrderListener>>(), operation: "remove", userId: args.msg.UserId, itemTag: tag, created: order.Created);
+            await args.GetService<BazaarOrderSync>().UpdateOrder(args, "remove", tag, order.Created);
         }
         catch (Exception e)
         {
@@ -793,16 +785,11 @@ public class BazaarOrderListener : UpdateListener
 
         try
         {
-            var orderApi = args.GetService<IOrderBookApi>();
-            await BazaarOrderSync.Retry(() => orderApi.AddOrderAsync(new() {
+            await args.GetService<BazaarOrderSync>().UpdateOrder(args, "confirm", tag, order.Created, new() {
                 ItemId = tag, UserId = args.msg.UserId, PlayerName = args.currentState.McInfo.Name,
                 IsSell = order.IsSell, Timestamp = order.Created, Amount = (int)order.Amount,
                 Filled = (int)order.Amount, PricePerUnit = order.PricePerUnit
-            }), args.GetService<ILogger<BazaarOrderListener>>(), operation: "confirm", userId: args.msg.UserId, itemTag: tag, created: order.Created);
-            if (remove)
-                await BazaarOrderSync.Retry(() => orderApi.RemoveOrderAsync(tag, args.msg.UserId, order.Created),
-                    args.GetService<ILogger<BazaarOrderListener>>(), operation: "remove", userId: args.msg.UserId, itemTag: tag, created: order.Created);
-            args.GetService<ILogger<BazaarOrderListener>>().LogInformation("Updated filled order in order book for {user} {item} {amount} {price}", args.currentState.McInfo.Name, tag, order.Amount, order.PricePerUnit);
+            }, removeAfter: remove);
         }
         catch (Exception e)
         {

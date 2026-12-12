@@ -74,7 +74,11 @@ public class Startup
             services.AddHostedService<MigrationService>();
         }
         else
+        {
+            services.AddSingleton<BazaarOrderDispatch>();
+            services.AddHostedService<BazaarOrderDispatchWorker>();
             services.AddHostedService(p => p.GetRequiredService<PlayerStateBackgroundService>());
+        }
         services.AddSingleton<PlayerDataDeletionService>();
         services.AddSingleton<IAchievementService, AchievementService>();
         services.AddJaeger(Configuration, 0.001);
@@ -145,8 +149,10 @@ public class Startup
         }
         services.AddSingleton<IBaseApi>(sp => new BaseApi(Configuration["PROXY_BASE_URL"]));
         services.AddSingleton<IProxyApi>(sp => new ProxyApi(Configuration["PROXY_BASE_URL"]));
-        services.AddHttpClient<Bazaar.BazaarOrderSync>(client =>
-            client.BaseAddress = new Uri(Configuration["BAZAAR_BASE_URL"]!.TrimEnd('/') + "/"));
+        services.AddHttpClient(nameof(BazaarOrderSync), client =>
+            client.BaseAddress = new Uri(Configuration["BAZAAR_BASE_URL"]!.TrimEnd('/') + "/"))
+            .AddTypedClient((client, sp) => sp.GetService<BazaarOrderDispatch>() is { } dispatch
+                ? new BazaarOrderSync(client, dispatch.Publish) : new BazaarOrderSync(client));
         services.AddSingleton<IOrderBookApi>(sp => new OrderBookApi(Configuration["BAZAAR_BASE_URL"]));
         services.AddSingleton<Sky.Bazaar.Client.Api.IBazaarApi>(sp => new Sky.Bazaar.Client.Api.BazaarApi(Configuration["BAZAAR_BASE_URL"]));
         services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(Configuration["REDIS_HOST"]));
@@ -221,6 +227,9 @@ public class Startup
         services.AddSingleton<Services.Gear.GearModelService>();
         services.AddHostedService<Services.Gear.GearModelRefresher>();
         services.AddHostedService<Tasks.TaskAggregateFlusher>();
+        services.AddSingleton<Tasks.PeriodQueue>();
+        if (Configuration["MIGRATOR"] != "true")
+            services.AddHostedService(p => p.GetRequiredService<Tasks.PeriodQueue>());
         services.AddHostedService<Tasks.CopperValueRefresher>();
         // exports whether SkyBlock is in maintenance, when no updates can arrive (consume-rate alerts gate on it)
         services.AddHttpClient(Services.SkyblockStatusMonitor.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(10));

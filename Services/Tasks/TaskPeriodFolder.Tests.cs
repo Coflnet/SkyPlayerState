@@ -369,6 +369,8 @@ public class TaskPeriodFolderLateRewardTests
         public FakeAggregates(TaskPlayerStatRow existing) : base(new Moq.Mock<global::Cassandra.ISession>().Object,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<TaskAggregateService>.Instance)
             => Stored = existing;
+        public override System.Threading.Tasks.Task AddRealized(string playerUuid, string task, DateTime foldTime, long value)
+            => System.Threading.Tasks.Task.CompletedTask;
         public override Task<TaskPlayerStatRow> GetPlayerStat(string playerUuid, string task) => Task.FromResult(Stored);
         public override Task UpsertPlayerStat(TaskPlayerStatRow row)
         {

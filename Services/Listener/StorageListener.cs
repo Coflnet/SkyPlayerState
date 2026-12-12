@@ -58,7 +58,7 @@ public class StorageListener : UpdateListener
         // Only listed partitions remain discoverable for account deletion after a switch.
         var id = state.ExtractedInfo.CurrentProfileId;
         var capturedName = ProfileSwitchListener.ParseTabProfileName(args.msg.Tab ?? []);
-        return capturedName != null && state.Profiles.Any(p => p.Uuid == id && string.Equals(p.Name, capturedName, StringComparison.OrdinalIgnoreCase))
+        return capturedName != null && state.Profiles?.Any(p => p.Uuid == id && string.Equals(p.Name, capturedName, StringComparison.OrdinalIgnoreCase)) == true
             ? id : Guid.Empty;
     }
 

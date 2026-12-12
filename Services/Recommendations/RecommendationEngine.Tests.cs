@@ -18,6 +18,9 @@ public class RecommendationEngineTests
         var failing = new StubProvider(Kind("broken")) { Body = (_, _) => throw new InvalidOperationException("boom") };
         var healthy = new StubProvider(Kind("ok")).Returning(Item("ok", "a"));
         var (engine, _, _, _) = Engine(failing, healthy);
+        var failures = RecommendationTelemetry.ProviderDuration.WithLabels(nameof(StubProvider), ProviderStates.Failed);
+        var successes = RecommendationTelemetry.ProviderDuration.WithLabels(nameof(StubProvider), ProviderStates.Ok);
+        var (failedBefore, okBefore) = (failures.Count, successes.Count);
 
         var plan = await engine.GetPlan(Player, default);
 
@@ -26,6 +29,8 @@ public class RecommendationEngineTests
         status.State.Should().Be(ProviderStates.Failed);
         status.Error.Should().Contain("boom");
         plan.ProviderStatus.Single(s => s.Kinds.Contains("ok")).State.Should().Be(ProviderStates.Ok);
+        failures.Count.Should().BeGreaterThan(failedBefore);
+        successes.Count.Should().BeGreaterThan(okBefore);
     }
 
     [Test]
@@ -35,6 +40,8 @@ public class RecommendationEngineTests
         var healthy = new StubProvider(Kind("ok")).Returning(Item("ok", "a"));
         var (engine, _, _, _) = Engine(hanging, healthy);
         engine.ProviderTimeout = TimeSpan.FromMilliseconds(200);
+        var timeouts = RecommendationTelemetry.ProviderDuration.WithLabels(nameof(StubProvider), ProviderStates.Timeout);
+        var countBefore = timeouts.Count;
 
         var watch = Stopwatch.StartNew();
         var plan = await engine.GetPlan(Player, default);
@@ -42,6 +49,7 @@ public class RecommendationEngineTests
         watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(5));
         plan.ProviderStatus.Single(s => s.Kinds.Contains("slow")).State.Should().Be(ProviderStates.Timeout);
         plan.Checklist.Select(i => i.Id).Should().Equal("ok:a");
+        timeouts.Count.Should().BeGreaterThan(countBefore);
     }
 
     [Test]

@@ -31,6 +31,8 @@ public class EventCaptureFoldTests
     private class FakeAggregates : TaskAggregateService
     {
         public FakeAggregates() : base(new Moq.Mock<global::Cassandra.ISession>().Object, NullLogger<TaskAggregateService>.Instance) { }
+        public override System.Threading.Tasks.Task AddRealized(string playerUuid, string task, DateTime foldTime, long value)
+            => System.Threading.Tasks.Task.CompletedTask;
         public override Task<TaskPlayerStatRow> GetPlayerStat(string playerUuid, string task) => Task.FromResult<TaskPlayerStatRow>(null);
         public override Task UpsertPlayerStat(TaskPlayerStatRow row) => Task.CompletedTask;
 

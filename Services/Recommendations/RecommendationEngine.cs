@@ -387,7 +387,10 @@ public class RecommendationEngine
         Dictionary<string, SuppressedRecommendation> hidden, TimeSpan budget, CancellationToken ct)
     {
         if (provider.Kinds.All(k => hidden.ContainsKey(k.Kind)))
+        {
+            RecommendationTelemetry.ProviderDuration.WithLabels(Name(provider), ProviderStates.Skipped).Observe(0);
             return Task.FromResult(ProviderRun.Without(provider, ProviderStates.Skipped, null, 0));
+        }
         return Run(provider, ctx, budget, ct);
     }
 
@@ -397,6 +400,7 @@ public class RecommendationEngine
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(budget);
         var scoped = ctx.WithTaskList(provider.Kinds.Any(k => k.NeedsTaskList));
+        ProviderRun run;
         try
         {
             // Task.Run: a provider that blocks before its first await must not stall the others. Waiting on the
@@ -406,18 +410,25 @@ public class RecommendationEngine
             // a provider that returns on the very cancellation that expired the budget still timed out
             if (timeout.IsCancellationRequested && !ct.IsCancellationRequested)
                 throw new OperationCanceledException(timeout.Token);
-            return ProviderRun.Ok(provider, OwnItems(provider, items, ctx.Now), watch.ElapsedMilliseconds);
+            run = ProviderRun.Ok(provider, OwnItems(provider, items, ctx.Now), watch.ElapsedMilliseconds);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             logger.LogWarning("Recommendation provider {Provider} timed out for {Player}", Name(provider), ctx.PlayerName);
-            return ProviderRun.Without(provider, ProviderStates.Timeout, "timed out", watch.ElapsedMilliseconds);
+            run = ProviderRun.Without(provider, ProviderStates.Timeout, "timed out", watch.ElapsedMilliseconds);
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (OperationCanceledException)
+        {
+            RecommendationTelemetry.ProviderDuration.WithLabels(Name(provider), "canceled").Observe(watch.Elapsed.TotalSeconds);
+            throw;
+        }
+        catch (Exception e)
         {
             logger.LogError(e, "Recommendation provider {Provider} failed for {Player}", Name(provider), ctx.PlayerName);
-            return ProviderRun.Without(provider, ProviderStates.Failed, e.Message, watch.ElapsedMilliseconds);
+            run = ProviderRun.Without(provider, ProviderStates.Failed, e.Message, watch.ElapsedMilliseconds);
         }
+        RecommendationTelemetry.ProviderDuration.WithLabels(run.Status.Provider, run.Status.State).Observe(watch.Elapsed.TotalSeconds);
+        return run;
     }
 
     /// <summary>Drops items without an id or of a kind the provider does not own.</summary>

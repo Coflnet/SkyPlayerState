@@ -220,10 +220,11 @@ public class GearObservationTests
     {
         public List<(GearObservation Observation, string? Json)> Written = new();
         public List<string> Deleted = new();
+        public Task WriteCompletion = Task.CompletedTask;
         public Task Write(GearObservation observation, string? gearJson, int ttlSeconds)
         {
             Written.Add((observation, gearJson));
-            return Task.CompletedTask;
+            return WriteCompletion;
         }
         public Task DeletePlayer(string playerKey)
         {
@@ -262,6 +263,23 @@ public class GearObservationTests
     }
 
     [Test]
+    public async Task Service_RecordAsyncAwaitsTheStoreAndPropagatesItsFailure()
+    {
+        var (service, store) = Service();
+        using var lifetime = service;
+        var write = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        store.WriteCompletion = write.Task;
+
+        var record = service.RecordAsync(Input());
+        store.Written.Should().ContainSingle();
+        service.Pending.Should().Be(0);
+        record.IsCompleted.Should().BeFalse();
+        write.SetException(new InvalidOperationException("store write failed"));
+
+        await FluentActions.Awaiting(() => record).Should().ThrowAsync<InvalidOperationException>().WithMessage("store write failed");
+    }
+
+    [Test]
     public void Options_NeedNoConfig()
     {
         var options = GearObservationOptions.From(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
@@ -290,6 +308,7 @@ public class GearObservationTests
         await service.DeletePlayer(Guid.Parse(Player));
 
         await service.Write(queued);
+        await service.RecordAsync(Input());
         service.Record(Input());
         await Drain(service);
 

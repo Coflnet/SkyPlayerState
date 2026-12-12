@@ -1,6 +1,5 @@
 using System.Linq;
 using System.Threading.Tasks;
-using Cassandra.Data.Linq;
 
 namespace Coflnet.Sky.PlayerState.Services;
 
@@ -8,16 +7,18 @@ public class SkillListener : UpdateListener
 {
     public override async Task Process(UpdateArgs args)
     {
-        if (args.msg.Chest.Name == null || args.msg.Chest.Name != "Your Skills")
+        if (args.msg.Chest?.Name != "Your Skills")
             return;
-        if (!ReceivedAtGuard.TryClaim(args, ReceivedAtGuard.Skills))
+        var receivedAt = args.msg.ReceivedAt;
+        if (receivedAt != default && args.currentState.DataReceivedAt?.TryGetValue(ReceivedAtGuard.Skills, out var savedAt) == true && receivedAt < savedAt)
             return;
-        var items = args.msg.Chest.Items;
-        System.Collections.Generic.List<SkillService.Skill> skills = ParseSkills(items);
-        foreach (var skill in skills)
-        {
-            await args.GetService<SkillService>().StoreSkill(args.currentState.McInfo.Uuid, skill.Name, skill.Level);
-        }
+        var skills = ParseSkills(args.msg.Chest.Items);
+        if (skills.Count == 0)
+            return;
+
+        await args.GetService<SkillService>().StoreSkills(args.currentState.McInfo.Uuid, skills);
+        // The state lock is held for this listener. A failed batch must leave the guard ready for a retry.
+        ReceivedAtGuard.TryClaim(args, ReceivedAtGuard.Skills);
     }
 
     public System.Collections.Generic.List<SkillService.Skill> ParseSkills(System.Collections.Generic.List<Models.Item> items)

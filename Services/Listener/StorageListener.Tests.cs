@@ -40,6 +40,9 @@ public class StorageListenerTests
         state.DataReceivedAt[ReceivedAtGuard.ProfileSwitch] = now.AddSeconds(-1);
         var args = new MockedUpdateArgs { currentState = state,
             msg = new UpdateMessage { Kind = UpdateMessage.UpdateKind.INVENTORY, ReceivedAt = now, UserId = "1", Tab = ["Profile: Apple"] } };
+        state.Profiles = null!;
+        StorageListener.StorageProfile(args).Should().BeEmpty();
+        state.Profiles = [];
         StorageListener.StorageProfile(args).Should().BeEmpty();
         state.Profiles.Add(new() { Uuid = profile, Name = "Apple" });
         StorageListener.StorageProfile(args).Should().Be(profile);

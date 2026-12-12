@@ -1379,7 +1379,7 @@ public class CollectionListener : UpdateListener
             FoldSkippedNoPricesCounter.Inc();
             return;
         }
-        await args.GetService<Tasks.TaskPeriodFolder>().FoldLateReward(period, args.currentState, cleanPrices);
+        await args.GetService<Tasks.PeriodQueue>().Enqueue(period, args.currentState, lateReward: true);
     }
 
     internal const string AlphaFooter = "alpha.hypixel.net";
@@ -1967,7 +1967,7 @@ public class CollectionListener : UpdateListener
             await args.GetService<TrackedProfitService>().AddPeriod(period);
             try
             {
-                await args.GetService<MethodAggregateService>().RecordPeriod(period);
+                await args.GetService<Tasks.PeriodQueue>().Enqueue(period);
             }
             catch (Exception ex)
             {
@@ -2081,7 +2081,7 @@ public class CollectionListener : UpdateListener
             Logger.LogWarning("Not folding {task} of {player}: no prices available", flush.DetectedTask, flush.PlayerUuid);
             return cleanPrices;
         }
-        await args.GetService<Tasks.TaskPeriodFolder>().Fold(flush, args.currentState, cleanPrices);
+        await args.GetService<Tasks.PeriodQueue>().Enqueue(flush, args.currentState);
         return cleanPrices;
     }
 

@@ -1,6 +1,8 @@
 #nullable disable
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using AwesomeAssertions;
 using Cassandra;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -58,14 +60,65 @@ public class CassandraPlacedMinionStoreTests
         var batch = executed.OfType<BatchStatement>().Single();
         batch.ConsistencyLevel.Should().Be(ConsistencyLevel.LocalQuorum);
         batch.BatchType.Should().Be(BatchType.Unlogged);
-        StatementCount(batch).Should().Be(2);
+        Statements(batch).Should().HaveCount(2);
     }
 
     /// <summary>The statements of a batch are only exposed internally.</summary>
-    private static int StatementCount(BatchStatement batch)
+    private static SimpleStatement[] Statements(BatchStatement batch)
     {
         var queries = typeof(BatchStatement).GetProperty("Queries", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
-        return ((System.Collections.IEnumerable)queries.GetValue(batch)).Cast<object>().Count();
+        return ((System.Collections.IEnumerable)queries.GetValue(batch)).Cast<SimpleStatement>().ToArray();
+    }
+
+    [Test]
+    public async Task WriteTimeout_RetriesBothStatementsWithTheOriginalTimestampAndRemainingTtl()
+    {
+        var (real, writes) = StoreRecordingBatches(attempt => attempt == 1 ? WriteTimeout() : null);
+        var minion = Minion() with { Position = new MinionPosition(1, 2, 3) };
+
+        await real.Record(Profile, minion);
+
+        writes.Should().HaveCount(2).And.OnlyContain(b => b.ConsistencyLevel == ConsistencyLevel.LocalQuorum);
+        var original = Statements(writes[0]);
+        var retry = Statements(writes[1]);
+        var timestamp = (minion.SeenAt - DateTime.UnixEpoch).Ticks / 10;
+        retry.Should().HaveCount(2).And.OnlyContain(s => s.QueryValues.Contains(timestamp));
+        retry[1].QueryValues.Should().Equal(original[1].QueryValues);
+        retry[0].QueryValues[..^2].Should().Equal(original[0].QueryValues[..^2]);
+        ((int)retry[0].QueryValues[^2]).Should().BeInRange(1, CassandraPlacedMinionStore.TtlSeconds - 1);
+    }
+
+    [TestCase(true, 2)]
+    [TestCase(false, 1)]
+    public async Task Record_StopsAfterOneTimeoutRetryOrOnAnInvalidQuery(bool timeout, int attempts)
+    {
+        Exception failure = timeout ? WriteTimeout() : new InvalidQueryException("invalid write");
+        var (real, writes) = StoreRecordingBatches(_ => failure);
+
+        var act = () => real.Record(Profile, Minion());
+
+        (await act.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(failure);
+        writes.Should().HaveCount(attempts);
+    }
+
+    private static WriteTimeoutException WriteTimeout() => new(ConsistencyLevel.LocalQuorum, 1, 2, "UNLOGGED_BATCH");
+
+    private (CassandraPlacedMinionStore Store, List<BatchStatement> Writes) StoreRecordingBatches(Func<int, Exception> failure)
+    {
+        var writes = new List<BatchStatement>();
+        var session = new Mock<ISession>();
+        session.SetupGet(s => s.Cluster).Returns(cluster);
+        session.SetupGet(s => s.BinaryProtocolVersion).Returns(4);
+        session.Setup(s => s.ExecuteAsync(It.IsAny<BatchStatement>(), "default")).Returns<IStatement, string>((statement, _) =>
+        {
+            writes.Add((BatchStatement)statement);
+            return failure(writes.Count) is { } e ? Task.FromException<RowSet>(e) : Task.FromResult(new RowSet());
+        });
+        return (new CassandraPlacedMinionStore(session.Object, NullLogger<CassandraPlacedMinionStore>.Instance)
+        {
+            CreateTableIfMissing = () => Task.CompletedTask,
+            ColumnExists = _ => Task.FromResult(true)
+        }, writes);
     }
 
     [Test]

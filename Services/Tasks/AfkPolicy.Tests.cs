@@ -180,6 +180,8 @@ public class AfkPolicyFoldTests
         public TaskPlayerStatRow Stored;
         public FakeAggregates() : base(new Moq.Mock<global::Cassandra.ISession>().Object,
             NullLogger<TaskAggregateService>.Instance) { }
+        public override System.Threading.Tasks.Task AddRealized(string playerUuid, string task, DateTime foldTime, long value)
+            => System.Threading.Tasks.Task.CompletedTask;
         public override Task<TaskPlayerStatRow> GetPlayerStat(string playerUuid, string task)
             => System.Threading.Tasks.Task.FromResult(Stored);
         public override System.Threading.Tasks.Task UpsertPlayerStat(TaskPlayerStatRow row)

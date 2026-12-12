@@ -1,3 +1,4 @@
+using System.Threading;
 using System.Threading.Tasks;
 using Cassandra;
 using Coflnet.Sky.PlayerState.Tests;
@@ -6,6 +7,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using AwesomeAssertions;
@@ -22,12 +24,7 @@ public class RecipeUpdateTests
     [TestCase(true, "www.hypixel.net", 1)]
     public async Task FeaturedShopOnlySavesOnMainNetwork(bool alpha, string? footer, int expectedWrites)
     {
-        var builder = WebApplication.CreateBuilder();
-        builder.Logging.ClearProviders();
-        await using var app = builder.Build();
-        app.MapGet("/api/profile/{uuid}/current", () => "{}");
-        app.Urls.Add("http://127.0.0.1:0");
-        await app.StartAsync();
+        await using var app = await StartProfileServer();
         using var cluster = Cluster.Builder().AddContactPoint("127.0.0.1").Build();
         var session = RecordingSession(cluster);
         var args = FeaturedShopArgs(alpha, footer, session.Object, app.Urls.Single());
@@ -35,6 +32,101 @@ public class RecipeUpdateTests
         await new RecipeUpdate().Process(args);
 
         session.Verify(s => s.ExecuteAsync(It.IsAny<IStatement>(), It.IsAny<string>()), Times.Exactly(expectedWrites));
+    }
+
+    [Test]
+    public async Task ReusesTheCheckOnlyForTheSamePlayerAndProfileSession()
+    {
+        var calls = new ConcurrentQueue<(string, string)>();
+        await using var app = await StartProfileServer((uuid, profile, _) =>
+        {
+            calls.Enqueue((uuid, profile));
+            return Task.FromResult("{}");
+        });
+        using var cluster = Cluster.Builder().AddContactPoint("127.0.0.1").Build();
+        var session = RecordingSession(cluster);
+        var args = FeaturedShopArgs(false, null, session.Object, app.Urls.Single());
+        var listener = new RecipeUpdate();
+        var player = args.currentState.McInfo.Uuid;
+        var profile = Guid.NewGuid();
+        var nextProfile = Guid.NewGuid();
+        var nextPlayer = Guid.NewGuid();
+        var receivedAt = DateTime.UtcNow.AddSeconds(-5);
+        args.currentState.ExtractedInfo.CurrentProfileId = profile;
+        args.msg.ReceivedAt = receivedAt;
+        await listener.Process(args);
+
+        args.msg.Chest.Name = "Another shop";
+        await listener.Process(args);
+
+        args.msg.Chest.Name = "A third shop";
+        args.currentState.McInfo.Uuid = nextPlayer;
+        await listener.Process(args);
+
+        args.msg.Chest.Name = "A shop opened before the switch";
+        args.currentState.McInfo.Uuid = player;
+        args.currentState.ExtractedInfo.CurrentProfileId = nextProfile;
+        args.currentState.DataReceivedAt[ReceivedAtGuard.ProfileSwitch] = receivedAt.AddSeconds(1);
+        await listener.Process(args);
+
+        args.msg.Chest.Name = "A shop opened after the switch";
+        args.msg.ReceivedAt = receivedAt.AddSeconds(2);
+        await listener.Process(args);
+
+        args.msg.Chest.Name = "A shop opened after switching back";
+        args.currentState.ExtractedInfo.CurrentProfileId = profile;
+        args.currentState.DataReceivedAt[ReceivedAtGuard.ProfileSwitch] = receivedAt.AddSeconds(3);
+        args.msg.ReceivedAt = receivedAt.AddSeconds(4);
+        await listener.Process(args);
+
+        calls.Should().Equal((player.ToString("N"), profile.ToString("N")), (nextPlayer.ToString("N"), profile.ToString("N")),
+            (player.ToString("N"), nextProfile.ToString("N")), (player.ToString("N"), profile.ToString("N")));
+        session.Verify(s => s.ExecuteAsync(It.IsAny<IStatement>(), It.IsAny<string>()), Times.Exactly(5));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task AStalledCheckReturnsWithoutWritingAndIsRemembered(bool stallProfile)
+    {
+        var profileCalls = 0;
+        await using var app = await StartProfileServer(async (_, _, cancellation) =>
+        {
+            Interlocked.Increment(ref profileCalls);
+            if (stallProfile)
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellation);
+            return "{}";
+        });
+        using var cluster = Cluster.Builder().AddContactPoint("127.0.0.1").Build();
+        var session = RecordingSession(cluster);
+        var args = FeaturedShopArgs(false, null, session.Object, app.Urls.Single());
+        args.currentState.ExtractedInfo.CurrentProfileId = Guid.NewGuid();
+        var prices = new Mock<Api.Client.Api.IPricesApi>();
+        var stalled = new TaskCompletionSource<Dictionary<string, List<Api.Client.Model.SaveAuction>>>();
+        prices.Setup(p => p.ApiProfileItemsPostAsync(It.IsAny<Api.Client.Model.Member>(), default, It.IsAny<CancellationToken>()))
+            .Returns(stalled.Task);
+        args.AddService(prices.Object);
+        var listener = new RecipeUpdate();
+
+        await listener.Process(args).WaitAsync(TimeSpan.FromSeconds(5));
+        args.msg.Chest.Name = "Another shop";
+        await listener.Process(args).WaitAsync(TimeSpan.FromSeconds(5));
+
+        profileCalls.Should().Be(1);
+        prices.Verify(p => p.ApiProfileItemsPostAsync(It.IsAny<Api.Client.Model.Member>(), default, It.IsAny<CancellationToken>()),
+            stallProfile ? Times.Never() : Times.Once());
+        session.Verify(s => s.ExecuteAsync(It.IsAny<IStatement>(), It.IsAny<string>()), Times.Never);
+    }
+
+    private static async Task<WebApplication> StartProfileServer(Func<string, string, CancellationToken, Task<string>>? fetch = null)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        var app = builder.Build();
+        app.MapGet("/api/profile/{uuid}/{profile}", (string uuid, string profile, CancellationToken cancellation) =>
+            fetch?.Invoke(uuid, profile, cancellation) ?? Task.FromResult("{}"));
+        app.Urls.Add("http://127.0.0.1:0");
+        await app.StartAsync();
+        return app;
     }
 
     private static Mock<ISession> RecordingSession(ICluster cluster)
@@ -51,7 +143,7 @@ public class RecipeUpdateTests
     private static MockedUpdateArgs FeaturedShopArgs(bool alpha, string? footer, ISession session, string profileUrl)
     {
         var prices = new Mock<Api.Client.Api.IPricesApi>();
-        prices.Setup(p => p.ApiProfileItemsPostAsync(It.IsAny<Api.Client.Model.Member>(), default))
+        prices.Setup(p => p.ApiProfileItemsPostAsync(It.IsAny<Api.Client.Model.Member>(), default, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, List<Api.Client.Model.SaveAuction>>
             {
                 ["inventory"] = [new Api.Client.Model.SaveAuction(tag: "STONE", flatNbt: new Dictionary<string, string>())]
@@ -60,7 +152,7 @@ public class RecipeUpdateTests
         items[10] = new Item { Tag = "CROWN_OF_AVARICE", Count = 1, Description = "Cost\n1 Coins\n\nClick to trade!" };
         var args = new MockedUpdateArgs
         {
-            currentState = new StateObject { ExtractedInfo = new ExtractedInfo { OnAlphaNetwork = alpha } },
+            currentState = new StateObject { McInfo = new McInfo { Uuid = Guid.NewGuid() }, ExtractedInfo = new ExtractedInfo { OnAlphaNetwork = alpha } },
             msg = new UpdateMessage { UserId = "synthetic", Scoreboard = footer == null ? null : [footer], Chest = new ChestView { Name = "(1/2) Featured Update Items", Items = items } }
         };
         args.AddService(RecordingRecipeService(session));
@@ -74,12 +166,105 @@ public class RecipeUpdateTests
 
     private static RecipeService RecordingRecipeService(ISession session)
     {
-        // Bypass schema creation; exercise the real Save method against a recording session.
+        // Bypass schema creation to exercise reads and writes against a recording session.
         var recipes = (RecipeService)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(RecipeService));
+        typeof(RecipeService).GetField("recipes", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(recipes, new global::Cassandra.Data.Linq.Table<Recipe>(session));
         var table = new global::Cassandra.Data.Linq.Table<NpcCost>(session);
         typeof(RecipeService).GetField("npcCosts", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(recipes, table);
         typeof(RecipeService).GetField("logger", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(recipes, NullLogger<RecipeService>.Instance);
         return recipes;
+    }
+
+    [Test]
+    public async Task RecipesLoadEveryPageExplicitly()
+    {
+        using var cluster = Cluster.Builder().AddContactPoint("127.0.0.1").Build();
+        var session = RecordingSession(cluster);
+        byte[] next = [1];
+        var firstPage = RecipePage("FIRST", next);
+        var secondPage = RecipePage("SECOND", null);
+        session.Setup(s => s.ExecuteAsync(It.IsAny<IStatement>(), It.IsAny<string>()))
+            .Returns((IStatement statement, string _) =>
+            {
+                statement.AutoPage.Should().BeFalse();
+                statement.PageSize.Should().Be(256);
+                if (statement.PagingState == null)
+                    return Task.FromResult(firstPage);
+                statement.PagingState.Should().Equal(next);
+                return Task.FromResult(secondPage);
+            });
+
+        var result = await RecordingRecipeService(session.Object).GetRecipes();
+
+        result.Select(r => r.Tag).Should().Equal("FIRST", "SECOND");
+        session.Verify(s => s.ExecuteAsync(It.IsAny<IStatement>(), It.IsAny<string>()), Times.Exactly(2));
+    }
+
+    [Test]
+    public async Task ConcurrentReadersRetryOnlyTheTimedOutPage()
+    {
+        using var cluster = Cluster.Builder().AddContactPoint("127.0.0.1").Build();
+        var session = RecordingSession(cluster);
+        var service = RecordingRecipeService(session.Object);
+        var delayed = new TaskCompletionSource<RowSet>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pages = new List<int>();
+        session.Setup(s => s.ExecuteAsync(It.IsAny<IStatement>(), It.IsAny<string>()))
+            .Returns((IStatement statement, string _) =>
+            {
+                // The driver can reuse the same statement on subsequent pages.
+                pages.Add(statement.PagingState?[0] ?? 0);
+                return pages.Count switch
+                {
+                    1 => Task.FromResult(RecipePage("FIRST", [1])),
+                    2 => delayed.Task,
+                    _ => Task.FromResult(RecipePage("SECOND", null))
+                };
+            });
+
+        var first = service.GetRecipes();
+        var second = service.GetRecipes();
+        delayed.SetException(new System.TimeoutException("page timed out"));
+        (await first).Select(r => r.Tag).Should().Equal("FIRST", "SECOND");
+        (await second).Should().BeSameAs(await first);
+        pages.Should().Equal(0, 1, 1);
+    }
+
+    [Test]
+    public async Task FailedLaterRecipePageKeepsLastGoodCache()
+    {
+        using var cluster = Cluster.Builder().AddContactPoint("127.0.0.1").Build();
+        var session = RecordingSession(cluster);
+        var service = RecordingRecipeService(session.Object);
+        var cache = new CraftRecipeCache(service, NullLogger<CraftRecipeCache>.Instance);
+        cache.Add(new Recipe { Tag = "PREVIOUS", Ingredients = [new("INGREDIENT", 1)], ResultCount = 1 });
+        session.SetupSequence(s => s.ExecuteAsync(It.IsAny<IStatement>(), It.IsAny<string>()))
+            .ReturnsAsync(RecipePage("FIRST", [1]))
+            .ThrowsAsync(new System.TimeoutException("read timed out"))
+            .ThrowsAsync(new System.TimeoutException("read timed out again"));
+
+        await cache.LoadInternal();
+
+        cache.Get("PREVIOUS").Should().ContainSingle();
+        cache.Get("FIRST").Should().BeEmpty();
+        session.Verify(s => s.ExecuteAsync(It.IsAny<IStatement>(), It.IsAny<string>()), Times.Exactly(3));
+    }
+
+    private static RowSet RecipePage(string tag, byte[]? pagingState)
+    {
+        var row = new Mock<Row>();
+        row.Setup(r => r.GetValue<string>(0)).Returns(tag);
+        row.Setup(r => r.GetValue<string>(1)).Returns("[{\"Key\":\"INGREDIENT\",\"Value\":1}]");
+        IEnumerable<Row> rows = [row.Object];
+        var page = new Mock<RowSet> { CallBase = true };
+        page.SetupGet(p => p.PagingState).Returns(pagingState!);
+        page.Setup(p => p.GetEnumerator()).Returns(rows.GetEnumerator);
+        page.Object.Columns =
+        [
+            new() { Name = nameof(Recipe.Tag), Type = typeof(string), Index = 0 },
+            new() { Name = nameof(Recipe.Serialized), Type = typeof(string), Index = 1 }
+        ];
+        return page.Object;
     }
 
     [Test]

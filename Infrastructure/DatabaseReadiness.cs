@@ -22,6 +22,11 @@ internal static class DatabaseReadiness
     {
         try
         {
+            if (context.RequestServices.GetService<Bazaar.BazaarOrderDispatch>() is { ProvisioningChecked: false })
+            {
+                context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                return;
+            }
             await CheckAsync(context.RequestServices, context.RequestAborted);
             context.Response.StatusCode = StatusCodes.Status200OK;
         }

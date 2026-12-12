@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Cassandra;
@@ -32,6 +33,15 @@ public class SkillService
     {
         logger.LogInformation("Storing skill {skill} with level {level} for player {player}", skillName, level, playerId);
         await skillTable.Insert(new Skill { Player = playerId, Name = skillName, Level = level }).ExecuteAsync();
+    }
+
+    internal async Task StoreSkills(Guid playerId, IReadOnlyList<Skill> skills)
+    {
+        var batch = skillTable.GetSession().CreateBatch(BatchType.Unlogged);
+        // The last occurrence won when skills were written one by one.
+        foreach (var group in skills.GroupBy(skill => skill.Name))
+            batch.Append(skillTable.Insert(new Skill { Player = playerId, Name = group.Key, Level = group.Last().Level }));
+        await batch.ExecuteAsync();
     }
 
     public async Task<Skill[]> GetSkills(Guid playerId)

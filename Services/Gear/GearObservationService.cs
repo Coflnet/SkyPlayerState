@@ -33,10 +33,11 @@ public class GearObservationOptions
     }
 }
 
-/// <summary>Where the folder sends Folded outcomes; implementations never throw into the caller.</summary>
+/// <summary>Persists gear observations for completed periods.</summary>
 public interface IGearObservationSink
 {
-    void Record(GearFoldInput input);
+    /// <summary>Completes when any observation for the period has been written.</summary>
+    Task RecordAsync(GearFoldInput input);
     /// <summary>Removes the player's observations (player data deletion).</summary>
     Task DeletePlayer(Guid playerUuid);
 }
@@ -48,8 +49,8 @@ public static class GearPlayerKey
 }
 
 /// <summary>
-/// Builds observations (<see cref="GearObservationBuilder"/>) and writes them through a bounded queue with a few workers:
-/// a slow store fills the queue and further observations are dropped (counted) instead of delaying the fold. A
+/// Builds observations (<see cref="GearObservationBuilder"/>) and persists them. The folder awaits the store write
+/// while it owns the player. Standalone recording uses a bounded queue that drops observations when full. A
 /// fingerprint's gear json is rewritten at most once a day per pod, which refreshes its TTL. A deleted player's key is
 /// blocked for <see cref="DeletedKeyBlock"/>: queued observations of it are discarded, and the delete is repeated once
 /// writes already in flight have finished.
@@ -98,24 +99,33 @@ public sealed class GearObservationService : IGearObservationSink, IDisposable
     {
         try
         {
-            if (input?.Period == null || !Guid.TryParse(input.Period.PlayerUuid, out var uuid) || uuid == Guid.Empty)
-                return;
-            var key = GearPlayerKey.Of(uuid);
-            if (IsDeleted(key))
-                return;
-            var (record, skip) = GearObservationBuilder.Build(input, key, Now());
-            if (record == null)
-            {
-                outcomes.WithLabels(skip ?? "skipped").Inc();
-                return;
-            }
-            Enqueue(record);
+            if (Build(input) is { } record)
+                Enqueue(record);
         }
         catch (Exception e)
         {
             outcomes.WithLabels("failed").Inc();
             LogFailure("queue", e);
         }
+    }
+
+    public async Task RecordAsync(GearFoldInput input)
+    {
+        if (Build(input) is { } record)
+            await Write(record, propagateFailure: true);
+    }
+
+    private GearObservationRecord? Build(GearFoldInput input)
+    {
+        if (input?.Period == null || !Guid.TryParse(input.Period.PlayerUuid, out var uuid) || uuid == Guid.Empty)
+            return null;
+        var key = GearPlayerKey.Of(uuid);
+        if (IsDeleted(key))
+            return null;
+        var (record, skip) = GearObservationBuilder.Build(input, key, Now());
+        if (record == null)
+            outcomes.WithLabels(skip ?? "skipped").Inc();
+        return record;
     }
 
     private void Enqueue(GearObservationRecord record)
@@ -144,7 +154,9 @@ public sealed class GearObservationService : IGearObservationSink, IDisposable
     }
 
     /// <summary>Writes one record unless its player was deleted meanwhile; failures are counted and logged at most once a minute.</summary>
-    public async Task Write(GearObservationRecord record)
+    public Task Write(GearObservationRecord record) => Write(record, propagateFailure: false);
+
+    private async Task Write(GearObservationRecord record, bool propagateFailure)
     {
         var key = record.Observation.PlayerKey;
         inFlight.AddOrUpdate(key, 1, (_, n) => n + 1);
@@ -161,6 +173,8 @@ public sealed class GearObservationService : IGearObservationSink, IDisposable
         {
             outcomes.WithLabels("failed").Inc();
             LogFailure("write", e);
+            if (propagateFailure)
+                throw;
         }
         finally
         {

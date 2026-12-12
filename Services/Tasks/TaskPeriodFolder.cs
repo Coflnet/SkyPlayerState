@@ -241,8 +241,8 @@ public class TaskPeriodFolder
             await UpdatePlayerStat(period.PlayerUuid, task, seconds, commonCounts, residual, rareCoins + promotedCoins,
                 itemValue + promotedCoins, minutes, prices, new RareItems(rareItemCoins, rareItemCounts));
 
-            if (!lateReward)
-                gearObservations?.Record(new Services.Gear.GearFoldInput(period, task, bucket, seconds, weight,
+            if (!lateReward && gearObservations != null)
+                await gearObservations.RecordAsync(new Services.Gear.GearFoldInput(period, task, bucket, seconds, weight,
                     commonValue * winsorScale, rareCoins + promotedCoins, itemValue + promotedCoins, state?.ExtractedInfo));
 
             if (lateReward)
@@ -250,17 +250,18 @@ public class TaskPeriodFolder
             else
                 AddZoneShares(task, period, weight * ZoneTimeScale(period, minutes), weight, winsorScale * (1 - NotOwnedShare(period, owned, prices)));
 
-            FoldMetrics.Record(task, lateReward ? FoldMetrics.LateReward : FoldMetrics.Folded, seconds, itemValue + promotedCoins);
             await RecordRealized(period.PlayerUuid, task, itemValue + realizedExtra);
 
             if (!lateReward)
                 await FoldDerivedTasks(task, commonCounts, hours, minutes, seconds, weight, period.PlayerUuid, state, prices, span);
+            FoldMetrics.Record(task, lateReward ? FoldMetrics.LateReward : FoldMetrics.Folded, seconds, itemValue + promotedCoins);
         }
         catch (Exception e)
         {
             if (task != null)
                 FoldMetrics.Record(task, FoldMetrics.Error, metricMinutes * 60, 0);
             logger.LogError(e, "failed to fold period for task {task}", period.DetectedTask);
+            throw;
         }
     }
 
@@ -288,22 +289,14 @@ public class TaskPeriodFolder
     /// player ledger. Only called for the Folded, LateReward, UndeclaredLeftover and Afk outcomes: those are periods the
     /// player really earned the value in (an Afk period is not-played time for the rate, but what it earned was earned).
     /// TooShort, NoOwnedItems and NotAMethodTask carry no counted value. Derived
-    /// tasks are never recorded, they re-express the primary's items and would double count. A ledger failure
-    /// must not turn a successful fold into an Error outcome, so it is swallowed here.
+    /// tasks are never recorded, they re-express the primary's items and would double count.
     /// </summary>
-    private async Task RecordRealized(string playerUuid, string task, double itemValue)
+    private Task RecordRealized(string playerUuid, string task, double itemValue)
     {
         if (!double.IsFinite(itemValue))
-            return;
-        try
-        {
-            var key = Guid.TryParse(playerUuid, out var uuid) ? uuid.ToString("N") : playerUuid;
-            await aggregates.AddRealized(key, task, DateTime.UtcNow, (long)Math.Round(itemValue));
-        }
-        catch (Exception e)
-        {
-            logger.LogError(e, "failed to record realized value for {player}/{task}", playerUuid, task);
-        }
+            return Task.CompletedTask;
+        var key = Guid.TryParse(playerUuid, out var uuid) ? uuid.ToString("N") : playerUuid;
+        return aggregates.AddRealized(key, task, DateTime.UtcNow, (long)Math.Round(itemValue));
     }
 
     /// <summary>
@@ -402,27 +395,20 @@ public class TaskPeriodFolder
         foreach (var derivedTask in registry.MethodTasks.Where(t => t.DerivedFromForTest == primaryTask))
         {
             var derivedName = derivedTask.GetDetectionSignature().MethodName;
-            try
-            {
-                var derivedCounts = derivedTask.ConvertDerivedCountsForTest(primaryCommonCounts, hours);
-                if (derivedCounts == null || derivedCounts.Count == 0)
-                    continue;
+            var derivedCounts = derivedTask.ConvertDerivedCountsForTest(primaryCommonCounts, hours);
+            if (derivedCounts == null || derivedCounts.Count == 0)
+                continue;
 
-                var derivedBucket = await statScore.GetBucket(derivedTask.StatFactors, state);
-                var derivedGrossValue = derivedCounts.Sum(c => coinValues.Value(c.Key, prices) * c.Value);
-                var weightedDerivedCounts = derivedCounts.ToDictionary(c => c.Key, c => c.Value * weight);
+            var derivedBucket = await statScore.GetBucket(derivedTask.StatFactors, state);
+            var derivedGrossValue = derivedCounts.Sum(c => coinValues.Value(c.Key, prices) * c.Value);
+            var weightedDerivedCounts = derivedCounts.ToDictionary(c => c.Key, c => c.Value * weight);
 
-                aggregates.AddContribution(derivedName, derivedBucket, playerUuid, seconds * weight, weightedDerivedCounts,
-                    0, 0, derivedGrossValue * weight, TaskEstimator.ItemValues(weightedDerivedCounts, prices),
-                    span?.TraceId.ToString(), commonCoins: TaskEstimator.LiveValue(weightedDerivedCounts, prices));
+            aggregates.AddContribution(derivedName, derivedBucket, playerUuid, seconds * weight, weightedDerivedCounts,
+                0, 0, derivedGrossValue * weight, TaskEstimator.ItemValues(weightedDerivedCounts, prices),
+                span?.TraceId.ToString(), commonCoins: TaskEstimator.LiveValue(weightedDerivedCounts, prices));
 
-                await UpdatePlayerStat(playerUuid, derivedName, seconds, derivedCounts, 0, 0, derivedGrossValue, minutes, prices);
-                span?.SetTag($"derived_value_{derivedName}", derivedGrossValue);
-            }
-            catch (Exception e)
-            {
-                logger.LogError(e, "failed to fold derived task {derived} from primary {primary}", derivedName, primaryTask);
-            }
+            await UpdatePlayerStat(playerUuid, derivedName, seconds, derivedCounts, 0, 0, derivedGrossValue, minutes, prices);
+            span?.SetTag($"derived_value_{derivedName}", derivedGrossValue);
         }
     }
 
@@ -579,7 +565,6 @@ public class TaskPeriodFolder
     private async Task KeepUndeclaredLeftover(GatedPeriod gated, Activity span)
     {
         span?.SetTag("dropped", FoldMetrics.UndeclaredLeftover);
-        FoldMetrics.Record(gated.Task, FoldMetrics.UndeclaredLeftover, gated.Minutes * 60, 0);
         logger.LogInformation("Did not fold a {task} period of {player}: its undeclared expensive gains went to the undeclared pool, leaving {leftover}",
             gated.Task, gated.Period.PlayerUuid, string.Join(", ", gated.Owned.Select(e => $"{e.Value}x {e.Key}")));
         var weight = Ramp(await GetCumulativeMinutes(gated.Period.PlayerUuid, gated.Task) + gated.Minutes);
@@ -587,6 +572,7 @@ public class TaskPeriodFolder
         aggregates.AddUndeclared(gated.Task, gated.Bucket, gated.Period.PlayerUuid,
             NetOfRemainder(gated.Undeclared, remainder, weight));
         await RecordRealized(gated.Period.PlayerUuid, gated.Task, remainder + gated.UndeclaredValue);
+        FoldMetrics.Record(gated.Task, FoldMetrics.UndeclaredLeftover, gated.Minutes * 60, 0);
     }
 
     /// <summary>
@@ -596,9 +582,9 @@ public class TaskPeriodFolder
     private async Task KeepAfkPeriod(GatedPeriod gated, double itemValue, double weight, Activity span)
     {
         span?.SetTag("dropped", FoldMetrics.Afk);
-        FoldMetrics.Record(gated.Task, FoldMetrics.Afk, gated.Minutes * 60, itemValue + gated.PromotedCoins);
         aggregates.AddUndeclared(gated.Task, gated.Bucket, gated.Period.PlayerUuid, WeightedValues(gated.Undeclared, weight));
         await RecordRealized(gated.Period.PlayerUuid, gated.Task, itemValue + gated.UndeclaredValue);
+        FoldMetrics.Record(gated.Task, FoldMetrics.Afk, gated.Minutes * 60, itemValue + gated.PromotedCoins);
     }
 
     /// <summary>
@@ -878,27 +864,20 @@ public class TaskPeriodFolder
         Dictionary<string, double> commonCounts, double residual, double rareCoins, double itemValue,
         double minutes, Dictionary<string, double> prices, RareItems rareItems = null)
     {
-        try
-        {
-            var existing = await aggregates.GetPlayerStat(playerUuid, task);
-            if (existing != null && TaskDataResets.IsBeforeReset(task, existing.LastFold))
-                existing = null; // stale data from before the reset: start fresh
-            var row = existing ?? new TaskPlayerStatRow { PlayerUuid = playerUuid, TaskName = task };
-            double decay = existing != null ? Math.Pow(0.5, (DateTime.UtcNow - existing.LastFold).TotalDays / 7) : 1;
-            AddPlayerRareItems(row, rareItems, decay); // before the pool decays: the stored tags are bounded by it
-            row.WSeconds = row.WSeconds * decay + seconds;
-            row.ResidualCoins = row.ResidualCoins * decay + residual;
-            row.RareCoins = row.RareCoins * decay + rareCoins;
-            row.RefItemValue = row.RefItemValue * decay + itemValue;
-            row.CumulativeMinutes = row.CumulativeMinutes * decay + minutes;
-            AddPlayerItems(row, commonCounts, decay, prices, TrimRules.For(registry.GetByName(task) as MethodTask));
-            row.LastFold = DateTime.UtcNow;
-            await aggregates.UpsertPlayerStat(row);
-        }
-        catch (Exception e)
-        {
-            logger.LogError(e, "failed to update player stat for {player}/{task}", playerUuid, task);
-        }
+        var existing = await aggregates.GetPlayerStat(playerUuid, task);
+        if (existing != null && TaskDataResets.IsBeforeReset(task, existing.LastFold))
+            existing = null; // stale data from before the reset: start fresh
+        var row = existing ?? new TaskPlayerStatRow { PlayerUuid = playerUuid, TaskName = task };
+        double decay = existing != null ? Math.Pow(0.5, (DateTime.UtcNow - existing.LastFold).TotalDays / 7) : 1;
+        AddPlayerRareItems(row, rareItems, decay); // before the pool decays: the stored tags are bounded by it
+        row.WSeconds = row.WSeconds * decay + seconds;
+        row.ResidualCoins = row.ResidualCoins * decay + residual;
+        row.RareCoins = row.RareCoins * decay + rareCoins;
+        row.RefItemValue = row.RefItemValue * decay + itemValue;
+        row.CumulativeMinutes = row.CumulativeMinutes * decay + minutes;
+        AddPlayerItems(row, commonCounts, decay, prices, TrimRules.For(registry.GetByName(task) as MethodTask));
+        row.LastFold = DateTime.UtcNow;
+        await aggregates.UpsertPlayerStat(row);
     }
 
     /// <summary>Items kept per player row besides the costs.</summary>
