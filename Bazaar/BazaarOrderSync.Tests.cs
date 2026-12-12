@@ -6,8 +6,11 @@ using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using Coflnet.Sky.Bazaar.Client.Api;
+using Coflnet.Sky.Bazaar.Client.Model;
 using Coflnet.Sky.PlayerState.Tests;
 using Coflnet.Sky.Items.Client.Api;
+using MessagePack;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Newtonsoft.Json.Linq;
@@ -46,6 +49,113 @@ public class BazaarOrderSyncTests
 
     private static Offer Open(string tag, DateTime created, int filled = 0) => new() {
         ItemName = tag, ItemTag = tag, Amount = 64, FilledAmount = filled, IsSell = false, Created = created, PricePerUnit = 5 };
+
+    [Test]
+    public async Task MenuHandoffWaitsForAcknowledgementAndCapturesTheOriginalProfiles()
+    {
+        using var backend = new Backend(false);
+        using var client = new HttpClient(backend) { BaseAddress = new Uri("http://bazaar/") };
+        var now = DateTime.UtcNow;
+        var wheat = Open("WHEAT", now.AddHours(-1), filled: 12);
+        var coal = Open("COAL", now.AddHours(-2));
+        var args = ViewArgs(now, wheat);
+        args.currentState.InactiveBazaarOrders[Guid.NewGuid()] = ([coal], []);
+        var acknowledgement = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        byte[]? message = null;
+        var sync = new BazaarOrderSync(client, command =>
+        {
+            message = MessagePackSerializer.Serialize(command);
+            return acknowledgement.Task;
+        });
+
+        var handoff = sync.Observe(args);
+        Assert.That(handoff.IsCompleted, Is.False);
+        Assert.That(backend.Requests, Is.Empty);
+        args.msg.ReceivedAt = now.AddMinutes(1);
+        args.currentState.InactiveBazaarOrders.Clear();
+        wheat.FilledAmount = 64;
+        acknowledgement.SetResult();
+        await handoff;
+
+        var captured = MessagePackSerializer.Deserialize<BazaarOrderCommand>(message!);
+        await sync.Deliver(captured, NullLogger.Instance, null, default);
+        var request = backend.Requests.Single();
+        var observation = JObject.Parse(request.Body);
+        Assert.That(request.Path, Is.EqualTo("/OrderBook/player/profiles"));
+        Assert.That(observation.Value<DateTime>("timestamp"), Is.EqualTo(now));
+        Assert.That(observation["orders"]![0]!.Value<int>("filled"), Is.EqualTo(12));
+        Assert.That(observation["retainedOrders"]![0]!.Value<string>("itemId"), Is.EqualTo("COAL"));
+    }
+
+    [Test]
+    public async Task ReplayOfFinalClaimPostsTheSameCumulativeQuantityBeforeEachRemoval()
+    {
+        using var backend = new Backend(false);
+        using var client = new HttpClient(backend) { BaseAddress = new Uri("http://bazaar/") };
+        var now = DateTime.UtcNow;
+        var order = Open("COAL", now.AddHours(-1), filled: 64);
+        order.ClaimedAmount = 64;
+        order.ClosedAt = now;
+        var args = ViewArgs(now, order);
+        BazaarOrderCommand? captured = null;
+        var sync = new BazaarOrderSync(client, command =>
+        {
+            captured = command;
+            return Task.CompletedTask;
+        });
+        var api = new Mock<IOrderBookApi>();
+        var removedAfter = new List<int>();
+        api.Setup(a => a.RemoveOrderAsync("COAL", "1", order.Created, 0, default))
+            .Callback(() => removedAfter.Add(backend.Requests.Count)).Returns(Task.CompletedTask);
+
+        await sync.Claim(args, order, removeAfter: true);
+        await sync.Deliver(captured!, NullLogger.Instance, api.Object, default);
+        await sync.Deliver(captured!, NullLogger.Instance, api.Object, default);
+        Assert.That(removedAfter, Is.EqualTo(new[] { 1, 2 }));
+        Assert.That(backend.Requests[0].Body, Is.EqualTo(backend.Requests[1].Body));
+        Assert.That(JObject.Parse(backend.Requests[0].Body).Value<int>("claimed"), Is.EqualTo(64));
+
+        backend.Failure = HttpStatusCode.BadRequest;
+        var rejection = Assert.ThrowsAsync<HttpRequestException>(() => sync.Deliver(captured!, NullLogger.Instance, api.Object, default));
+        Assert.That(BazaarOrderSync.IsRejected(rejection!), Is.True);
+        Assert.That(removedAfter, Is.EqualTo(new[] { 1, 2 }));
+    }
+
+    [Test]
+    public async Task DispatchRoundTripKeepsTheGeneratedOrderPayloadAndOrderOfConfirmAndRemove()
+    {
+        using var client = new HttpClient();
+        var created = DateTime.UtcNow.AddMinutes(-1);
+        var args = ViewArgs(created.AddMinutes(1));
+        args.AddService<ILogger<BazaarOrderListener>>(NullLogger<BazaarOrderListener>.Instance);
+        byte[]? message = null;
+        var sync = new BazaarOrderSync(client, command =>
+        {
+            message = MessagePackSerializer.Serialize(command);
+            return Task.CompletedTask;
+        });
+        var order = new OrderEntry
+        {
+            UserId = "1", PlayerName = "Ekwav", ItemId = "COAL", Timestamp = created, Amount = 64,
+            Filled = 64, PricePerUnit = 5.2, IsSell = true
+        };
+        await sync.UpdateOrder(args, "confirm", "COAL", created, order, removeAfter: true);
+        order.Filled = 0;
+        order.PricePerUnit = 0;
+
+        var captured = MessagePackSerializer.Deserialize<BazaarOrderCommand>(message!);
+        var calls = new List<string>();
+        var api = new Mock<IOrderBookApi>(MockBehavior.Strict);
+        api.Setup(a => a.AddOrderAsync(It.Is<OrderEntry>(entry => entry.UserId == "1" && entry.PlayerName == "Ekwav"
+            && entry.ItemId == "COAL" && entry.Timestamp == created && entry.Amount == 64 && entry.Filled == 64
+            && entry.PricePerUnit == 5.2 && entry.IsSell == true), 0, default))
+            .Callback(() => calls.Add("confirm")).Returns(Task.CompletedTask);
+        api.Setup(a => a.RemoveOrderAsync("COAL", "1", created, 0, default))
+            .Callback(() => calls.Add("remove")).Returns(Task.CompletedTask);
+
+        await sync.Deliver(captured, NullLogger.Instance, api.Object, default);
+        Assert.That(calls, Is.EqualTo(new[] { "confirm", "remove" }));
+    }
 
     [Test]
     public async Task IdenticalConsecutiveViewsSkipThePost()

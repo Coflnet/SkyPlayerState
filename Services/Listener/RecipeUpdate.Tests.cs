@@ -166,12 +166,75 @@ public class RecipeUpdateTests
 
     private static RecipeService RecordingRecipeService(ISession session)
     {
-        // Bypass schema creation; exercise the real Save method against a recording session.
+        // Bypass schema creation to exercise reads and writes against a recording session.
         var recipes = (RecipeService)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(RecipeService));
+        typeof(RecipeService).GetField("recipes", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(recipes, new global::Cassandra.Data.Linq.Table<Recipe>(session));
         var table = new global::Cassandra.Data.Linq.Table<NpcCost>(session);
         typeof(RecipeService).GetField("npcCosts", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(recipes, table);
         typeof(RecipeService).GetField("logger", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(recipes, NullLogger<RecipeService>.Instance);
         return recipes;
+    }
+
+    [Test]
+    public async Task RecipesLoadEveryPageExplicitly()
+    {
+        using var cluster = Cluster.Builder().AddContactPoint("127.0.0.1").Build();
+        var session = RecordingSession(cluster);
+        byte[] next = [1];
+        var firstPage = RecipePage("FIRST", next);
+        var secondPage = RecipePage("SECOND", null);
+        session.Setup(s => s.ExecuteAsync(It.IsAny<IStatement>(), It.IsAny<string>()))
+            .Returns((IStatement statement, string _) =>
+            {
+                statement.AutoPage.Should().BeFalse();
+                statement.PageSize.Should().Be(256);
+                if (statement.PagingState == null)
+                    return Task.FromResult(firstPage);
+                statement.PagingState.Should().Equal(next);
+                return Task.FromResult(secondPage);
+            });
+
+        var result = await RecordingRecipeService(session.Object).GetRecipes();
+
+        result.Select(r => r.Tag).Should().Equal("FIRST", "SECOND");
+        session.Verify(s => s.ExecuteAsync(It.IsAny<IStatement>(), It.IsAny<string>()), Times.Exactly(2));
+    }
+
+    [Test]
+    public async Task FailedLaterRecipePageKeepsLastGoodCache()
+    {
+        using var cluster = Cluster.Builder().AddContactPoint("127.0.0.1").Build();
+        var session = RecordingSession(cluster);
+        var service = RecordingRecipeService(session.Object);
+        var cache = new CraftRecipeCache(service, NullLogger<CraftRecipeCache>.Instance);
+        cache.Add(new Recipe { Tag = "PREVIOUS", Ingredients = [new("INGREDIENT", 1)], ResultCount = 1 });
+        session.SetupSequence(s => s.ExecuteAsync(It.IsAny<IStatement>(), It.IsAny<string>()))
+            .ReturnsAsync(RecipePage("FIRST", [1]))
+            .ThrowsAsync(new System.TimeoutException("read timed out"));
+
+        await cache.LoadInternal();
+
+        cache.Get("PREVIOUS").Should().ContainSingle();
+        cache.Get("FIRST").Should().BeEmpty();
+        session.Verify(s => s.ExecuteAsync(It.IsAny<IStatement>(), It.IsAny<string>()), Times.Exactly(2));
+    }
+
+    private static RowSet RecipePage(string tag, byte[]? pagingState)
+    {
+        var row = new Mock<Row>();
+        row.Setup(r => r.GetValue<string>(0)).Returns(tag);
+        row.Setup(r => r.GetValue<string>(1)).Returns("[{\"Key\":\"INGREDIENT\",\"Value\":1}]");
+        IEnumerable<Row> rows = [row.Object];
+        var page = new Mock<RowSet> { CallBase = true };
+        page.SetupGet(p => p.PagingState).Returns(pagingState!);
+        page.Setup(p => p.GetEnumerator()).Returns(rows.GetEnumerator);
+        page.Object.Columns =
+        [
+            new() { Name = nameof(Recipe.Tag), Type = typeof(string), Index = 0 },
+            new() { Name = nameof(Recipe.Serialized), Type = typeof(string), Index = 1 }
+        ];
+        return page.Object;
     }
 
     [Test]

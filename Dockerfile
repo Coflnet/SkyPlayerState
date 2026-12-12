@@ -1,8 +1,8 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /build
 RUN git clone --depth=1 https://github.com/Coflnet/HypixelSkyblock.git dev \
-    && git -C dev fetch --depth=1 origin 8c569be7c88caa823d519beec50535dd997a88a9 \
-    && git -C dev checkout --detach 8c569be7c88caa823d519beec50535dd997a88a9
+    && git -C dev fetch --depth=1 origin c4ae479bef3ad3e1e57ecd2923fe1624e89bedab \
+    && git -C dev checkout --detach c4ae479bef3ad3e1e57ecd2923fe1624e89bedab
 WORKDIR /build/sky
 COPY SkyPlayerState.csproj SkyPlayerState.csproj
 RUN dotnet restore

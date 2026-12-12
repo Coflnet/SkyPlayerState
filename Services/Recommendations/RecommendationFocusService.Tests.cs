@@ -54,6 +54,8 @@ public class RecommendationFocusServiceTests
     public async Task Default_IsTheTopDueChecklistItem_WithTheRestQueued()
     {
         await engine.GetPlan(Player, default);
+        var statuses = RecommendationTelemetry.FocusStatus.WithLabels("request", FocusStatuses.Ok);
+        var countBefore = statuses.Value;
         var snapshot = await focus.Get(Player, default);
 
         snapshot.Pinned.Should().BeFalse();
@@ -61,6 +63,7 @@ public class RecommendationFocusServiceTests
         snapshot.Focus.Id.Should().Be("a:first");
         snapshot.Queue.Select(i => i.Id).Should().Equal("b:next", "task:mithril", "task:gold");
         snapshot.Queue[0].Steps.Should().BeNull("queue entries carry title and value only");
+        statuses.Value.Should().Be(countBefore + 1);
     }
 
     [Test]

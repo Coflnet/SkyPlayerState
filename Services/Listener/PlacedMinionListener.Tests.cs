@@ -6,6 +6,7 @@ using AwesomeAssertions;
 using Coflnet.Sky.PlayerState.Models;
 using Coflnet.Sky.Core;
 using Coflnet.Sky.PlayerState.Tests;
+using Moq;
 using NUnit.Framework;
 
 namespace Coflnet.Sky.PlayerState.Services;
@@ -61,6 +62,21 @@ public class PlacedMinionListenerTests
         await new PlacedMinionListener().Process(args);
 
         state.ExtractedInfo.MinionsSeenAt.Should().Equal(new System.Collections.Generic.Dictionary<Guid, DateTime> { [Profile] = args.msg.ReceivedAt });
+    }
+
+    [Test]
+    public async Task FailedWrite_DoesNotAdvanceTheScanOrSeenTime()
+    {
+        var (args, state) = Args(position: new BlockPos { X = 5, Y = 64, Z = -9 });
+        var failing = new Mock<IPlacedMinionStore>();
+        failing.Setup(s => s.Record(Profile, It.IsAny<PlacedMinion>())).ThrowsAsync(new TimeoutException());
+        args.AddService<IPlacedMinionStore>(failing.Object);
+
+        var act = () => new PlacedMinionListener().Process(args);
+
+        await act.Should().ThrowAsync<TimeoutException>();
+        state.ExtractedInfo.MinionsSeenAt.Should().BeEmpty();
+        MinionScans.PassOf(state.ExtractedInfo, Profile).Should().BeNull();
     }
 
     [Test]

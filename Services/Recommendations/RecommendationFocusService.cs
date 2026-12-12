@@ -218,6 +218,7 @@ public class RecommendationFocusService
             : await Pinned(ctx, pinnedKind, pin.ItemId, deadline, mode, ct);
         snapshot.Focus = TravelRefresh.Refresh(snapshot.Focus, ctx);
         snapshot.GeneratedAt = ctx.Now;
+        RecommendationTelemetry.FocusStatus.WithLabels(mode.IsRead ? "request" : "push", snapshot.Status).Inc();
         return snapshot;
     }
 

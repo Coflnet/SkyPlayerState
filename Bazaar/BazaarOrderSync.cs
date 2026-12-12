@@ -8,9 +8,10 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Net;
 using System.Net.Http;
-using System.Net.Http.Json;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Coflnet.Sky.Bazaar.Client.Api;
 using Coflnet.Sky.Bazaar.Client.Model;
 using Coflnet.Sky.Bazaar.Client.Client;
 using Coflnet.Sky.PlayerState.Services;
@@ -20,6 +21,12 @@ namespace Coflnet.Sky.PlayerState.Bazaar;
 
 public class BazaarOrderSync(HttpClient client)
 {
+    private readonly Func<BazaarOrderCommand, Task>? publish;
+    private static readonly JsonSerializerOptions WireJson = new(JsonSerializerDefaults.Web);
+
+    internal BazaarOrderSync(HttpClient client, Func<BazaarOrderCommand, Task> publish) : this(client)
+        => this.publish = publish;
+
     internal const string SourceName = "Coflnet.Sky.UserState.Bazaar";
     internal static readonly ActivitySource Traces = new(SourceName);
     internal static readonly Counter Syncs = Metrics.CreateCounter("sky_userstate_bazaar_sync_total", "Order synchronization attempts", new CounterConfiguration { LabelNames = new[] { "operation", "result" } });
@@ -44,6 +51,7 @@ public class BazaarOrderSync(HttpClient client)
         var attempts = 0;
         while (true)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             attempts++;
             try
             {
@@ -82,7 +90,86 @@ public class BazaarOrderSync(HttpClient client)
         _ => false
     };
 
-    /// <summary>What the server last accepted for a player: hashes of open and closed orders plus when the full set was last sent.</summary>
+    internal static bool IsRejected(Exception error)
+        => (error is ApiException or HttpRequestException) && !IsTemporary(error);
+
+    internal Task UpdateOrder(UpdateArgs args, string operation, string itemTag, DateTime created,
+        OrderEntry? order = null, bool removeAfter = false)
+        => Send(args, new BazaarOrderCommand
+        {
+            Operation = operation, UserId = args.msg.UserId, ItemTag = itemTag, Created = created,
+            Body = order == null ? null : JsonSerializer.Serialize(order, WireJson), RemoveAfter = removeAfter
+        }, args.GetService<ILogger<BazaarOrderListener>>());
+
+    private Task Send(UpdateArgs args, BazaarOrderCommand command, ILogger logger)
+        => publish != null ? publish(command) : Deliver(command, logger,
+            command.RemoveAfter || command.Operation is "register" or "confirm" or "remove" ? args.GetService<IOrderBookApi>() : null, default);
+
+    internal async Task Deliver(BazaarOrderCommand command, ILogger logger, IOrderBookApi? api, CancellationToken token)
+    {
+        Task RetryStep(Func<Task> send, string operation) => Retry(send, logger, token,
+            operation, command.UserId, command.ItemTag, command.Created);
+
+        Task Remove() => api!.RemoveOrderAsync(command.ItemTag, command.UserId, command.Created!.Value, cancellationToken: token);
+
+        async Task Post(string route, string body)
+        {
+            using var content = new StringContent(body, Encoding.UTF8, "application/json");
+            using var response = await client.PostAsync(route, content, token);
+            response.EnsureSuccessStatusCode();
+        }
+
+        switch (command.Operation)
+        {
+            case "register":
+            case "confirm":
+                var order = JsonSerializer.Deserialize<OrderEntry>(command.Body!, WireJson)!;
+                await RetryStep(() => api!.AddOrderAsync(order, cancellationToken: token), command.Operation);
+                break;
+            case "claim":
+                await RetryStep(() => Post("OrderBook", command.Body!), "claim");
+                break;
+            case "remove":
+                break;
+            case "observe":
+                try
+                {
+                    await RetryStep(async () =>
+                    {
+                        if (command.ObservationRoute is { } route)
+                        {
+                            try
+                            {
+                                await Post(route, command.Body!);
+                                return;
+                            }
+                            catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound)
+                            {
+                                // Older order books cannot safely reconcile parked profiles.
+                            }
+                        }
+                        logger.LogDebug("Using legacy Bazaar registration for {UserId}; personal reconciliation unavailable", command.UserId);
+                        using var observation = JsonDocument.Parse(command.Body!);
+                        foreach (var legacy in observation.RootElement.GetProperty("orders").EnumerateArray())
+                            if (!legacy.GetProperty("isExpired").GetBoolean())
+                                await Post("OrderBook", legacy.GetRawText());
+                    }, "observe");
+                    OrderSyncs.WithLabels("sent").Inc();
+                }
+                catch
+                {
+                    OrderSyncs.WithLabels("failed").Inc();
+                    throw;
+                }
+                break;
+            default:
+                throw new InvalidOperationException($"Unknown Bazaar order operation: {command.Operation}");
+        }
+        if (command.RemoveAfter || command.Operation == "remove")
+            await RetryStep(Remove, "remove");
+    }
+
+    /// <summary>Hashes of the last dispatched open and closed orders and the time of the last full view.</summary>
     private sealed record SyncedView(Guid ProfileId, HashSet<long> Open, HashSet<long> Closed, DateTime FullSentAt);
 
     internal static void ResetSyncCache() => lastSynced.Clear();
@@ -129,7 +216,7 @@ public class BazaarOrderSync(HttpClient client)
         return Fingerprint(observed);
     }
 
-    public virtual async Task Claim(UpdateArgs args, Offer order)
+    public virtual async Task Claim(UpdateArgs args, Offer order, bool removeAfter = false)
     {
         if (string.IsNullOrWhiteSpace(order.ItemTag))
             order.ItemTag = await BazaarOrderListener.GetTagForName(args, order.ItemName);
@@ -144,12 +231,11 @@ public class BazaarOrderSync(HttpClient client)
                 args.msg.UserId, order.ItemName);
             return;
         }
-        var update = ToOrder(args, order);
-        await Retry(async () => {
-            using var response = await client.PostAsJsonAsync("OrderBook", update);
-            response.EnsureSuccessStatusCode();
-        }, args.GetService<ILogger<BazaarOrderSync>>(), operation: "claim", userId: args.msg.UserId,
-            itemTag: order.ItemTag, created: order.Created);
+        await Send(args, new BazaarOrderCommand
+        {
+            Operation = "claim", UserId = args.msg.UserId, ItemTag = order.ItemTag, Created = order.Created,
+            Body = JsonSerializer.Serialize(ToOrder(args, order), WireJson), RemoveAfter = removeAfter
+        }, args.GetService<ILogger<BazaarOrderSync>>());
         // Claim lifecycle events are emitted by BazaarOrderListener.ApplyClaim (single emission point).
     }
 
@@ -242,31 +328,11 @@ public class BazaarOrderSync(HttpClient client)
             args.msg.UserId, observation.PlayerName, orders.Count, observation.Timestamp);
         // independent of the POST outcome so an outage of the order book service does not drop heartbeats
         EmitHeartbeats(args, orders, offerOf, previous, full);
-        try
+        await Send(args, new BazaarOrderCommand
         {
-        await Retry(async () => {
-            // An incomplete list of retained identities would close real orders on another profile.
-            using var response = incomplete ? null : await client.PostAsJsonAsync(route, observation);
-            if (response == null || response.StatusCode == HttpStatusCode.NotFound)
-            {
-                logger.LogDebug("Using legacy Bazaar registration for {UserId}; personal reconciliation unavailable", args.msg.UserId);
-                // Older SkyBazaar instances support registration but not full reconciliation.
-                foreach (var order in orders.Where(o => !o.IsExpired))
-                {
-                    using var legacy = await client.PostAsJsonAsync("OrderBook", order);
-                    legacy.EnsureSuccessStatusCode();
-                }
-                return;
-            }
-            response.EnsureSuccessStatusCode();
-        }, logger, operation: "observe", userId: args.msg.UserId);
-        }
-        catch
-        {
-            OrderSyncs.WithLabels("failed").Inc();
-            throw; // nothing is recorded, so the next view sends again
-        }
-        OrderSyncs.WithLabels("sent").Inc();
+            Operation = "observe", UserId = args.msg.UserId, Body = JsonSerializer.Serialize(observation, WireJson),
+            ObservationRoute = incomplete ? null : route
+        }, logger);
         if (incomplete) return; // Retry reconciliation on the next view even if the active orders are unchanged.
         lastSynced[syncKey] = new SyncedView(profile, open, closed, full ? receivedAt : previous.FullSentAt);
         SweepCache(receivedAt);

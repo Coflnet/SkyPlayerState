@@ -27,11 +27,14 @@ public class PlacedMinionListener : UpdateListener
         if (args.msg.Kind != UpdateMessage.UpdateKind.INVENTORY)
             return;
         var chest = args.msg.Chest;
-        var minion = PlacedMinionParser.Parse(chest?.Items, PositionOf(chest), SeenAt(args.msg))
-                     ?? MinionChest.Parse(chest, PositionOf(chest), SeenAt(args.msg));
+        var position = PositionOf(chest);
+        var seenAt = SeenAt(args.msg);
+        var minion = PlacedMinionParser.Parse(chest?.Items, position, seenAt)
+                     ?? MinionChest.Parse(chest, position, seenAt);
         if (minion == null)
             return;
         var info = args.currentState.ExtractedInfo;
+        // The advisor caches rows by this profile's seen time. Only advance it and the scan once the row is acknowledged.
         await args.GetService<IPlacedMinionStore>().Record(info.CurrentProfileId, minion);
         MinionScans.Opened(info, minion); // before MarkSeen, it reads the previous seen time
         MarkSeen(info, minion.SeenAt);

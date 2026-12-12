@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -83,23 +84,34 @@ public class CassandraPlacedMinionStore : IPlacedMinionStore
     public async Task Record(Guid profileId, PlacedMinion minion)
     {
         await Init();
-        await CreateBatch(profileId, minion).ExecuteAsync();
+        var started = Stopwatch.GetTimestamp();
+        try
+        {
+            await CreateBatch(profileId, minion).ExecuteAsync();
+        }
+        catch (WriteTimeoutException)
+        {
+            // Either statement may have landed. Retry both at the original timestamp and within the original retention period.
+            await Task.Delay(100);
+            var remainingTtl = Math.Max(1, (int)(Ttl - Stopwatch.GetElapsedTime(started)).TotalSeconds);
+            await CreateBatch(profileId, minion, remainingTtl).ExecuteAsync();
+        }
     }
 
-    internal Batch CreateBatch(Guid profileId, PlacedMinion minion)
+    internal Batch CreateBatch(Guid profileId, PlacedMinion minion, int ttl = TtlSeconds)
     {
         var batch = session.CreateBatch(BatchType.Unlogged);
         batch.SetConsistencyLevel(Consistency);
         // the timestamp is set per command: BatchV2 (protocol 2+) ignores Batch.SetTimestamp
-        batch.Append(InsertCommand(profileId, minion));
+        batch.Append(InsertCommand(profileId, minion, ttl));
         if (minion.Position != null)
             batch.Append(DeleteSignaturesCommand(profileId, minion.GeneratorTag, WriteTime(minion)));
         return batch;
     }
 
     /// <summary>Null columns are written as null: a removed fuel or hopper must clear the old value.</summary>
-    internal CqlCommand InsertCommand(Guid profileId, PlacedMinion minion)
-        => table.Insert(ToRow(profileId, PlacedMinionKeys.For(minion), minion)).SetTTL(TtlSeconds).SetTimestamp(WriteTime(minion));
+    internal CqlCommand InsertCommand(Guid profileId, PlacedMinion minion, int ttl = TtlSeconds)
+        => table.Insert(ToRow(profileId, PlacedMinionKeys.For(minion), minion)).SetTTL(ttl).SetTimestamp(WriteTime(minion));
 
     private static DateTimeOffset WriteTime(PlacedMinion minion) => new(DateTime.SpecifyKind(minion.SeenAt, DateTimeKind.Utc));
 

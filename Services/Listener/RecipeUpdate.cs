@@ -287,6 +287,7 @@ public class RecipeUpdate : UpdateListener
 
 public class RecipeService
 {
+    private const int RecipeReadPageSize = 256;
     private static readonly Prometheus.Counter recipeUpdateCount = Prometheus.Metrics.CreateCounter(
         "sky_playerstate_recipe_update_total",
         "Total number of recipe updates saved.");
@@ -365,7 +366,16 @@ public class RecipeService
 
     internal async Task<IEnumerable<Recipe>> GetRecipes()
     {
-        return await recipes.ExecuteAsync();
+        var result = new List<Recipe>();
+        var query = ((CqlQuery<Recipe>)recipes.CreateQuery<Recipe>(recipes.Expression)).SetPageSize(RecipeReadPageSize);
+        byte[]? pagingState = null;
+        do
+        {
+            var page = await query.SetPagingState(pagingState).ExecutePagedAsync();
+            result.AddRange(page);
+            pagingState = page.PagingState;
+        } while (pagingState != null);
+        return result;
     }
 }
 
