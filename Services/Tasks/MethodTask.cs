@@ -827,25 +827,24 @@ public abstract class MethodTask : ProfitTask
             parameters.ServerEstimates?.TryGetValue(Name, out serverEstimate);
 
         TaskResult result;
-        if (matchedPeriods.Count > 0)
-            result = await ComputeFromPlayerData(parameters, matchedPeriods);
-        else if (serverEstimate != null && (serverEstimate.CoinsPerHour > 0 || serverEstimate.Lines?.Any(l => l.ExplainsLoss) == true) && serverEstimate.Source != "formula")
-            result = await ComputeFromServerEstimate(parameters, serverEstimate);
-        else if (parameters.GlobalAverageDrops != null
-                 && (parameters.GlobalAverageDrops.TryGetValue(MethodName, out var avgDrops)
-                     || parameters.GlobalAverageDrops.TryGetValue(Name, out avgDrops))
-                 && avgDrops.Count > 0)
-            result = await ComputeFromGlobalAverage(parameters, avgDrops);
-        else if (FormulaDrops.Count > 0 && PublishFormulaOnly)
-            result = await ComputeFromFormula(parameters, serverEstimate?.Source == "formula" ? serverEstimate : null);
-        else
-            result = new TaskResult
+        if (matchedPeriods.Count == 0)
+            result = await ComputeFromCommunity(parameters, serverEstimate) ?? new TaskResult
             {
                 ProfitPerHour = 0,
                 Message = $"No {MethodName} data tracked yet.",
                 Details = $"Do some {MethodName} so we can calculate profit.",
                 Name = MethodName
             };
+        else
+        {
+            var trackedHours = WorkHours(matchedPeriods);
+            var community = trackedHours < MinPlayerDataHours ? await ComputeFromCommunity(parameters, serverEstimate) : null;
+            // a community result without a breakdown is the "price data unavailable" placeholder of the formula or
+            // global average, not a rate: the player's own number stays, as it does when there is no estimate at all
+            result = community?.Breakdown != null
+                ? BlendWithCommunity(parameters, community, matchedPeriods, trackedHours)
+                : await ComputeFromPlayerData(parameters, matchedPeriods);
+        }
 
         result.Type = TaskType;
         result.MostlyPassive = TaskType == TaskType.Passive;
@@ -856,6 +855,48 @@ public abstract class MethodTask : ProfitTask
             result.InaccessibleReason = accessibilityIssue;
         }
         return result;
+    }
+
+    /// <summary>Own tracked time from which the player's data alone is used; below it <see cref="BlendWithCommunity"/>.</summary>
+    private const double MinPlayerDataHours = 5.0 / 60;
+
+    /// <summary>The estimate without the player's own data: server estimate, global average, then formula; null when none applies.</summary>
+    private async Task<TaskResult> ComputeFromCommunity(TaskParams parameters, TaskEstimate serverEstimate)
+    {
+        if (serverEstimate != null && (serverEstimate.CoinsPerHour > 0 || serverEstimate.Lines?.Any(l => l.ExplainsLoss) == true) && serverEstimate.Source != "formula")
+            return await ComputeFromServerEstimate(parameters, serverEstimate);
+        if (parameters.GlobalAverageDrops != null
+            && (parameters.GlobalAverageDrops.TryGetValue(MethodName, out var avgDrops)
+                || parameters.GlobalAverageDrops.TryGetValue(Name, out avgDrops))
+            && avgDrops.Count > 0)
+            return await ComputeFromGlobalAverage(parameters, avgDrops);
+        if (FormulaDrops.Count > 0 && PublishFormulaOnly)
+            return await ComputeFromFormula(parameters, serverEstimate?.Source == "formula" ? serverEstimate : null);
+        return null;
+    }
+
+    /// <summary>
+    /// Under <see cref="MinPlayerDataHours"/> of own data a few lucky (or unlucky) minutes are no rate: the headline moves from the
+    /// community rate towards the player's own by weight = tracked time / <see cref="MinPlayerDataHours"/>. The community result
+    /// keeps its breakdown (drops, costs, Source, TrackedHours), so nothing presents the number as pure player data.
+    /// </summary>
+    private TaskResult BlendWithCommunity(TaskParams parameters, TaskResult community, List<Period> periods, double trackedHours)
+    {
+        if (trackedHours <= 0)
+            return community;
+        var weight = trackedHours / MinPlayerDataHours;
+        var playerPerHour = periods.Sum(p => (double)p.Profit) / trackedHours;
+        var communityPerHour = community.ProfitPerHour;
+        var blended = weight * playerPerHour + (1 - weight) * communityPerHour;
+        var fmt = parameters.Formatter;
+        var tracked = fmt.FormatTime(TimeSpan.FromHours(trackedHours));
+        community.ProfitPerHour = (int)blended;
+        community.Message = $"{MethodName} ~{McColorCodes.AQUA}{fmt.FormatPrice(blended)}/h {McColorCodes.GRAY}(estimate blended with your {tracked} of data)";
+        community.Details = $"Your tracked time: {tracked} at {fmt.FormatPrice(playerPerHour)}/h, weighted {weight * 100:0}% "
+            + $"until {fmt.FormatTime(TimeSpan.FromHours(MinPlayerDataHours))} of data.\n"
+            + $"Estimate without your data: {fmt.FormatPrice(communityPerHour)}/h\n"
+            + community.Details;
+        return community;
     }
 
     /// <summary>
@@ -877,7 +918,7 @@ public abstract class MethodTask : ProfitTask
             var inWindow = allMatched.Where(p => p.EndTime >= cutoff).ToList();
             var totalHours = WorkHours(inWindow);
             // Need at least 1 period and 5 minutes of data
-            if (inWindow.Count >= 1 && totalHours >= 5.0 / 60)
+            if (inWindow.Count >= 1 && totalHours >= MinPlayerDataHours)
                 return inWindow;
         }
 
