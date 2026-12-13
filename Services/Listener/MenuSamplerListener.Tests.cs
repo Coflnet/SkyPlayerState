@@ -25,6 +25,32 @@ public class MenuSamplerListenerTests
         Assert.That(store.AddCalls, Is.Zero);
     }
 
+    [Test]
+    public async Task KatOffersSampleSeparatelyFromTheEmptyMenuAndOtherTiers()
+    {
+        var store = new FakeStore();
+        var listener = Listener(configure: o => o.MaxNames = 1);
+        var args = Args("Pet Sitter", store, menuSlots: 45);
+        var items = args.msg.Chest!.Items;
+        items[13] = new Item();
+        items[22] = new Item { ItemName = "Pet Sitter" };
+        await listener.Process(args);
+        items[22] = new Item { ItemName = "§aHire Kat" };
+        foreach (var tier in new[] { "RARE", "EPIC" })
+        {
+            items[13] = new Item { Tag = "PET_SCATHA", ItemName = "§7[Lvl 1] §9Scatha",
+                ExtraAttributes = new() { ["petInfo"] = new Dictionary<string, object> { ["type"] = "SCATHA", ["tier"] = tier } } };
+            items[22].Description = "";
+            await listener.Process(args);
+            items[22].Description = "Cost\n249,250 Coins";
+            await listener.Process(args);
+            Assert.That((await store.Get($"Kat offer PET_SCATHA {tier}")).Single().Items.Single(i => i.Slot == 22).Description,
+                Is.EqualTo(items[22].Description));
+        }
+        Assert.That(store.Samples.Keys, Is.EquivalentTo(new[] { "Pet Sitter", "Kat offer PET_SCATHA RARE", "Kat offer PET_SCATHA EPIC" }));
+        Assert.That(store.AddCalls, Is.EqualTo(3));
+    }
+
     private class FakeStore : IMenuSampleStore
     {
         public readonly Dictionary<string, List<StoredMenuSample>> Samples = new();

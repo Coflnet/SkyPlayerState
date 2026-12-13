@@ -95,17 +95,20 @@ public class RedisMenuSampleStore(IConnectionMultiplexer redis) : IMenuSampleSto
     // v3: the naming rules changed (see MenuTitleNormalizer), the v2 keys are left to rot (a name used to
     // be stored under a different key, mixing them would list both); nothing reads them any more
     private const string IndexKey = "menu_sample:v3:index";
+    // Offer keys must not consume the names reserved for minion previews.
+    internal const string KatIndex = "menu_sample:kat:v3:index";
     private const string DroppedKey = "menu_sample:v3:dropped";
     private static RedisKey KeyOf(string name) => "menu_sample:v3:" + name;
 
     public async Task<MenuAddResult> Add(string name, string playerKey, MenuSample sample, int maxNames, int maxPlayers)
     {
         var db = redis.GetDatabase();
+        var index = name.StartsWith(MenuSamplerListener.KatPrefix, StringComparison.Ordinal) ? KatIndex : IndexKey;
         var json = await db.StringGetAsync(KeyOf(name));
         if (json.IsNullOrEmpty)
         {
             // new name: the only case where the cap matters
-            if (await db.HashLengthAsync(IndexKey) >= maxNames && !await db.HashExistsAsync(IndexKey, name))
+            if (await db.HashLengthAsync(index) >= maxNames && !await db.HashExistsAsync(index, name))
             {
                 await db.StringIncrementAsync(DroppedKey);
                 return new MenuAddResult(MenuAddOutcome.NameCapReached, 0);
@@ -114,7 +117,7 @@ public class RedisMenuSampleStore(IConnectionMultiplexer redis) : IMenuSampleSto
         var existing = json.IsNullOrEmpty ? [] : JsonConvert.DeserializeObject<List<StoredMenuSample>>(json.ToString()) ?? [];
         var merged = Merge(existing, playerKey, sample, maxPlayers);
         await db.StringSetAsync(KeyOf(name), JsonConvert.SerializeObject(merged));
-        await db.HashSetAsync(IndexKey, name, EncodeIndex(merged.Count, sample.SampledAt));
+        await db.HashSetAsync(index, name, EncodeIndex(merged.Count, sample.SampledAt));
         return new MenuAddResult(MenuAddOutcome.Stored, merged.Count);
     }
 
@@ -149,8 +152,9 @@ public class RedisMenuSampleStore(IConnectionMultiplexer redis) : IMenuSampleSto
 
     public async Task<List<MenuNameInfo>> ListNames()
     {
-        var entries = await redis.GetDatabase().HashGetAllAsync(IndexKey);
-        return entries.Select(e => DecodeIndex(e.Name.ToString(), e.Value.ToString()))
+        var db = redis.GetDatabase();
+        var entries = await Task.WhenAll(db.HashGetAllAsync(IndexKey), db.HashGetAllAsync(KatIndex));
+        return entries.SelectMany(e => e).Select(e => DecodeIndex(e.Name.ToString(), e.Value.ToString()))
             .OrderByDescending(i => i.LastSampledAt).ThenBy(i => i.Name, StringComparer.Ordinal).ToList();
     }
 
@@ -243,6 +247,7 @@ public class MenuSamplerOptions
 /// </summary>
 public class MenuSamplerListener : UpdateListener
 {
+    internal const string KatPrefix = "Kat offer ";
     private readonly MenuSamplerOptions options;
     private readonly Func<DateTime> clock;
     private readonly ConcurrentDictionary<string, NameState> states = new();
@@ -288,7 +293,7 @@ public class MenuSamplerListener : UpdateListener
             if (!HasMenuButton(chest))
                 return; // a plain container (any language), not a menu
             var name = ClassifyByContent(chest) ?? MenuTitleNormalizer.Normalize(chest.Name);
-            if (name.Length == 0 || options.IsDenied(name))
+            if (name.Length == 0 || options.IsDenied(name) || name.StartsWith(KatPrefix, StringComparison.Ordinal))
                 return;
             // The general index is full. Reserve bounded space for one book and up to 12 previews per family.
             var maxNames = options.MaxNames;
@@ -299,6 +304,19 @@ public class MenuSamplerListener : UpdateListener
                     return;
                 name = key;
                 maxNames += 1000;
+            }
+            // The empty Pet Sitter opens first and would otherwise exhaust the sampling budget for offers.
+            if (name == "Pet Sitter" && CollectionListener.AccessibleInventoryStart(chest.Items) == 45
+                && chest.Items[22] is { ItemName: { } button, Description: { } lore }
+                && StripColors(button).Trim() == "Hire Kat" && !string.IsNullOrWhiteSpace(StripColors(lore))
+                && Gear.GearNormalizer.NormalizePet(chest.Items[13]) is { Tier: "COMMON" or "UNCOMMON" or "RARE" or "EPIC" or "LEGENDARY",
+                    Level: >= 1 and <= 100, HeldItem: not "PET_ITEM_TIER_BOOST" } pet
+                && Regex.IsMatch(pet.Type, @"^[A-Z_]{1,32}$") && chest.Items[13].Tag == "PET_" + pet.Type)
+            {
+                name = $"{KatPrefix}PET_{pet.Type} {pet.Tier}";
+                if (options.IsDenied(name))
+                    return;
+                maxNames = 500;
             }
             var playerKey = PlayerKeyOf(args);
             if (playerKey == null)
