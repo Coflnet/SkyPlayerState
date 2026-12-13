@@ -71,6 +71,10 @@ public class MenuSampleController : ControllerBase
         return samples;
     }
 
+    /// <summary>Base fees and ingredient counts verified against recent in-game Kat offers.</summary>
+    [HttpGet("kat")]
+    public Task<List<KatPrice>> GetKat([FromServices] StackExchange.Redis.IConnectionMultiplexer redis) => KatOffers.Read(redis);
+
     /// <summary>Observed tier stats and incremental crafting materials. Missing or conflicting evidence stays unknown.</summary>
     [HttpGet("minion")]
     public async Task<ActionResult<MinionUpgradeSample>> GetMinion(string tag, [FromServices] RecipeService recipes)

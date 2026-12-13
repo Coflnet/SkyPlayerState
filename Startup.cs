@@ -103,6 +103,13 @@ public class Startup
         services.AddSingleton<IMayorAuraService, MayorAuraService>();
         services.AddSingleton<IBitService, BitService>();
         services.AddSingleton<IMenuSampleStore, RedisMenuSampleStore>();
+        services.AddHttpClient(nameof(KatOffers), client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(20);
+            client.MaxResponseContentBufferSize = 4_000_000;
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Coflnet-SkyPlayerState/1.0 (+https://github.com/Coflnet/SkyPlayerState)");
+        }).ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.HttpClientHandler { AllowAutoRedirect = false });
+        services.AddHostedService<KatOffers>();
         services.AddSingleton<IRunLengthStore, RedisRunLengthStore>();
         services.AddSingleton<IRunLengthRecorder, RunLengthRecorder>();
         services.AddSingleton<ReadOnlyCqlRunner>();
