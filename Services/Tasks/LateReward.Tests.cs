@@ -298,14 +298,15 @@ public class LateRewardTests
     public async Task SlayerBossDrop_AfterTrackedSlayerWork_DoesNotCountTheWorkTimeTwice()
     {
         // Eyes alone could be Zealot farming; a preceding boss drop establishes this as tracked Slayer work.
-        var work = MakePeriod("Dragon's Nest", Start, TimeSpan.FromMinutes(4), 40_000,
+        // 6 minutes of work: under 5 minutes of own data the estimate is blended with the community one
+        var work = MakePeriod("Dragon's Nest", Start, TimeSpan.FromMinutes(6), 40_000,
             new() { { "SUMMONING_EYE", 4 }, { "NULL_SPHERE", 2 } }, "T4 Voidglooms");
-        var boss = MakePeriod("Dragon's Nest", Start.AddMinutes(4), TimeSpan.FromSeconds(20), 1_000_000, new() { { "NULL_SPHERE", 2 } }, "T4 Voidglooms");
+        var boss = MakePeriod("Dragon's Nest", Start.AddMinutes(6), TimeSpan.FromSeconds(20), 1_000_000, new() { { "NULL_SPHERE", 2 } }, "T4 Voidglooms");
 
         var result = await new T4VoidgloomsTask().Execute(MakeParams(work, boss));
 
-        // the floor reaches back no further than the end of the work period: 4 min + 20 s, not 4 + 5 min
-        result.Breakdown.TrackedHours.Should().BeApproximately((4 * 60 + 20) / 3600.0, 1e-6);
+        // the floor reaches back no further than the end of the work period: 6 min + 20 s, not 6 + 5 min
+        result.Breakdown.TrackedHours.Should().BeApproximately((6 * 60 + 20) / 3600.0, 1e-6);
     }
 
     [Test]
