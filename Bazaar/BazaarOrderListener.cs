@@ -9,7 +9,6 @@ using System.Linq;
 using Newtonsoft.Json;
 using System.Globalization;
 using Coflnet.Sky.EventBroker.Client.Api;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 
 namespace Coflnet.Sky.PlayerState.Bazaar;
@@ -36,18 +35,21 @@ public class BazaarOrderListener : UpdateListener
     /// When a flip message arrives but the buy order is already removed from state,
     /// we can retrieve the buy price from this cache to create the virtual buy record.
     /// Key: (PlayerUuid, ProfileId, ItemName, Amount)
-    /// Value: (BuyPrice, FlipTime, ItemTag)
+    /// Value: (BuyPrice, FlipTime)
     /// </summary>
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(Guid, Guid, string, int), (long Price, DateTime At, string? Tag)>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(Guid, Guid, string, int), (long, DateTime)>
         _recentFlips = new();
 
     /// <summary>
-    /// Keeps buy and sell records on the same tag for two hours. One-time actions retry misses unless they have a matching fallback.
+    /// In-memory cache for item tag lookups to ensure consistency between buy and sell order recording.
+    /// The external Items API may return different results on successive calls, causing buy and sell
+    /// records to have different tags and fail to match for profit calculation.
+    /// This cache ensures we use the same tag for an item within a 2-minute window.
+    /// Key: ItemName
+    /// Value: (ItemTag, LookupTime)
     /// </summary>
-    internal static readonly MemoryCache ItemTagCache = new(new MemoryCacheOptions { SizeLimit = 4096 });
-    // Misses cannot displace resolved tags, even when two searches finish out of order.
-    internal static readonly MemoryCacheOptions MissCacheOptions = new() { SizeLimit = 256 };
-    private static readonly MemoryCache _itemTagMisses = new(MissCacheOptions);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string, DateTime)>
+        _itemTagCache = new();
 
     internal bool BeforeProfileSwitch { get; init; }
 
@@ -144,18 +146,18 @@ public class BazaarOrderListener : UpdateListener
                 return;
             }
             amount = ParseInt(amountStr);
-            itemName = Offer.NormalizeName(parts[2].Value);
+            itemName = parts[2].Value;
             price = ParseCoins(parts[3].Value);
             if (isSell)
             {
                 price = (long)(price / (1 - 0.01125) - 0.1); // include tax (estimate)
                 args.GetService<ILogger<BazaarOrderListener>>().LogDebug("Adjusted price for tax {price} ({perUnit} per unit) for {amount}x {item}", price, (double)price / amount / 10, amount, itemName);
             }
-            var (perUnit, itemTag) = isCurrentProfile ? await GetConfirmedOrder(args, amount, itemName) : default;
             if (isCurrentProfile)
             {
                 // hypixel doesn't display the decimal price anymore, we got to parse it from the item in previous gui
                 args.GetService<ILogger<BazaarOrderListener>>().LogDebug("Found from message {price} ({perUnit} per unit) for {amount}x {item}", price, (double)price / amount / 10, amount, itemName);
+                var perUnit = await TryGetConfirmedPricePerUnit(args, amount, itemName);
                 if (perUnit != null)
                 {
                     price = perUnit.Value * amount;
@@ -177,7 +179,6 @@ public class BazaarOrderListener : UpdateListener
             {
                 Amount = amount,
                 ItemName = itemName,
-                ItemTag = itemTag,
                 PricePerUnit = Math.Round((double)price / amount) / 10,
                 IsSell = side.HasFlag(Transaction.TransactionType.REMOVE),
                 Created = args.msg.ReceivedAt.AddMilliseconds(args.currentState.BazaarOffers.Count(o => o != null && o.Created >= args.msg.ReceivedAt)),
@@ -187,8 +188,8 @@ public class BazaarOrderListener : UpdateListener
                 ? args.msg.ReceivedAt : args.currentState.BazaarUpdatedAt;
             if (args.msg.UserId == null)
                 return;
-            await RegisterUserEvents(args, order);
-            BazaarOrderLifecycle.Emit(args, order, BazaarOrderLifecycleEvent.SourceChatSetup, BazaarOrderLifecycleEvent.StateOpen);
+            await BazaarOrderLifecycle.EmitResolved(args, order, BazaarOrderLifecycleEvent.SourceChatSetup, BazaarOrderLifecycleEvent.StateOpen);
+            await RegisterUserEvents(args, side, amount, itemName, price, order);
 
             return;
         }
@@ -198,9 +199,9 @@ public class BazaarOrderListener : UpdateListener
                 return;
             var parts = Regex.Match(msg, @"Your .*(Buy Order|Sell Offer) for ([\d,]+)x (.+) was filled!").Groups;
             amount = ParseInt(parts[2].Value);
-            itemName = Offer.NormalizeName(parts[3].Value);
-            // find price from order
-            var order = args.currentState.BazaarOffers.FirstOrDefault(o => o != null && !o.IsExpired && o.ItemName == itemName && o.Amount == amount && o.IsSell == isSell && o.FilledAmount < o.Amount);
+            itemName = parts[3].Value;
+            var orderName = Offer.NormalizeName(itemName);
+            var order = args.currentState.BazaarOffers.FirstOrDefault(o => o != null && !o.IsExpired && o.ItemName == orderName && o.Amount == amount && o.IsSell == isSell && o.FilledAmount < o.Amount);
             if (order == null)
             {
                 args.GetService<ILogger<BazaarOrderListener>>().LogWarning("No order found for {item} {amount}", itemName, amount);
@@ -238,13 +239,14 @@ public class BazaarOrderListener : UpdateListener
             }
             var parts = Regex.Match(msg, @"Refunded ([\d,]+)x (.*) from cancelling").Groups;
             amount = ParseInt(parts[1].Value);
-            itemName = Offer.NormalizeName(parts[2].Value);
+            itemName = parts[2].Value;
             side |= Transaction.TransactionType.Move;
             // invert side
             side ^= Transaction.TransactionType.RECEIVE ^ Transaction.TransactionType.REMOVE;
 
+            var orderName = Offer.NormalizeName(itemName);
             var order = canUpdateOrders ? args.currentState.BazaarOffers.FirstOrDefault(o => o != null && o.IsSell
-                && o.ItemName == itemName && o.Amount == amount) : null;
+                && o.ItemName == orderName && o.Amount == amount) : null;
             if (order != null)
             {
                 args.currentState.BazaarOffers.Remove(order);
@@ -265,27 +267,28 @@ public class BazaarOrderListener : UpdateListener
                 args.GetService<ILogger<BazaarOrderListener>>().LogDebug("Claimed buy order");
                 var parts = Regex.Match(msg, @"Claimed ([.\d,]+)x (.*) worth ([.\d,]+) coins bought for ([.\d,]+) each").Groups;
                 amount = ParseInt(parts[1].Value);
-                itemName = Offer.NormalizeName(parts[2].Value);
+                itemName = parts[2].Value;
                 price = ParseCoins(parts[3].Value);
                 side |= Transaction.TransactionType.RECEIVE;
                 var perPrice = ParseCoins(parts[4].Value);
                 var perPriceInCoins = perPrice / 10.0; // Convert from tenths to coins for comparison with PricePerUnit
                 await AddItemTransaction(args, side | Transaction.TransactionType.Move, amount, itemName);
-                var order = isCurrentProfile ? FindClaim(args, itemName, amount, false, perPriceInCoins) : null;
-                await RecordBuyOrderForProfit(args, itemName, amount, price, order?.ItemTag);
+                await RecordBuyOrderForProfit(args, itemName, amount, price);
                 if (!isCurrentProfile)
                     return;
+                var order = FindClaim(args, itemName, amount, false, perPriceInCoins);
                 
                 // Cache this buy order for potential flip (race condition mitigation)
+                // Store: PlayerUuid, ProfileId, ItemName, Amount -> (BuyPrice, FillTime)
                 var playerUuid = args.currentState.McInfo.Uuid;
-                var cacheKey = (playerUuid, args.currentState.ExtractedInfo.CurrentProfileId, itemName, amount);
-                _recentFlips[cacheKey] = (price, args.msg.ReceivedAt, order?.ItemTag);
+                var cacheKey = (playerUuid, args.currentState.ExtractedInfo.CurrentProfileId, Offer.NormalizeName(itemName), amount);
+                _recentFlips[cacheKey] = (price, args.msg.ReceivedAt);
                 
                 // Cleanup: Remove entries older than 60 seconds (only if cache is getting large)
                 if (_recentFlips.Count > 1000)
                 {
                     var cutoff = args.msg.ReceivedAt.AddSeconds(-60);
-                    var expiredKeys = _recentFlips.Where(kvp => kvp.Value.At < cutoff).Select(kvp => kvp.Key).ToList();
+                    var expiredKeys = _recentFlips.Where(kvp => kvp.Value.Item2 < cutoff).Select(kvp => kvp.Key).ToList();
                     foreach (var key in expiredKeys)
                     {
                         _recentFlips.TryRemove(key, out _);
@@ -303,14 +306,14 @@ public class BazaarOrderListener : UpdateListener
             {
                 var parts = Regex.Match(msg, @"Claimed ([\.\d,]+) coins from (.*) ([\d,]+)x (.*) at ([\d,.]+) each").Groups;
                 amount = ParseInt(parts[3].Value);
-                itemName = Offer.NormalizeName(parts[4].Value);
+                itemName = parts[4].Value;
                 price = ParseCoins(parts[1].Value);
                 side |= Transaction.TransactionType.REMOVE;
                 await AddCoinTransaction(args, Transaction.TransactionType.BazaarBuy | Transaction.TransactionType.Move, price);
-                var order = isCurrentProfile ? FindClaim(args, itemName, amount, true, ParseCoins(parts[5].Value) / 10.0) : null;
-                await RecordSellOrderForProfit(args, itemName, amount, price, order?.ItemTag);
+                await RecordSellOrderForProfit(args, itemName, amount, price);
                 if (!isCurrentProfile)
                     return;
+                var order = FindClaim(args, itemName, amount, true, ParseCoins(parts[5].Value) / 10.0);
                 if (order == null)
                 {
                     args.GetService<ILogger<BazaarOrderListener>>().LogWarning("No order found for {item} {amount}", itemName, amount);
@@ -323,8 +326,196 @@ public class BazaarOrderListener : UpdateListener
         }
         if (msg.Contains("Order Flipped!"))
         {
-            if (isCurrentProfile)
-                await ProcessFlip(args, msg);
+            if (!isCurrentProfile)
+                return;
+
+            // Direct order flip: [Bazaar] Order Flipped! 64x Ancient Claw for 16,915 coins of total expected profit.
+            // A flip is: Setup Buy -> Flip -> Claim Sell
+            // The flip acts as a virtual "Claim Buy" + "Setup Sell", so we need to record the buy order
+            // from the original setup so the later sell claim can calculate profit
+            //
+            // IMPORTANT: The "expected profit" in the flip message is Hypixel's ESTIMATE based on the
+            // listed sell price BEFORE tax/fees. The ACTUAL profit calculated when claiming the sell
+            // order will be lower due to:
+            // - Bazaar sell tax (~1.125%)
+            // - Rounding differences
+            // - Price changes/slippage between flip and claim
+            // - Partial fills at different prices
+            //
+            // We record the expected profit for logging, but the actual profit saved to the database
+            // is calculated from real transaction amounts (sell claim - buy price).
+            var parts = Regex.Match(msg, @"Order Flipped! ([\d,]+)x (.*) for ([\d,\.]+) coins of total expected profit").Groups;
+            if (parts.Count > 3)
+            {
+                amount = ParseInt(parts[1].Value);
+                itemName = parts[2].Value;
+                var orderName = Offer.NormalizeName(itemName);
+                var expectedProfit = ParseCoins(parts[3].Value);
+
+                // Find the original buy order to get the buy price
+                var buyOrder = args.currentState.BazaarOffers
+                    .Where(o => o.ItemName == orderName && o.Amount == amount && !o.IsSell)
+                    .FirstOrDefault();
+
+                if (buyOrder != null)
+                {
+                    // Calculate total buy price in tenths of coins
+                    var buyPrice = CalculateTotalBuyPrice(buyOrder);
+
+                    // Record the virtual buy order (so sell claim can match against it)
+                    await RecordOrderFlipForProfit(args, itemName, amount, buyPrice, expectedProfit);
+
+                    // Remove the buy order and add a sell order (the flip creates a sell order)
+                    args.currentState.BazaarOffers.Remove(buyOrder);
+
+                    // Cancel the expiry notification for this buy order
+                    await CancelOrderNotification(args, buyOrder);
+
+                    // Add a sell order to state - the sell price can be calculated from buy + expected profit
+                    var sellPrice = buyPrice + expectedProfit;
+                    var sellOrder = new Offer
+                    {
+                        Amount = amount,
+                        ItemName = itemName,
+                        PricePerUnit = Math.Round((double)sellPrice / amount) / 10,
+                        IsSell = true,
+                        Created = args.msg.ReceivedAt
+                    };
+                    args.currentState.BazaarOffers.Add(sellOrder);
+
+                    await AddOrderToOrderBook(args, itemName, amount, sellPrice, true);
+                    await BazaarOrderLifecycle.EmitResolved(args, sellOrder, BazaarOrderLifecycleEvent.SourceFlipDetected, BazaarOrderLifecycleEvent.StateOpen);
+
+                    args.GetService<ILogger<BazaarOrderListener>>()
+                        .LogInformation("Processed flipped order for {user}: {amount}x {item} bought at {buyPrice} for expected profit {expectedProfit}, created sell order at {sellPrice}",
+                            args.currentState.McInfo.Name, amount, itemName, buyPrice, expectedProfit, sellPrice);
+
+                    await ProduceFillEvent(args, itemName, buyOrder);
+                }
+                else
+                {
+                    // RACE CONDITION: Chest GUI update removed buy order before flip message arrived
+                    // We use a three-tier recovery strategy to find the buy price:
+                    // 1. Vanishing orders cache (most reliable - captured at exact moment of removal)
+                    // 2. Recent chest views (parse previous bazaar screens)
+                    // 3. In-memory cache (legacy fallback for recently filled orders)
+                    long? totalBuyPriceInTenths = null;
+                    var playerUuid = args.currentState.McInfo?.Uuid ?? Guid.Empty;
+
+                    // Strategy 1: Check vanishing orders cache
+                    var switched = ReceivedAtGuard.LastProfileSwitch(args.currentState);
+                    if (BazaarListener.TryGetVanishingOrder(args.currentState, orderName, amount, switched, out var vanishingPrice))
+                    {
+                        totalBuyPriceInTenths = vanishingPrice;
+                        args.GetService<ILogger<BazaarOrderListener>>().LogInformation("Found vanishing buy order for flip: {amount}x {item} (buy price: {buyPrice} coins)", amount, itemName, vanishingPrice / 10.0);
+                    }
+
+                    // Strategy 2: Search through recent chest views for previous bazaar order state
+                    if (totalBuyPriceInTenths == null)
+                    {
+                        var recentBazaarViews = args.currentState.RecentViews
+                            .Where(v => v.OpenedAt >= switched && (v.Name == "Your Bazaar Orders" || v.Name == "Co-op Bazaar Orders"))
+                            .Take(3)
+                            .ToList();
+
+                        foreach (var view in recentBazaarViews)
+                        {
+                            // Parse offers from the chest view
+                            var offersInView = view.Items.Take(45)
+                                .Where(item => item?.Description != null &&
+                                             item.ItemName != null &&
+                                             item.Description.Contains("§7Price per unit: §6") &&
+                                             !item.ItemName.Contains("Go Back"))
+                                .Select(item => {
+                                    try {
+                                        return BazaarListener.ParseOfferFromItem(item);
+                                    } catch {
+                                        return null;
+                                    }
+                                })
+                                .Where(o => o != null)
+                                .ToList();
+
+                            // Look for the buy order in this view
+                            var foundBuyOrder = offersInView
+                                .FirstOrDefault(o => o!.ItemName == orderName && o.Amount == amount && !o.IsSell);
+
+                            if (foundBuyOrder != null)
+                            {
+                                totalBuyPriceInTenths = CalculateTotalBuyPrice(foundBuyOrder);
+                                args.GetService<ILogger<BazaarOrderListener>>().LogInformation("Found buy order for flip in recent view: {amount}x {item} (buy price: {buyPrice} coins)", amount, itemName, totalBuyPriceInTenths.Value / 10.0);
+                                break;
+                            }
+                        }
+                    }
+
+                    // Strategy 3: Fallback to in-memory cache for recently filled buy orders
+                    if (totalBuyPriceInTenths == null)
+                    {
+                        var cacheKey = (playerUuid, args.currentState.ExtractedInfo.CurrentProfileId, orderName, amount);
+                        if (_recentFlips.TryGetValue(cacheKey, out var cachedData))
+                        {
+                            var (cachedBuyPrice, fillTime) = cachedData;
+
+                            // Verify the cached data isn't too old (max 60 seconds)
+                            if (fillTime >= switched && (args.msg.ReceivedAt - fillTime).TotalSeconds <= 60)
+                            {
+                                totalBuyPriceInTenths = cachedBuyPrice;
+                                args.GetService<ILogger<BazaarOrderListener>>().LogInformation("Found cached buy order for flip: {amount}x {item} (buy price: {buyPrice} coins, filled {secondsAgo}s ago)", amount, itemName, cachedBuyPrice / 10.0, (args.msg.ReceivedAt - fillTime).TotalSeconds);
+
+                                // Clean up cache entry (already used)
+                                _recentFlips.TryRemove(cacheKey, out _);
+                            }
+                            else
+                            {
+                                args.GetService<ILogger<BazaarOrderListener>>().LogWarning("Cached buy order for {amount}x {item} is too old ({secondsAgo}s), ignoring", amount, itemName, (args.msg.ReceivedAt - fillTime).TotalSeconds);
+                            }
+                        }
+                    }
+
+                    if (totalBuyPriceInTenths != null)
+                    {
+                        // Record the virtual buy order using the recovered buy price
+                        await RecordOrderFlipForProfit(args, itemName, amount, totalBuyPriceInTenths.Value, expectedProfit);
+
+                        // Cancel the expiry notification for this buy order (create a temporary offer for the notification key)
+                        var buyOrderForNotification = new Offer
+                        {
+                            ItemName = itemName,
+                            Amount = amount,
+                            IsSell = false,
+                            PricePerUnit = totalBuyPriceInTenths.Value / amount / 10.0,
+                            Created = DateTime.UtcNow // Doesn't matter for notification key
+                        };
+                        await CancelOrderNotification(args, buyOrderForNotification);
+
+                        // Add sell order to state (same as normal flip)
+                        var totalSellPriceInTenths = totalBuyPriceInTenths.Value + expectedProfit;
+                        var sellOrder = new Offer
+                        {
+                            Amount = amount,
+                            ItemName = itemName,
+                            PricePerUnit = Math.Round((double)totalSellPriceInTenths / amount) / 10,
+                            IsSell = true,
+                            Created = args.msg.ReceivedAt
+                        };
+                        args.currentState.BazaarOffers.Add(sellOrder);
+
+                        await AddOrderToOrderBook(args, itemName, amount, totalSellPriceInTenths, true);
+                        await BazaarOrderLifecycle.EmitResolved(args, sellOrder, BazaarOrderLifecycleEvent.SourceFlipDetected, BazaarOrderLifecycleEvent.StateOpen);
+
+                        args.GetService<ILogger<BazaarOrderListener>>()
+                            .LogInformation("Recovered and processed flipped order for {user}: {amount}x {item} bought at {buyPrice} coins for expected profit {expectedProfit} coins",
+                                args.currentState.McInfo?.Name ?? args.currentState.PlayerId, amount, itemName, totalBuyPriceInTenths.Value / 10.0, expectedProfit / 10.0);
+                    }
+                    else
+                    {
+                        args.GetService<ILogger<BazaarOrderListener>>().LogWarning("No buy order found for flip: {amount}x {item} in state, vanishing orders, recent views, or cache for {user}", amount, itemName, args.currentState.McInfo?.Name ?? args.currentState.PlayerId);
+                        args.GetService<ILogger<BazaarOrderListener>>()
+                            .LogWarning("Failed to recover buy price for flip: {amount}x {item} for {user}", amount, itemName, args.currentState.McInfo?.Name ?? args.currentState.PlayerId);
+                    }
+                }
+            }
             return;
         }
         if (msg.StartsWith("[Bazaar] Sold ") || msg.StartsWith("[Bazaar] Bought "))
@@ -332,7 +523,7 @@ public class BazaarOrderListener : UpdateListener
             var parts = Regex.Match(msg, @"(Sold|Bought) ([\d,]+)x (.*) for ([\d,]+(?:\.\d+)?)").Groups;
             var isSold = parts[1].Value == "Sold";
             amount = ParseInt(parts[2].Value);
-            itemName = Offer.NormalizeName(parts[3].Value);
+            itemName = parts[3].Value;
             price = ParseCoins(parts[4].Value);
             if (isSold)
                 side |= Transaction.TransactionType.REMOVE;
@@ -393,74 +584,10 @@ public class BazaarOrderListener : UpdateListener
         return loggedUnresolved.TryAdd(itemName, true);
     }
 
-    private static async Task ProcessFlip(UpdateArgs args, string message)
+    private static async Task RegisterUserEvents(UpdateArgs args, Transaction.TransactionType side, int amount, string itemName, long price, Offer order)
     {
-        var match = Regex.Match(message, @"Order Flipped! ([\d,]+)x (.*) for ([\d,\.]+) coins of total expected profit");
-        if (!match.Success)
-            return;
-        var amount = ParseInt(match.Groups[1].Value);
-        if (amount <= 0)
-            return;
-        var name = Offer.NormalizeName(match.Groups[2].Value);
-        var expectedProfit = ParseCoins(match.Groups[3].Value);
-        var offers = args.currentState.BazaarOffers;
-        var buy = offers.FirstOrDefault(o => o.ItemName == name && o.Amount == amount && !o.IsSell);
-        var purchase = buy == null ? RecoverPurchase(args, name, amount) : (CalculateTotalBuyPrice(buy), buy.ItemTag);
-        if (purchase == null)
-        {
-            args.GetService<ILogger<BazaarOrderListener>>().LogWarning("No buy order found for flip: {amount}x {item} for {user}",
-                amount, name, args.currentState.PlayerId);
-            return;
-        }
-
-        // A flip is a virtual buy claim followed by a sell setup. Actual profit comes from the later sell claim.
-        var (price, tag) = purchase.Value;
-        await RecordOrderFlipForProfit(args, name, amount, price, expectedProfit, tag);
-        if (buy != null)
-            offers.Remove(buy);
-        await CancelOrderNotification(args, buy ?? new Offer { ItemName = name, Amount = amount, PricePerUnit = price / amount / 10.0 });
-        var sell = new Offer
-        {
-            Amount = amount, ItemName = name, ItemTag = tag, IsSell = true, Created = args.msg.ReceivedAt,
-            PricePerUnit = Math.Round((double)(price + expectedProfit) / amount) / 10
-        };
-        offers.Add(sell);
-        await AddOrderToOrderBook(args, sell);
-        await BazaarOrderLifecycle.EmitResolved(args, sell, BazaarOrderLifecycleEvent.SourceFlipDetected, BazaarOrderLifecycleEvent.StateOpen);
-        if (buy != null)
-            await ProduceFillEvent(args, name, buy);
-    }
-
-    // A menu update or claim can remove the buy before its flip chat arrives. Keep the price and tag together.
-    private static (long Price, string? Tag)? RecoverPurchase(UpdateArgs args, string name, int amount)
-    {
-        var state = args.currentState;
-        var switched = ReceivedAtGuard.LastProfileSwitch(state);
-        if (BazaarListener.GetVanishingOrder(state, name, amount, switched) is { } vanished)
-            return vanished;
-
-        var views = state.RecentViews.Where(v => v.OpenedAt >= switched && v.Name is ("Your Bazaar Orders" or "Co-op Bazaar Orders"));
-        foreach (var item in views.Take(3).SelectMany(v => v.Items.Take(45)))
-        {
-            if (item?.Description?.Contains("§7Price per unit: §6") != true || item.ItemName == null || item.ItemName.Contains("Go Back"))
-                continue;
-            Offer order;
-            try { order = BazaarListener.ParseOfferFromItem(item); }
-            catch { continue; }
-            if (order.ItemName == name && order.Amount == amount && !order.IsSell)
-                return (CalculateTotalBuyPrice(order), order.ItemTag);
-        }
-
-        var key = (state.McInfo?.Uuid ?? Guid.Empty, state.ExtractedInfo.CurrentProfileId, name, amount);
-        if (!_recentFlips.TryGetValue(key, out var cached) || cached.At < switched || args.msg.ReceivedAt - cached.At > TimeSpan.FromSeconds(60))
-            return null;
-        _recentFlips.TryRemove(key, out _);
-        return (cached.Price, cached.Tag);
-    }
-
-    private static async Task RegisterUserEvents(UpdateArgs args, Offer order)
-    {
-        await Task.WhenAll(AddOrderToOrderBook(args, order), ScheduleExpiration());
+        await Task.WhenAll(AddOrderToOrderBook(args, itemName, amount, price,
+            side.HasFlag(Transaction.TransactionType.REMOVE), order.Created), ScheduleExpiration());
 
         async Task ScheduleExpiration()
         {
@@ -470,10 +597,10 @@ public class BazaarOrderListener : UpdateListener
                 await scheduleApi.ScheduleUserIdPostAsync(args.msg.UserId, args.msg.ReceivedAt + TimeSpan.FromDays(7), new()
                 {
                     Summary = "Bazaar order expired",
-                    Message = $"Your bazaar order for {order.ItemName} expired",
+                    Message = $"Your bazaar order for {itemName} expired",
                     Reference = BazaarListener.OrderKey(order),
                     SourceType = "BazaarExpire",
-                    SourceSubId = order.ItemName
+                    SourceSubId = itemName
                 });
             }
             catch (Exception e)
@@ -483,23 +610,32 @@ public class BazaarOrderListener : UpdateListener
         }
     }
 
-    private static async Task AddOrderToOrderBook(UpdateArgs args, Offer order)
+    private static async Task AddOrderToOrderBook(UpdateArgs args, string itemName, int amount, long price, bool isSell, DateTime? created = null)
     {
         try
         {
-            if (args.msg.UserId == null || order.Amount == 0)
+            if (args.msg.UserId == null || amount == 0)
                 return;
 
-            order.ItemTag = await GetTagForName(args, order.ItemName, order.ItemTag);
-            if (string.IsNullOrWhiteSpace(order.ItemTag))
+            string tag = await GetTagForName(args, itemName);
+            if (string.IsNullOrWhiteSpace(tag))
             {
                 args.GetService<ILogger<BazaarOrderListener>>().LogInformation(
                     "Skipping order book registration for {user}: could not resolve item tag for {item}",
-                    args.currentState.McInfo.Name, order.ItemName);
+                    args.currentState.McInfo.Name, itemName);
                 return;
             }
-            await args.GetService<BazaarOrderSync>().UpdateOrder(args, "register", order.ItemTag, order.Created,
-                BazaarOrderSync.ToOrder(args, order));
+            var timestamp = created ?? args.msg.ReceivedAt;
+            await args.GetService<BazaarOrderSync>().UpdateOrder(args, "register", tag, timestamp, new()
+            {
+                Amount = amount,
+                UserId = args.msg.UserId,
+                ItemId = tag,
+                PricePerUnit = Math.Round((double)price / amount) / 10,
+                IsSell = isSell,
+                Timestamp = timestamp,
+                PlayerName = args.currentState.McInfo.Name
+            });
         }
         catch (Exception e)
         {
@@ -550,8 +686,9 @@ public class BazaarOrderListener : UpdateListener
         }
     }
 
-    internal static Offer? FindClaim(UpdateArgs args, string name, int amount, bool sell, double price)
+    private static Offer FindClaim(UpdateArgs args, string name, int amount, bool sell, double price)
     {
+        name = Offer.NormalizeName(name);
         // A live order wins: a cancelled or unclaimed closed order with the same price must not make relisted orders ambiguous.
         var live = ClaimCandidates(args.currentState.BazaarOffers, name, amount, sell, price).Take(2).ToList();
         if (live.Count > 0)
@@ -614,7 +751,7 @@ public class BazaarOrderListener : UpdateListener
         try
         {
             BazaarListener.RetainClosedOrder(args.currentState, order, args.msg.ReceivedAt);
-            var tag = await GetTagForName(args, order.ItemName, order.ItemTag);
+            var tag = order.ItemTag ?? await GetTagForName(args, order.ItemName);
             if (string.IsNullOrWhiteSpace(tag))
             {
                 args.GetService<ILogger<BazaarOrderListener>>().LogInformation(
@@ -632,10 +769,10 @@ public class BazaarOrderListener : UpdateListener
 
     private static async Task ProduceFillEvent(UpdateArgs args, string itemName, Offer order, bool remove = true)
     {
-        string? tag;
+        string tag;
         try
         {
-            tag = await GetTagForName(args, itemName, order.ItemTag);
+            tag = await GetTagForName(args, itemName);
         }
         catch (Exception e)
         {
@@ -696,86 +833,63 @@ public class BazaarOrderListener : UpdateListener
     /// treat a null return as "skip this claim/registration", not assume a tag - see the call sites
     /// in this file and in <see cref="Bazaar.BazaarOrderSync"/>.
     /// </summary>
-    internal static async Task<string?> GetTagForName(UpdateArgs args, string itemName, string? knownTag = null, bool allowCachedMiss = false)
+    internal static async Task<string> GetTagForName(UpdateArgs args, string itemName)
     {
         // Use the shared special shard mapping before search, matching SkyApi descriptions.
-        var plainName = Offer.NormalizeName(Regex.Replace(itemName, "§.", ""));
+        var plainName = Regex.Replace(itemName, "§.", "");
         if (plainName.EndsWith(" Shard") && Coflnet.Sky.Core.Constants.ShardNames.TryGetValue(plainName[..^6], out var shard))
             return "SHARD_" + shard.ToUpperInvariant();
-        if (VerifiedEnchantNames.TryGetValue(plainName, out var verifiedTag))
-            return verifiedTag;
+        // Check cache first - valid for 2 hours
+        if (_itemTagCache.TryGetValue(itemName, out var cached))
+        {
+            var (cachedTag, cachedTime) = cached;
+            if (DateTime.UtcNow - cachedTime < TimeSpan.FromHours(2))
+            {
+                return cachedTag;
+            }
+            else
+            {
+                // Cache expired, remove it
+                _itemTagCache.TryRemove(itemName, out _);
+            }
+        }
 
         // Hyphenated enchanted books ("Turbo-Wheat I", "Counter-Strike V") are not found by the item
         // search at all, so resolve the verified bazaar IDs deterministically instead.
         if (plainName.Contains('-') && GetEnchantTagCandidate(plainName) is { } hyphenCandidate
             && VerifiedHyphenatedEnchantTags.Contains(hyphenCandidate))
+        {
+            _itemTagCache[itemName] = (hyphenCandidate, DateTime.UtcNow);
             return hyphenCandidate;
+        }
 
         var itemApi = args.GetService<IItemsApi>();
-        var key = (itemApi, plainName);
-        if (ItemTagCache.TryGetValue(key, out string? cachedTag))
-            return cachedTag;
-        var fallback = MatchingOrderTag(plainName, knownTag);
-        if ((allowCachedMiss || fallback != null) && _itemTagMisses.TryGetValue(key, out _))
-            return fallback;
-
-        var results = await itemApi.ItemsSearchTermGetAsync(plainName);
-        if (results == null)
-            return ItemTagCache.Get<string>(key) ?? fallback;
-        var tag = SelectTag(plainName, results);
-        if (string.IsNullOrWhiteSpace(tag))
+        var searchResult = await itemApi.ItemsSearchTermGetAsync(itemName);
+        if (searchResult == null || searchResult.Count == 0)
         {
-            _itemTagMisses.Set(key, true, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10) });
+            // Nothing to resolve to - do not cache a miss (the item catalog can gain the name later)
+            // and let the caller decide how to skip gracefully.
             args.GetService<ILogger<BazaarOrderListener>>().LogInformation(
-                "Could not resolve item tag for bazaar item name {itemName}: item search returned no product", plainName);
-            return ItemTagCache.Get<string>(key) ?? fallback;
-        }
-
-        // A concurrent lookup may already have returned a tag to the profit tracker.
-        lock (ItemTagCache)
-        {
-            if (ItemTagCache.TryGetValue(key, out cachedTag))
-                return cachedTag;
-            ItemTagCache.Set(key, tag, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(2) });
-            return tag;
-        }
-    }
-
-    // A Bazaar order's icon can be a base item or a generic book. Require the complete product name
-    // or the matching enchantment and level. Never populate the name cache from an icon.
-    private static string? MatchingOrderTag(string name, string? tag)
-    {
-        if (string.IsNullOrWhiteSpace(tag) || tag == "ENCHANTED_BOOK")
+                "Could not resolve item tag for bazaar item name {itemName}: item search returned no results", itemName);
             return null;
-        if (tag.StartsWith("ENCHANTMENT_", StringComparison.Ordinal))
-            return GetEnchantTagCandidates(name).Contains(tag) ? tag : null;
-        return tag == CollectionListener.GetItemTag(name) ? tag : null;
-    }
-
-    private static string? SelectTag(string itemName, List<Items.Client.Model.SearchResult> results)
-    {
-        static bool IsBazaar(Items.Client.Model.SearchResult result) => result.Flags?.HasFlag(Items.Client.Model.ItemFlags.BAZAAR) == true;
-        var searchResult = results.Where(s => s.Tag != "ENCHANTED_BOOK");
-        var exact = searchResult.Where(s => itemName.Equals(s.Text, StringComparison.OrdinalIgnoreCase)).MaxBy(IsBazaar);
-        if (exact != null)
-            return exact.Tag;
-
-        // Book search often lists higher tiers first and uses numeric levels instead of roman numerals.
-        return GetEnchantTagCandidates(itemName).Select(candidate => searchResult.FirstOrDefault(
+        }
+        // Enchanted book display names use roman numerals (e.g. "Karma I") while the search
+        // results are named/ranked by tier with the highest level first (e.g. ENCHANTMENT_KARMA_4
+        // before _1), so the generic scoring below would always pick the max tier. If a
+        // deterministically built ENCHANTMENT_<NAME>_<level> tag is actually present among the
+        // results, prefer it; otherwise fall back to the existing scoring.
+        var enchantTagCandidates = GetEnchantTagCandidates(plainName);
+        var tag = enchantTagCandidates.Select(candidate => searchResult.FirstOrDefault(
                 s => string.Equals(s.Tag, candidate, StringComparison.OrdinalIgnoreCase))?.Tag)
                 .FirstOrDefault(t => t != null)
-            ?? searchResult.MaxBy(IsBazaar)?.Tag;
-    }
+            ?? searchResult.OrderByDescending(s => (itemName.Equals(s.Text ?? "", StringComparison.OrdinalIgnoreCase) ? 2 : 0)
+            + (s.Flags.HasValue && s.Flags.Value.HasFlag(Items.Client.Model.ItemFlags.BAZAAR) ? 1 :0)).First().Tag;
 
-    private static readonly Dictionary<string, string> VerifiedEnchantNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        // https://hypixelskyblock.minecraft.wiki/w/Looting and NotEnoughUpdates-REPO/items/LOOTING_NEW;{6,7}.json
-        ["Looting VI"] = "ENCHANTMENT_LOOTING_NEW_6",
-        ["Looting VII"] = "ENCHANTMENT_LOOTING_NEW_7",
-        ["Paleontologist I"] = "ENCHANTMENT_PALEONTOLOGIST_1", // https://hypixelskyblock.minecraft.wiki/w/Paleontologist
-        ["Vampiric Vitality IV"] = "ENCHANTMENT_MANA_VAMPIRE_4", // https://hypixelskyblock.minecraft.wiki/w/Vampiric_Vitality
-        ["Strong Vitality IV"] = "ENCHANTMENT_STRONG_MANA_4", // https://hypixelskyblock.minecraft.wiki/w/Strong_Vitality
-    };
+        // Cache the result
+        _itemTagCache[itemName] = (tag, DateTime.UtcNow);
+
+        return tag;
+    }
 
     /// <summary>Display-name words whose product id differs from the plain uppercased name.</summary>
     private static readonly Dictionary<string, string> EnchantNameOverrides = new(StringComparer.OrdinalIgnoreCase)
@@ -861,12 +975,12 @@ public class BazaarOrderListener : UpdateListener
         return [candidate, UltimatePrefix + candidate["ENCHANTMENT_".Length..]];
     }
 
-    private static async Task RecordBuyOrderForProfit(UpdateArgs args, string itemName, int amount, long price, string? itemTag)
+    private static async Task RecordBuyOrderForProfit(UpdateArgs args, string itemName, int amount, long price)
     {
         try
         {
             var profitTracker = args.GetService<IBazaarProfitTracker>();
-            var tag = await GetTagForName(args, itemName, itemTag);
+            string tag = await GetTagForName(args, itemName);
             if (string.IsNullOrWhiteSpace(tag))
             {
                 args.GetService<ILogger<BazaarOrderListener>>().LogInformation(
@@ -886,12 +1000,12 @@ public class BazaarOrderListener : UpdateListener
         }
     }
 
-    private static async Task RecordSellOrderForProfit(UpdateArgs args, string itemName, int amount, long price, string? itemTag)
+    private static async Task RecordSellOrderForProfit(UpdateArgs args, string itemName, int amount, long price)
     {
         try
         {
             var profitTracker = args.GetService<IBazaarProfitTracker>();
-            var tag = await GetTagForName(args, itemName, itemTag);
+            string tag = await GetTagForName(args, itemName);
             if (string.IsNullOrWhiteSpace(tag))
             {
                 args.GetService<ILogger<BazaarOrderListener>>().LogInformation(
@@ -965,12 +1079,12 @@ public class BazaarOrderListener : UpdateListener
         }
     }
 
-    private static async Task RecordOrderFlipForProfit(UpdateArgs args, string itemName, int amount, long buyPrice, long expectedProfit, string? itemTag)
+    private static async Task RecordOrderFlipForProfit(UpdateArgs args, string itemName, int amount, long buyPrice, long expectedProfit)
     {
         try
         {
             var profitTracker = args.GetService<IBazaarProfitTracker>();
-            var tag = await GetTagForName(args, itemName, itemTag);
+            string tag = await GetTagForName(args, itemName);
             if (string.IsNullOrWhiteSpace(tag))
             {
                 args.GetService<ILogger<BazaarOrderListener>>().LogInformation(
@@ -1025,34 +1139,26 @@ public class BazaarOrderListener : UpdateListener
     private static readonly Regex ConfirmAmountRegex = new(@"(?:Selling|Buying|Order): §a([\d,]+)§7x (.+)", RegexOptions.CultureInvariant);
 
     /// <summary>
-    /// Finds the product tag and exact price per unit (in tenths of coins) from the "Confirm" views.
+    /// Finds the exact price per unit (in tenths of coins) of the order from the "Confirm" views.
     /// The mod sends a pre-click view (item "Sell Offer"/"Buy Order" with the price in the lore) and a
     /// post-click view (item "Cancel Sell Offer", no lore), so views are walked newest to oldest and
     /// views without a matching item are skipped.
     /// </summary>
-    private static async Task<(long? Price, string? Tag)> GetConfirmedOrder(UpdateArgs args, int amount, string itemName)
+    private static async Task<long?> TryGetConfirmedPricePerUnit(UpdateArgs args, int amount, string itemName)
     {
-        string? tag = null;
         foreach (var view in args.currentState.RecentViews.Reverse())
         {
             if (view.OpenedAt < ReceivedAtGuard.LastProfileSwitch(args.currentState) || view.Name == null || !view.Name.StartsWith("Confirm"))
                 continue;
             var orderItem = view.Items.FirstOrDefault(IsOrderItem);
-            if (orderItem?.Description == null)
+            var description = orderItem?.Description;
+            if (description == null || !await DescribesOrder(args, orderItem, amount, itemName))
                 continue;
-            var details = ConfirmAmountRegex.Match(orderItem.Description);
-            if (details.Success)
-            {
-                var product = CollectionListener.CountTag(orderItem);
-                if (!await DescribesOrder(args, details, product, amount, itemName))
-                    continue;
-                tag ??= MatchingOrderTag(itemName, product);
-            }
-            var price = PricePerUnitRegex.Match(orderItem.Description);
-            if (price.Success)
-                return (ParseCoins(price.Groups[1].Value), tag);
+            var match = PricePerUnitRegex.Match(description);
+            if (match.Success)
+                return ParseCoins(match.Groups[1].Value);
         }
-        return (null, tag);
+        return null;
     }
 
     /// <summary>Exact name match so "Cancel Sell Offer" is excluded</summary>
@@ -1068,16 +1174,21 @@ public class BazaarOrderListener : UpdateListener
     /// Rejects stale views of another order by comparing the amount/item line when present.
     /// The item matches by display name, or by tag when the lore shows a different name than the chat.
     /// </summary>
-    private static async Task<bool> DescribesOrder(UpdateArgs args, Match match, string? tag, int amount, string itemName)
+    private static async Task<bool> DescribesOrder(UpdateArgs args, Item orderItem, int amount, string itemName)
     {
+        var match = ConfirmAmountRegex.Match(orderItem.Description);
+        if (!match.Success)
+            return true;
         if (ParseInt(match.Groups[1].Value) != amount)
             return false;
         var viewItem = Regex.Replace(match.Groups[2].Value, "§.", "").Trim();
-        if (string.Equals(Offer.NormalizeName(viewItem), itemName, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(viewItem, itemName, StringComparison.OrdinalIgnoreCase))
             return true;
-        // With different display names the view may be stale. Resolve the chat name independently.
-        return !string.IsNullOrWhiteSpace(tag) && tag == await GetTagForName(args, itemName);
+        return await TagMatchesName(args, orderItem.Tag, itemName);
     }
+
+    private static async Task<bool> TagMatchesName(UpdateArgs args, string tag, string itemName)
+        => !string.IsNullOrEmpty(tag) && tag == await GetTagForName(args, itemName);
 
     internal static long ParseCoins(string value)
     {

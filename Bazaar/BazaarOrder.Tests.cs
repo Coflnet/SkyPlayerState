@@ -41,101 +41,6 @@ public class BazaarOrderTests
         invokeCount = 0;
     }
     [Test]
-    public async Task FillConfirmsTaggedOrderDespiteCachedSearchMiss()
-    {
-        var args = CreateArgs("[Bazaar] Your Buy Order for 64x Coal was filled!");
-        itemsApi.SetupSequence(i => i.ItemsSearchTermGetAsync("Coal", null, 0, default))
-            .ReturnsAsync([])
-            .ReturnsAsync([new() { Tag = "COAL", Text = "Coal" }]);
-        Assert.That(await BazaarOrderListener.GetTagForName(args, "Coal"), Is.Null);
-        currentState.BazaarOffers.Add(new Offer { ItemName = "Coal", ItemTag = "COAL", Amount = 64,
-            PricePerUnit = 5, Created = args.msg.ReceivedAt.AddMinutes(-1) });
-
-        await listener.Process(args);
-
-        Assert.That(currentState.BazaarOffers.Single().FilledAmount, Is.EqualTo(64));
-        orderBookApi.Verify(a => a.AddOrderAsync(It.Is<Coflnet.Sky.Bazaar.Client.Model.OrderEntry>(o =>
-            o.ItemId == "COAL" && o.Filled == 64), 0, default), Times.Once);
-        itemsApi.Verify(i => i.ItemsSearchTermGetAsync("Coal", null, 0, default), Times.Once);
-    }
-
-    [TestCase(true)]
-    [TestCase(false)]
-    public async Task SetupUsesMatchingConfirmTagWhenSearchIsEmpty(bool hasPrice)
-    {
-        var args = CreateArgs("[Bazaar] Buy Order Setup! 4x Magma Core for 2,182,638 coins.");
-        itemsApi.Setup(i => i.ItemsSearchTermGetAsync("Magma Core", null, 0, default)).ReturnsAsync([]);
-        if (!hasPrice)
-            currentState.RecentViews.Single().Items.Single(i => i.Tag == "MAGMA_CORE").Description = "§7Order: §a4§7x §9Magma Core";
-
-        await listener.Process(args);
-
-        Assert.That(currentState.BazaarOffers.Single().ItemTag, Is.EqualTo("MAGMA_CORE"));
-        orderBookApi.Verify(a => a.AddOrderAsync(It.Is<Coflnet.Sky.Bazaar.Client.Model.OrderEntry>(o =>
-            o.ItemId == "MAGMA_CORE" && o.Amount == 4), 0, default), Times.Once);
-        itemsApi.Verify(i => i.ItemsSearchTermGetAsync("Magma Core", null, 0, default), Times.Once);
-    }
-
-    [TestCase("Sharpness VI", "ENCHANTED_BOOK")]
-    [TestCase("Sharpness VI", "ENCHANTMENT_SHARPNESS_7")]
-    [TestCase("Enchanted Rotten Flesh", "ROTTEN_FLESH")]
-    [TestCase("Coal", "ENCHANTED_COAL")]
-    public async Task SearchMissRejectsUnrelatedMenuTag(string name, string tag)
-    {
-        var args = CreateArgs();
-        itemsApi.Setup(i => i.ItemsSearchTermGetAsync(name, null, 0, default)).ReturnsAsync([]);
-
-        Assert.That(await BazaarOrderListener.GetTagForName(args, name, tag), Is.Null);
-        Assert.That(await BazaarOrderListener.GetTagForName(args, name, tag, allowCachedMiss: true), Is.Null);
-    }
-
-    [Test]
-    public async Task SpecificTierWinsOverGenericBookWithExactDisplayName()
-    {
-        var args = CreateArgs();
-        itemsApi.Setup(i => i.ItemsSearchTermGetAsync("Sharpness VI", null, 0, default)).ReturnsAsync([
-            new() { Tag = "ENCHANTED_BOOK", Text = "Sharpness VI" },
-            new() { Tag = "ENCHANTMENT_SHARPNESS_6", Text = "sharpness 6 enchant - bazaar" }
-        ]);
-
-        Assert.That(await BazaarOrderListener.GetTagForName(args, "Sharpness VI", "ENCHANTED_BOOK"),
-            Is.EqualTo("ENCHANTMENT_SHARPNESS_6"));
-    }
-
-    [Test]
-    public async Task BookMenuUsesEnchantmentMetadataWhenSearchIsEmpty()
-    {
-        var args = CreateArgs("[Bazaar] Your Buy Order for 1x Sharpness VI was filled!");
-        itemsApi.Setup(i => i.ItemsSearchTermGetAsync("Sharpness VI", null, 0, default)).ReturnsAsync([]);
-        currentState.BazaarOffers.Add(BazaarListener.ParseOfferFromItem(new Item
-        {
-            ItemName = "§a§lBUY §9Sharpness VI", Tag = "ENCHANTED_BOOK", Enchantments = new() { ["sharpness"] = 6 },
-            Description = "§7Order amount: §a1§7x\n§7Price per unit: §6100 coins"
-        }));
-
-        await listener.Process(args);
-
-        orderBookApi.Verify(a => a.AddOrderAsync(It.Is<Coflnet.Sky.Bazaar.Client.Model.OrderEntry>(o =>
-            o.ItemId == "ENCHANTMENT_SHARPNESS_6" && o.Filled == 1), 0, default), Times.Once);
-    }
-
-    [Test]
-    public async Task CancellationRetriesBlankTagAfterCachedSearchMiss()
-    {
-        var args = CreateArgs("[Bazaar] Cancelled! Refunded 64x Coal from cancelling Sell Offer!");
-        itemsApi.SetupSequence(i => i.ItemsSearchTermGetAsync("Coal", null, 0, default))
-            .ReturnsAsync([])
-            .ReturnsAsync([new() { Tag = "COAL", Text = "Coal" }]);
-        Assert.That(await BazaarOrderListener.GetTagForName(args, "Coal"), Is.Null);
-        var order = new Offer { ItemName = "Coal", ItemTag = " ", Amount = 64, IsSell = true, Created = args.msg.ReceivedAt };
-        currentState.BazaarOffers.Add(order);
-
-        await listener.Process(args);
-
-        orderBookApi.Verify(a => a.RemoveOrderAsync("COAL", "5", order.Created, 0, default), Times.Once);
-    }
-
-    [Test]
     public async Task FillAfterSwitchMatchesOnlyTheCurrentProfilesOrder()
     {
         var switched = DateTime.UtcNow.AddMinutes(-1);
@@ -501,30 +406,16 @@ public class BazaarOrderTests
         Assert.That(tag, Is.Null);
     }
 
-    [TestCase("Looting VI", "ENCHANTMENT_LOOTING_NEW_6")]
-    [TestCase("Looting VII", "ENCHANTMENT_LOOTING_NEW_7")]
-    public async Task LootingBooksResolveToCurrentBazaarProducts(string name, string expected)
+    [TestCase("Mana Vampire IV", "Vampiric Vitality IV")]
+    [TestCase("Strong Mana IV", "Strong Vitality IV")]
+    public void NormalizesLegacyBuyMenuName(string name, string current)
     {
-        var args = CreateArgs();
-        Assert.That(await BazaarOrderListener.GetTagForName(args, name), Is.EqualTo(expected));
-        itemsApi.Verify(i => i.ItemsSearchTermGetAsync(It.IsAny<string>(), null, 0, default), Times.Never);
-    }
-
-    [TestCase("Paleontologist I", "Paleontologist I", "ENCHANTMENT_PALEONTOLOGIST_1")]
-    [TestCase("Mana Vampire IV", "Vampiric Vitality IV", "ENCHANTMENT_MANA_VAMPIRE_4")]
-    [TestCase("Strong Mana IV", "Strong Vitality IV", "ENCHANTMENT_STRONG_MANA_4")]
-    public async Task ResolvesNamesPersistedByTheOldBuyMenuParser(string name, string current, string expected)
-    {
-        var args = CreateArgs();
         var item = new Item
         {
             ItemName = "§a§lBUY " + name,
             Description = "§7Order amount: §a1§7x\n§7Price per unit: §610 coins",
         };
         Assert.That(BazaarListener.ParseOfferFromItem(item).ItemName, Is.EqualTo(current));
-        Assert.That(await BazaarOrderListener.GetTagForName(args, name[1..]), Is.EqualTo(expected));
-        Assert.That(await BazaarOrderListener.GetTagForName(args, name), Is.EqualTo(expected));
-        itemsApi.Verify(i => i.ItemsSearchTermGetAsync(It.IsAny<string>(), null, 0, default), Times.Never);
     }
 
     [TestCase("Vampiric Vitality IV", "ENCHANTMENT_MANA_VAMPIRE", 4)]
@@ -540,7 +431,6 @@ public class BazaarOrderTests
         Assert.That(await BazaarOrderListener.GetTagForName(args, name), Is.EqualTo($"{tag}_{tier}"));
     }
 
-    [TestCase("aleontologist I", "Paleontologist I")]
     [TestCase("ana Vampire IV", "Mana Vampire IV")]
     [TestCase("trong Mana IV", "Strong Mana IV")]
     [TestCase("ana Vampire IV", "Vampiric Vitality IV")]
@@ -575,65 +465,6 @@ public class BazaarOrderTests
         }
     }
 
-    [Test]
-    public async Task RepeatedMissingNamesUseTheCachedMiss()
-    {
-        const string name = "Missing Bazaar product";
-        var args = CreateArgs();
-        itemsApi.Setup(i => i.ItemsSearchTermGetAsync(name, null, 0, default))
-            .ReturnsAsync(new List<Items.Client.Model.SearchResult>());
-
-        Assert.That(await BazaarOrderListener.GetTagForName(args, name, allowCachedMiss: true), Is.Null);
-        Assert.That(await BazaarOrderListener.GetTagForName(args, name, allowCachedMiss: true), Is.Null);
-        itemsApi.Verify(i => i.ItemsSearchTermGetAsync(name, null, 0, default), Times.Once);
-        Assert.That(BazaarOrderListener.ItemTagCache.TryGetValue((itemsApi.Object, name), out _), Is.False,
-            "An explicit miss must not consume space reserved for resolved tags");
-    }
-
-    [Test]
-    public async Task UnreadableSearchIsRetriedImmediately()
-    {
-        var args = CreateArgs();
-        itemsApi.SetupSequence(i => i.ItemsSearchTermGetAsync("Coal", null, 0, default))
-            .ReturnsAsync((List<Items.Client.Model.SearchResult>?)null)
-            .ReturnsAsync([new() { Tag = "COAL" }]);
-
-        Assert.That(await BazaarOrderListener.GetTagForName(args, "Coal"), Is.Null);
-        Assert.That(await BazaarOrderListener.GetTagForName(args, "Coal"), Is.EqualTo("COAL"));
-    }
-
-    [TestCase(null)]
-    [TestCase("ENCHANTED_COAL")]
-    public async Task LateSearchCannotOverwriteSuccessfulSearch(string? delayedTag)
-    {
-        var args = CreateArgs();
-        var delayed = new TaskCompletionSource<List<Items.Client.Model.SearchResult>>(TaskCreationOptions.RunContinuationsAsynchronously);
-        itemsApi.SetupSequence(i => i.ItemsSearchTermGetAsync("Coal", null, 0, default))
-            .Returns(delayed.Task)
-            .ReturnsAsync([new() { Tag = "COAL", Text = "Coal" }]);
-
-        var first = BazaarOrderListener.GetTagForName(args, "Coal");
-        Assert.That(await BazaarOrderListener.GetTagForName(args, "Coal"), Is.EqualTo("COAL"));
-        delayed.SetResult(delayedTag == null ? [] : [new() { Tag = delayedTag, Text = "Enchanted Coal" }]);
-        Assert.That(await first, Is.EqualTo("COAL"));
-        Assert.That(await BazaarOrderListener.GetTagForName(args, "Coal"), Is.EqualTo("COAL"));
-        itemsApi.Verify(i => i.ItemsSearchTermGetAsync("Coal", null, 0, default), Times.Exactly(2));
-    }
-
-    [TestCase("Coal", "ENCHANTED_COAL", "COAL")]
-    [TestCase("Mystery Box III", "ENCHANTMENT_MYSTERY_BOX_3", "MYSTERY_BOX_3")]
-    public async Task ExactItemNameWinsOverEarlierSearchResult(string name, string other, string expected)
-    {
-        var args = CreateArgs();
-        itemsApi.Setup(i => i.ItemsSearchTermGetAsync(name, null, 0, default))
-            .ReturnsAsync([
-                new() { Tag = other, Flags = Items.Client.Model.ItemFlags.BAZAAR },
-                new() { Tag = expected, Text = name }
-            ]);
-
-        Assert.That(await BazaarOrderListener.GetTagForName(args, name), Is.EqualTo(expected));
-    }
-
     [TestCase("Turbo-Cacti I", "ENCHANTMENT_TURBO_CACTUS_1")]
     [TestCase("Turbo-Cocoa I", "ENCHANTMENT_TURBO_COCO_1")]
     [TestCase("Turbo-Mushrooms V", "ENCHANTMENT_TURBO_MUSHROOMS_5")]
@@ -666,7 +497,8 @@ public class BazaarOrderTests
     public async Task GetTagForNameReturnsNullInsteadOfThrowingWhenSearchApiReturnsNull()
     {
         var args = CreateArgs();
-        // An unreadable search response must still be safe for the current update.
+        // Default Moq behaviour for an unconfigured Task<List<T>>-returning member - mirrors the
+        // item search simply not knowing a name, same as an empty list.
         string tag = null;
         Assert.DoesNotThrowAsync(async () => tag = await BazaarOrderListener.GetTagForName(args, "Gabagool Distillate"));
         Assert.That(tag, Is.Null);
@@ -987,6 +819,28 @@ public class BazaarOrderTests
         Mock.Get(args.GetService<BazaarOrderSync>()).Verify(s => s.Claim(args,
             It.Is<Offer>(o => o.IsSell && o.Created == created.AddSeconds(1)), true), Times.Once);
         Assert.That(currentState.BazaarOffers.Single().IsSell, Is.False);
+    }
+
+    [TestCase("Titanic Experience Bottle", "TITANIC_EXP_BOTTLE", null)]
+    [TestCase("Enchanted Rotten Flesh", "ROTTEN_FLESH", "ENCHANTED_ROTTEN_FLESH")]
+    [TestCase("Diamond", "DIAMOND", null, true)]
+    public async Task CancellationRemovesTheRegisteredTag(string name, string tag, string? searchTag, bool searchThrows = false)
+    {
+        var args = CreateArgs($"[Bazaar] Cancelled! Refunded 64x {name} from cancelling Sell Offer!");
+        var created = args.msg.ReceivedAt.AddMinutes(-1);
+        currentState.BazaarOffers.Add(new() { ItemName = name, ItemTag = tag, Amount = 64, IsSell = true, Created = created });
+        var search = itemsApi.Setup(i => i.ItemsSearchTermGetAsync(name, null, 0, default));
+        if (searchThrows)
+            search.ThrowsAsync(new System.Net.Http.HttpRequestException());
+        else if (searchTag == null)
+            search.ReturnsAsync([]);
+        else
+            search.ReturnsAsync([new() { Tag = searchTag, Text = name }]);
+
+        await listener.Process(args);
+
+        Assert.That(currentState.BazaarOffers, Is.Empty);
+        orderBookApi.Verify(a => a.RemoveOrderAsync(tag, "5", created, 0, default), Times.Once);
     }
 
     [Test]

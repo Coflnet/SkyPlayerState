@@ -418,7 +418,7 @@ public class CollectionListener : UpdateListener
             args.currentState.PlayerId, previousTotal, rewards.Values.Sum(v => (long)v));
     }
 
-    internal static string GetItemTag(string itemName) =>
+    private static string GetItemTag(string itemName) =>
         Regex.Replace(itemName.Trim().ToUpperInvariant(), @"[^A-Z0-9]+", "_").Trim('_');
 
     private static void TrackItem(UpdateArgs args, string tag, int count)
@@ -1015,7 +1015,7 @@ public class CollectionListener : UpdateListener
         var menu = chest.Items.Take(AccessibleInventoryStart(chest.Items)).ToList();
         var product = (menu.Count > 13 && menu[13]?.Tag != null ? menu[13] : null) ?? menu.FirstOrDefault(i => i?.Tag != null);
         if (product?.Tag != null)
-            Tasks.PurchaseDiscount.ArmProductGuard(args.currentState.ExtractedInfo, CountTag(product), args.msg.ReceivedAt);
+            Tasks.PurchaseDiscount.ArmProductGuard(args.currentState.ExtractedInfo, product.Tag, args.msg.ReceivedAt);
     }
 
     /// <summary>

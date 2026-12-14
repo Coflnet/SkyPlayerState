@@ -38,7 +38,7 @@ public static class PurchaseParser
     // "[Bazaar] Bought 64x Enchanted Wheat for 20,000 coins!"
     // "[Bazaar] Claimed 64x Enchanted Wheat worth 20,000 coins bought for 312.5 each!"
     private static readonly Regex BazaarBuyRegex = new(
-        @"^\[Bazaar\] (?:Bought|Claimed) ([\d,]+)x (.+?) (?:for|worth) ([\d,\.kmb]+) coins(?: bought for ([\d,\.kmb]+) each)?!?$",
+        @"^\[Bazaar\] (?:Bought|Claimed) ([\d,]+)x (.+?) (?:for|worth) ([\d,\.kmb]+) coins(?: bought for [\d,\.kmb]+ each)?!?$",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     /// <summary>
@@ -93,11 +93,7 @@ public static class PurchaseParser
     /// has to be resolved to a tag (<c>BazaarOrderListener.GetTagForName</c>).
     /// </summary>
     public static bool TryParseBazaarBuy(string chatLine, out int amount, out string itemName, out long coins)
-        => TryParseBazaarBuy(chatLine, out amount, out itemName, out coins, out _);
-
-    internal static bool TryParseBazaarBuy(string chatLine, out int amount, out string itemName, out long coins, out double? unitPrice)
     {
-        unitPrice = null;
         amount = 0;
         itemName = null;
         coins = 0;
@@ -109,8 +105,6 @@ public static class PurchaseParser
         var match = BazaarBuyRegex.Match(line);
         if (!match.Success || !int.TryParse(match.Groups[1].Value.Replace(",", ""), out amount) || amount <= 0)
             return false;
-        if (match.Groups[4].Success)
-            unitPrice = Bazaar.BazaarOrderListener.ParseCoins(match.Groups[4].Value) / 10.0;
         itemName = match.Groups[2].Value.Trim();
         coins = ParseCoins(match.Groups[3].Value);
         return true;

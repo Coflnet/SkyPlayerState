@@ -1,7 +1,6 @@
 using System;
-using System.Linq;
+using System.Collections.Generic;
 using System.Threading.Tasks;
-using Coflnet.Sky.PlayerState.Bazaar;
 using Coflnet.Sky.PlayerState.Models;
 using Microsoft.Extensions.Logging;
 
@@ -52,12 +51,11 @@ public class PurchaseListener : UpdateListener
     /// </summary>
     private async Task DiscountBoughtItems(UpdateArgs args, string chatMsg)
     {
-        if (!PurchaseParser.TryParseBazaarBuy(chatMsg, out var bought, out var itemName, out _, out var unitPrice))
+        if (!PurchaseParser.TryParseBazaarBuy(chatMsg, out var bought, out var itemName, out _))
             return;
         try
         {
-            var knownTag = KnownPurchaseTag(args, itemName, bought, unitPrice);
-            var itemTag = await BazaarOrderListener.GetTagForName(args, itemName, knownTag);
+            var itemTag = await Bazaar.BazaarOrderListener.GetTagForName(args, itemName);
             if (string.IsNullOrWhiteSpace(itemTag))
                 return;
             var discounted = Tasks.PurchaseDiscount.ApplyChatPurchase(args.currentState.ItemsCollectedRecently,
@@ -68,24 +66,6 @@ public class PurchaseListener : UpdateListener
         {
             Logger.LogWarning(e, "Could not resolve the item of bazaar purchase {item} for {playerId}", itemName, args.msg.PlayerId);
         }
-    }
-
-    private static string? KnownPurchaseTag(UpdateArgs args, string name, int amount, double? unitPrice)
-    {
-        var state = args.currentState;
-        if (args.msg.ReceivedAt < ReceivedAtGuard.LastProfileSwitch(state))
-            return null;
-        if (unitPrice.HasValue)
-            return BazaarOrderListener.FindClaim(args, Offer.NormalizeName(name), amount, false, unitPrice.Value)?.ItemTag;
-
-        // A recent product page belongs to this instant buy only if the tagged item also matches the chat name.
-        var info = state.ExtractedInfo;
-        var age = args.msg.ReceivedAt - info.BazaarProductSeenAt;
-        if (info.BazaarProductTag == null || age < TimeSpan.Zero || age > Tasks.PurchaseDiscount.ProductPageGuardWindow)
-            return null;
-        return state.RecentViews.SelectMany(v => v.Items).Any(i => i?.Tag != null && CollectionListener.CountTag(i) == info.BazaarProductTag
-            && PurchaseParser.StripFormatting(i.ItemName).Trim().Equals(name, StringComparison.OrdinalIgnoreCase))
-            ? info.BazaarProductTag : null;
     }
 
     /// <summary>

@@ -182,7 +182,7 @@ public class BazaarOrderSyncTests
         Assert.That(BazaarOrderSync.OrderSyncs.WithLabels("skipped").Value, Is.EqualTo(skipped + 2));
     }
 
-    [Test, NonParallelizable]
+    [Test]
     public async Task PersonalSnapshotKeepsOpenOrdersFromOtherProfiles()
     {
         using var backend = new Backend(false);
@@ -193,34 +193,16 @@ public class BazaarOrderSyncTests
         var args = ViewArgs(now, Open("WHEAT", now.AddHours(-1)));
         var items = new Mock<IItemsApi>();
         items.SetupSequence(i => i.ItemsSearchTermGetAsync(coal.ItemName, null, 0, default))
-            .ReturnsAsync([])
-            .ReturnsAsync([new() { Tag = "COAL" }]);
+            .ReturnsAsync(new List<Items.Client.Model.SearchResult>())
+            .ReturnsAsync(new List<Items.Client.Model.SearchResult> { new() { Tag = "COAL" } });
         args.AddService(items.Object);
         args.AddService<ILogger<BazaarOrderListener>>(NullLogger<BazaarOrderListener>.Instance);
         args.currentState.InactiveBazaarOrders[Guid.NewGuid()] = ([coal], []);
         var sync = new BazaarOrderSync(client);
-        var clock = new Mock<Microsoft.Extensions.Internal.ISystemClock>();
-        clock.SetupGet(c => c.UtcNow).Returns(() => args.msg.ReceivedAt);
-        var options = BazaarOrderListener.MissCacheOptions;
-        var previousClock = options.Clock;
-        options.Clock = clock.Object;
-        try
-        {
-            await sync.Observe(args);
-            Assert.That(backend.Requests.Single().Path, Is.EqualTo("/OrderBook"));
-            args.msg.ReceivedAt = now.AddMinutes(9);
-            await sync.Observe(args);
-            Assert.That(coal.ItemTag, Is.Null);
-            args.msg.ReceivedAt = now.AddMinutes(10);
-            await sync.Observe(args);
-        }
-        finally
-        {
-            options.Clock = previousClock;
-        }
-        Assert.That(coal.ItemTag, Is.EqualTo("COAL"));
-        items.Verify(i => i.ItemsSearchTermGetAsync(coal.ItemName, null, 0, default), Times.Exactly(2));
-        var request = backend.Requests.Skip(2).Single();
+        await sync.Observe(args);
+        Assert.That(backend.Requests.Single().Path, Is.EqualTo("/OrderBook"));
+        await sync.Observe(args);
+        var request = backend.Requests.Skip(1).Single();
         Assert.That(request.Path, Is.EqualTo("/OrderBook/player/profiles"));
         var snapshot = JObject.Parse(request.Body);
         Assert.That((string)snapshot["orders"].Single()["itemId"], Is.EqualTo("WHEAT"));

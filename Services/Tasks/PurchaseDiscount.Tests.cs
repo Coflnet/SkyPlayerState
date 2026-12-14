@@ -176,57 +176,6 @@ public class PurchaseDiscountTests
     }
 
     [Test]
-    public async Task BazaarPurchaseDiscountsBoughtItemsWhenSearchRecoversFromCachedMiss()
-    {
-        var state = new StateObject();
-        var items = new Mock<IItemsApi>();
-        var args = ChatArgs(state, "[Bazaar] Bought 64x Coal for 640 coins!", T0, items);
-        items.SetupSequence(i => i.ItemsSearchTermGetAsync("Coal", null, 0, default))
-            .ReturnsAsync([])
-            .ReturnsAsync([new() { Tag = "COAL", Text = "Coal" }]);
-        Assert.That(await Bazaar.BazaarOrderListener.GetTagForName(args, "Coal"), Is.Null);
-        await View(state, Inventory("COAL", 1), T0.AddSeconds(-1));
-
-        await new PurchaseListener().Process(args);
-        await View(state, Inventory("COAL", 65), T0.AddSeconds(1));
-
-        Assert.That(state.ItemsCollectedRecently.GetValueOrDefault("COAL"), Is.Zero);
-        Assert.That(state.ItemsCollectedRecently[PseudoItems.BAZAAR_PURCHASE], Is.EqualTo(640));
-    }
-
-    [Test]
-    public async Task PurchaseUsesMatchingProductTagWhenSearchIsEmpty()
-    {
-        var state = new StateObject();
-        var items = new Mock<IItemsApi>();
-        await View(state, ProductPage(Diamond), T0);
-        var args = ChatArgs(state, "[Bazaar] Bought 64x Enchanted Diamond for 10,240 coins!", T0.AddSeconds(1), items);
-        items.Setup(i => i.ItemsSearchTermGetAsync("Enchanted Diamond", null, 0, default)).ReturnsAsync([]);
-
-        await new PurchaseListener().Process(args);
-
-        Assert.That(state.ExtractedInfo.PendingPurchaseDiscounts[Diamond], Is.EqualTo(64));
-        items.Verify(i => i.ItemsSearchTermGetAsync("Enchanted Diamond", null, 0, default), Times.Once);
-    }
-
-    [Test]
-    public async Task BookPurchaseUsesProductPageEnchantmentWhenSearchIsEmpty()
-    {
-        var state = new StateObject();
-        var page = ProductPage("ENCHANTED_BOOK");
-        page.Items[13].ItemName = page.Name = "Sharpness VI";
-        page.Items[13].Enchantments = new() { ["sharpness"] = 6 };
-        await View(state, page, T0);
-        var items = new Mock<IItemsApi>();
-        items.Setup(i => i.ItemsSearchTermGetAsync("Sharpness VI", null, 0, default)).ReturnsAsync([]);
-
-        await new PurchaseListener().Process(ChatArgs(state, "[Bazaar] Bought 1x Sharpness VI for 100 coins!", T0.AddSeconds(1), items));
-
-        Assert.That(state.ExtractedInfo.PendingPurchaseDiscounts["ENCHANTMENT_SHARPNESS_6"], Is.EqualTo(1));
-        Assert.That(state.ExtractedInfo.BazaarProductTag, Is.Null);
-    }
-
-    [Test]
     public async Task PurchaseListener_DiscountsTheBoughtItemAndStillRecordsTheCoins()
     {
         var state = new StateObject();

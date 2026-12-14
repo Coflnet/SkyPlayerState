@@ -37,10 +37,7 @@ public class Offer
 
     // Before 155a4b4 the BUY parser used the longer SELL prefix. Repair persisted names
     // on assignment so chat, menu keys and closed orders all use the same identity.
-    private static readonly Dictionary<string, string> LegacyNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["aleontologist I"] = "Paleontologist I",
-    };
+    private static readonly Dictionary<string, string> LegacyNames = new(StringComparer.OrdinalIgnoreCase);
 
     static Offer()
     {
