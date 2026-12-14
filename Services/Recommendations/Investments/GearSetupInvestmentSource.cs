@@ -256,6 +256,8 @@ public class GearSetupInvestmentSource : IInvestmentSource
     {
         if (e.Model.NextSpeedBreakpoint(e.Current) is not { } breakpoint)
             return null;
+        if (IsUnreachableInstamine(e.Model, breakpoint))
+            return null;
         var after = new Dictionary<string, double>(e.Current, StringComparer.OrdinalIgnoreCase) { [breakpoint.Stat] = breakpoint.Target };
         var gain = e.Model.Gain(e.Target.Rate, e.Current, after);
         if (!double.IsFinite(gain) || gain < MinGain)
@@ -277,6 +279,16 @@ public class GearSetupInvestmentSource : IInvestmentSource
             DataSeenAt = e.Reading.SeenAt
         };
     }
+
+    /// <summary>The jump to instamining (one tick) above every speed the resolved setups reach: the tick floor's next breakpoint, out of reach.</summary>
+    private static bool IsUnreachableInstamine(StatUpgradeModel model, SpeedBreakpoint breakpoint)
+        => breakpoint.TicksThen == 1 && breakpoint.Target > HighestSetupValue(model, breakpoint.Stat);
+
+    private static double HighestSetupValue(StatUpgradeModel model, string stat)
+        => model.Profile.AllSetups()
+            .SelectMany(s => s.Stats ?? [])
+            .Where(kv => string.Equals(kv.Key, stat, StringComparison.OrdinalIgnoreCase))
+            .Select(kv => kv.Value).DefaultIfEmpty(0).Max();
 
     // ── shared ──
 

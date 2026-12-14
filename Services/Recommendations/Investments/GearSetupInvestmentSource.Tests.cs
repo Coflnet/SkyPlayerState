@@ -352,6 +352,37 @@ public class GearSetupInvestmentSourceTests
         items.Where(i => !i.Id.EndsWith(":breakpoint")).Should().OnlyContain(i => i.Value!.UpfrontCost != 0);
     }
 
+    private static async Task<IReadOnlyList<InvestmentOption>> RealBreakpoints(string task, double speed)
+    {
+        var live = new Dictionary<string, double>
+        {
+            ["Mining Speed"] = speed, ["Mining Fortune"] = 500, ["Ore Fortune"] = 100, ["Mining Spread"] = 0
+        };
+        var estimate = Estimate(Rate, task: task);
+        estimate.Drops = [new TaskDropRate { ItemTag = "COAL", ContributionPerHour = Rate }];
+        var ctx = Context(Doing(task, live), TaskSource(estimate), Prices);
+        var result = await new GearSetupInvestmentSource(GearProfileCatalog.Embedded).Evaluate(ctx, default);
+        return result.Options.Where(o => o.Id.EndsWith(":breakpoint")).ToList();
+    }
+
+    [Test]
+    public async Task UnsupportedInstamineTarget_IsNotAnInvestment()
+    {
+        // at the 4-tick floor the next breakpoint is instamining, far above any speed the Gold setups reach
+        (await RealBreakpoints("Gold Mining", 4_200)).Should().BeEmpty();
+
+        var coal = (await RealBreakpoints("Coal Mining", 1_500)).Should().ContainSingle().Which;
+        coal.Title.Should().Be("+301 Mining Speed for Coal Mining");
+    }
+
+    [TestCase("Mithril Mining", 4_200, "+")]
+    [TestCase("Glacite Mining", 6_000, "+102 ")]
+    public async Task ReachableBreakpoints_AreKept_AfterStatOverridesAndAboveTheBestSetup(string task, double speed, string title)
+    {
+        var breakpoint = (await RealBreakpoints(task, speed)).Should().ContainSingle().Which;
+        breakpoint.Title.Should().StartWith(title);
+    }
+
     [Test]
     public async Task Provider_MarksUnaffordableUpgrades_InsteadOfHidingThem()
     {
