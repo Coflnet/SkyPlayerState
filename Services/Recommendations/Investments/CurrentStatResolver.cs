@@ -34,6 +34,7 @@ public static class CurrentStatResolver
 
     /// <summary>
     /// The first usable source with all <paramref name="required"/> and <paramref name="preferred"/> stats.
+    /// For crops, prefer the higher observed fortunes to avoid overstating an upgrade.
     /// Falls back to a source with all required stats, then to the first usable source.
     /// </summary>
     public static StatReading? Resolve(RecommendationContext ctx, string task, IReadOnlyCollection<string>? required = null,
@@ -41,12 +42,37 @@ public static class CurrentStatResolver
     {
         var tab = FromTab(ctx, task);
         var tabCoversRequired = Covers(tab, required);
-        if (tabCoversRequired && Covers(tab, preferred))
+        var crop = FarmingCrops.ForTask(task);
+        if (crop == null && tabCoversRequired && Covers(tab, preferred))
             return tab;
         var baseGear = FromBaseAndGear(ctx, task);
+        if (crop != null && tabCoversRequired && Covers(baseGear, required))
+            return FarmingReading(tab!, baseGear!, crop.FortuneStat);
         if (tab == null || (Covers(baseGear, required) && (!tabCoversRequired || Covers(baseGear, preferred))))
             return baseGear;
         return tab;
+    }
+
+    private static StatReading? FarmingReading(StatReading tab, StatReading gear, string crop)
+    {
+        if (!tab.Stats.TryGetValue("Farming Fortune", out var live))
+            return gear;
+        if (!gear.Stats.TryGetValue("Farming Fortune", out var estimated))
+            return tab;
+        var tabHasCrop = tab.Stats.TryGetValue(crop, out var tabCrop);
+        var gearHasCrop = gear.Stats.TryGetValue(crop, out var gearCrop);
+        if (tabHasCrop && gearHasCrop && tabCrop != gearCrop)
+        {
+            // If each source is higher on a different stat, neither bounds every upgrade.
+            if (live != estimated && (live > estimated) != (tabCrop > gearCrop))
+                return null;
+            return tabCrop > gearCrop ? tab : gear;
+        }
+        if (live != estimated)
+            return live > estimated ? tab : gear;
+        if (tabHasCrop != gearHasCrop)
+            return tabHasCrop ? tab : gear;
+        return tab.SeenAt >= gear.SeenAt ? tab : gear;
     }
 
     private static bool Covers(StatReading? reading, IReadOnlyCollection<string>? stats)

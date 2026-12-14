@@ -17,7 +17,8 @@ internal sealed class CropAccessoryUpgrades(Func<Guid, Guid?, Task<AccessoryBag>
 {
     private enum Tier { None, Cropie, Squash, Fermento, Helianthus }
     internal const int RelicFortune = 40;
-    internal readonly record struct Change(int Delta, int RetainedFortune, string? Assumption);
+    internal const int TalismanFortune = 3; // https://hypixelskyblock.minecraft.wiki/w/Farming_Talisman
+    internal readonly record struct Change(int Delta, int UniversalAdjustment, bool Uncertain = false);
     private readonly record struct Snapshot(Tier Highest, bool Complete, bool HasTalisman);
     private long nextWarning;
     private readonly MemoryCache cache = new(new MemoryCacheOptions { SizeLimit = 4096 });
@@ -46,40 +47,41 @@ internal sealed class CropAccessoryUpgrades(Func<Guid, Guid?, Task<AccessoryBag>
     };
 
     // A stored accessory saves the purchase but still replaces the active tier when equipped.
-    public async Task<Change> Apply(RecommendationContext ctx, string crop, bool cropKnown, GearSetup setup,
+    public async Task<Change> Apply(RecommendationContext ctx, string crop, GearSetup setup,
         List<GearItem> missing, InvestmentPricing pricing, CancellationToken ct)
     {
-        var bag = cropKnown ? await ReadBag(ctx, ct) : default;
+        var bag = await ReadBag(ctx, ct);
         var inventory = ReceivedAtGuard.CurrentProfileReadingAt(ctx.State, ReceivedAtGuard.Inventory) is { } at && !ctx.IsStale(at)
             ? ctx.State.Inventory : null;
         var active = (inventory ?? []).Select(i => TierOf(i?.Tag)).Append(bag.Highest).Max();
         if (bag.HasTalisman || inventory?.Any(i => i?.Tag == "FARMING_TALISMAN") == true)
             missing.RemoveAll(i => i.ItemTag == "FARMING_TALISMAN");
 
+        var item = setup.Items.FirstOrDefault(i => TierOf(i.ItemTag) is Tier.Squash or Tier.Helianthus);
+        var target = TierOf(item?.ItemTag);
+        // The raw endgame setup includes the relic. Lower setups keep it if active.
+        var adjustment = active == Tier.Helianthus && target != Tier.Helianthus ? RelicFortune : 0;
+        if (!bag.Complete || inventory == null)
+        {
+            // An unseen accessory could already be active. Price only the other gear, without
+            // equipping a stored upgrade or counting unconfirmed bonuses in the setup total.
+            if (target == Tier.Helianthus && active < target)
+                adjustment -= RelicFortune;
+            if (missing.Any(i => i.ItemTag == "FARMING_TALISMAN"))
+                adjustment -= TalismanFortune;
+            missing.RemoveAll(i => i.Slot is "accessory" or "talisman");
+            return new(0, adjustment, Uncertain: true);
+        }
         if (missing.All(i => i.ItemTag == "FARMING_TALISMAN"))
             return default; // Buying just the talisman does not equip a stored ring or relic.
 
-        var item = setup.Items.FirstOrDefault(i => TierOf(i.ItemTag) is Tier.Squash or Tier.Helianthus);
-        var target = TierOf(item?.ItemTag);
-        if (active >= target)
+        if (active >= target || target == Tier.Squash && (pricing.Owns("FERMENTO_ARTIFACT") || pricing.Owns("HELIANTHUS_RELIC")))
         {
             if (item != null)
                 missing.Remove(item);
-            // The raw endgame setup already includes the relic. Lower setups keep it if active.
-            return new(0, active == Tier.Helianthus && target != Tier.Helianthus ? RelicFortune : 0, null);
+            return new(0, adjustment);
         }
-        if (target == Tier.Squash && (pricing.Owns("FERMENTO_ARTIFACT") || pricing.Owns("HELIANTHUS_RELIC")))
-        {
-            missing.Remove(item!);
-            return default;
-        }
-        if (bag.Complete && inventory != null)
-            return new(Bonus(target, crop) - Bonus(active, crop), 0, null);
-
-        // A hidden tier could already cover a ring, or cost the full Fermento bonus on a relic upgrade.
-        return target == Tier.Squash
-            ? new(0, 0, "The estimate counts no extra crop fortune from the Squash Ring.")
-            : new(-Bonus(Tier.Fermento, crop), 0, "The estimate assumes you replace the Fermento Artifact.");
+        return new(Bonus(target, crop) - Bonus(active, crop), 0);
     }
 
     private async Task<Snapshot> ReadBag(RecommendationContext ctx, CancellationToken ct)
@@ -108,19 +110,28 @@ internal sealed class CropAccessoryUpgrades(Func<Guid, Guid?, Task<AccessoryBag>
         {
             var bag = await getBag!(ctx.PlayerUuid, ctx.ProfileId).WaitAsync(timeout.Token);
             ct.ThrowIfCancellationRequested();
-            if (bag.ProfileId != ctx.ProfileId || bag.UpdatedAt < pages.Values.Max() - ReceivedAtGuard.MaxClockSkew)
+            var newestClaim = pages.Values.Max();
+            if (bag.ProfileId != ctx.ProfileId || bag.UpdatedAt < newestClaim - ReceivedAtGuard.MaxClockSkew)
                 return default;
 
-            // The listener claims the page before saving. An older stored row may still be visible.
-            var current = bag.SeenPages.Where(page =>
+            // A claim can become visible before its save. Retry on the next read if a row still predates its claim.
+            var newerClaim = bag.UpdatedAt < newestClaim;
+            var current = new HashSet<int>();
+            foreach (var page in bag.SeenPages)
             {
+                if (!pages.TryGetValue(ReceivedAtGuard.AccessoryBagPrefix + page, out var seen))
+                    continue;
                 var stored = bag.SeenPages.Count == 1 ? bag.UpdatedAt : bag.PageUpdatedAt.GetValueOrDefault(page);
-                return !ctx.IsStale(stored) && pages.TryGetValue(ReceivedAtGuard.AccessoryBagPrefix + page, out var seen)
-                    && stored >= seen - ReceivedAtGuard.MaxClockSkew;
-            }).ToHashSet();
-            var complete = bag.PageCount > 0 && current.Count == bag.PageCount;
+                if (stored < seen)
+                    newerClaim = true;
+                else if (!ctx.IsStale(stored))
+                    current.Add(page);
+            }
+            var complete = !newerClaim && bag.PageCount > 0 && current.Count == bag.PageCount;
             var items = bag.Accessories.Where(a => complete || current.Contains(a.Page));
-            if (complete)
+            if (newerClaim)
+                entry.SetAbsoluteExpiration(DateTimeOffset.UtcNow);
+            else if (complete)
                 entry.SetAbsoluteExpiration(TimeSpan.FromMinutes(5));
             return new(items.Select(a => TierOf(a.Tag)).DefaultIfEmpty().Max(), complete, items.Any(a => a.Tag == "FARMING_TALISMAN"));
         }
