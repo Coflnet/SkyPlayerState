@@ -612,6 +612,101 @@ public class GearSetupInvestmentSourceCatalogTests
         result.Options.Should().NotContain(o => o.Id.EndsWith(":endgame"));
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task RelicMovedIntoBag_RequiresAnotherBagUpload(bool warmCache)
+    {
+        var ctx = MissingAccessory(Wheat, "endgame", new() { ["Farming Fortune"] = 1000, ["Wheat Fortune"] = 320 });
+        var source = WithBag();
+        ctx.State.Inventory = [RecommendationFixtures.InventoryItem("HELIANTHUS_RELIC", 1)];
+        if (warmCache)
+            (await source.Evaluate(ctx, default)).Options.Should().BeEmpty();
+
+        // The client need not upload the changed bag slot or upload on close.
+        ctx.State.Inventory.Clear();
+        ctx.State.DataReceivedAt[ReceivedAtGuard.Inventory] = Now.AddMilliseconds(200);
+
+        (await source.Evaluate(ctx, default)).Options.Should().BeEmpty();
+    }
+
+    private static async Task RecordInventories(RecommendationContext ctx, DateTime earlier, bool moveRelic)
+    {
+        ctx.State.DataReceivedAt.Remove(ReceivedAtGuard.Inventory);
+        var listener = new InventoryChangeUpdate();
+        var relic = moveRelic ? RecommendationFixtures.InventoryItem("HELIANTHUS_RELIC", 1) : null;
+        using var args = new UpdateArgs
+        {
+            currentState = ctx.State,
+            msg = new() { Kind = UpdateMessage.UpdateKind.INVENTORY, ReceivedAt = earlier, Chest = new() { Items = GearTestItems.BareInventory(firstMain: relic) } }
+        };
+        await listener.Process(args);
+        args.msg.ReceivedAt = Now;
+        args.msg.Chest.Items = GearTestItems.BareInventory();
+        await listener.Process(args);
+    }
+
+    [Test]
+    public async Task OlderBagPage_CannotProveAbsenceWhenAnotherPageIsCurrent()
+    {
+        var ctx = MissingAccessory(Wheat, "endgame", new() { ["Farming Fortune"] = 1000, ["Wheat Fortune"] = 320 });
+        var earlier = Now.AddSeconds(-1);
+        await RecordInventories(ctx, earlier, moveRelic: true);
+        ctx.State.DataReceivedAt[ReceivedAtGuard.AccessoryBagPrefix + 2] = earlier;
+        var bag = AccessoryBagService.Assemble([Page(ctx.ProfileId, 1, 2, Now), Page(ctx.ProfileId, 2, 2, earlier)]);
+        var source = new GearSetupInvestmentSource(GearProfileCatalog.Embedded, getBag: (_, _) => Task.FromResult(bag));
+
+        (await source.Evaluate(ctx, default)).Options.Should().BeEmpty();
+    }
+
+    [TestCase(1)]
+    [TestCase(2)]
+    public async Task BagRowNewerThanClaim_CannotProveAbsenceAndIsRetried(int pageCount)
+    {
+        var ctx = MissingAccessory(Wheat, "endgame", new() { ["Farming Fortune"] = 1000, ["Wheat Fortune"] = 320 });
+        var claim = pageCount == 1 ? Now : Now.AddSeconds(-1);
+        var rows = new List<AccessoryBagService.BagPageRow> { Page(ctx.ProfileId, 1, pageCount, claim.AddMilliseconds(200)) };
+        if (pageCount == 2)
+        {
+            // The newer page still matches, so checking just the newest timestamp would miss the mismatch.
+            await RecordInventories(ctx, claim, moveRelic: false);
+            ctx.State.DataReceivedAt[ReceivedAtGuard.AccessoryBagPrefix + 1] = claim;
+            ctx.State.DataReceivedAt[ReceivedAtGuard.AccessoryBagPrefix + 2] = Now;
+            rows.Add(Page(ctx.ProfileId, 2, 2, Now));
+        }
+        var reads = 0;
+        var source = new GearSetupInvestmentSource(GearProfileCatalog.Embedded, getBag: (_, _) =>
+        {
+            reads++;
+            return Task.FromResult(AccessoryBagService.Assemble(rows));
+        });
+
+        var before = await source.Evaluate(ctx, default);
+        rows[0] = Page(ctx.ProfileId, 1, pageCount, claim, "HELIANTHUS_RELIC");
+        var after = await source.Evaluate(ctx, default);
+
+        before.Options.Should().BeEmpty();
+        after.Options.Should().BeEmpty();
+        reads.Should().Be(2);
+    }
+
+    [TestCase(0)]
+    [TestCase(1234)]
+    public async Task FirstAuthenticatedBagUpload_AcceptsCassandraMillisecondPrecision(int extraTicks)
+    {
+        var ctx = MissingAccessory(Wheat, "endgame", new() { ["Farming Fortune"] = 1000, ["Wheat Fortune"] = 320 });
+        var stored = Now.AddHours(-1);
+        var received = stored.AddTicks(extraTicks);
+        ctx.State.AuthenticatedSince = received;
+        ctx.State.DataReceivedAt[ReceivedAtGuard.Inventory] = received;
+        ctx.State.DataReceivedAt[ReceivedAtGuard.AccessoryBagPrefix + 1] = received;
+        var row = Page(ctx.ProfileId, 1, 1, stored, "FERMENTO_ARTIFACT");
+        var source = new GearSetupInvestmentSource(GearProfileCatalog.Embedded, getBag: (_, _) => Task.FromResult(AccessoryBagService.Assemble([row])));
+
+        var option = await OptionFor(source, ctx, "endgame");
+
+        option.DeltaCoinsPerHour.Should().BeApproximately(7042, 1);
+    }
+
     [Test]
     public async Task StoredFermento_DoesNotReduceRelicGain()
     {
@@ -671,7 +766,7 @@ public class GearSetupInvestmentSourceCatalogTests
         await source.Evaluate(ctx, default);
         reads.Should().BeEmpty();
 
-        ctx.State.DataReceivedAt[ReceivedAtGuard.AccessoryBagPrefix + 1] = Now.AddMinutes(-1);
+        ctx.State.DataReceivedAt[ReceivedAtGuard.AccessoryBagPrefix + 1] = Now;
         await source.Evaluate(ctx, default);
         await source.Evaluate(ctx, default);
         reads.Should().Equal((ctx.PlayerUuid, ctx.ProfileId));
@@ -785,6 +880,20 @@ public class GearSetupInvestmentSourceCatalogTests
     }
 
     [Test]
+    public async Task UnknownBag_StillChecksObservedArtifactAgainstCropTotal()
+    {
+        var ctx = MissingAccessory(Wheat, "endgame", new() { ["Farming Fortune"] = 970, ["Wheat Fortune"] = 10 });
+        (await ctx.TaskParams()).OwnedItemTags.Remove("HELIANTHUS_HELMET");
+        ctx.State.Inventory = [RecommendationFixtures.InventoryItem("FERMENTO_ARTIFACT", 1)];
+        ctx.State.DataReceivedAt.Remove(ReceivedAtGuard.AccessoryBagPrefix + 1);
+
+        var result = await WithBag().Evaluate(ctx, default);
+
+        result.Options.Should().BeEmpty();
+        result.MissingStats.Should().ContainSingle().Which.Stats.Should().Equal("Wheat Fortune");
+    }
+
+    [Test]
     public async Task FullyOwnedSetups_DoNotPromptForConflictingStats()
     {
         GearProfileCatalog.Embedded.TryGet(Wheat, out var bound).Should().BeTrue();
@@ -872,6 +981,24 @@ public class GearSetupInvestmentSourceCatalogTests
 
         result.Options.Should().BeEmpty();
         result.MissingStats.Should().ContainSingle();
+    }
+
+    [TestCase(1100, 200, 1080, false)]
+    [TestCase(1100, 200, 1000, true)]
+    [TestCase(1000, 400, 1080, true)]
+    public async Task OpposingFortunes_OnlyPromptForPotentialHelmetGain(int tab, int crop, int gear, bool prompt)
+    {
+        var ctx = MissingAccessory(Wheat, "endgame", new() { ["Farming Fortune"] = tab, ["Wheat Fortune"] = crop });
+        (await ctx.TaskParams()).OwnedItemTags.Remove("HELIANTHUS_HELMET");
+        AddWheatBaseAndGear(ctx);
+        ctx.Info.BaseStats!.Stats["Farming Fortune"] = gear - 60; // Hoe lore
+
+        var advice = await new StatUpgradeProvider(WithBag("HELIANTHUS_RELIC")).Evaluate(ctx, default);
+
+        if (prompt)
+            advice.Should().ContainSingle(r => r.OnClick == StatUpgradeProvider.StatsCommand);
+        else
+            advice.Should().BeEmpty();
     }
 
     [Test]
@@ -1041,6 +1168,7 @@ public class GearSetupInvestmentSourceCatalogTests
     public async Task DelayedPage_InvalidatesBagEvenWhenNewestTimeIsUnchanged()
     {
         var ctx = MissingAccessory(Wheat, "endgame", new() { ["Farming Fortune"] = 1000, ["Wheat Fortune"] = 320 });
+        await RecordInventories(ctx, Now.AddMinutes(-1), moveRelic: false);
         var rows = new List<AccessoryBagService.BagPageRow> { Page(ctx.ProfileId, 1, 2, Now) };
         var source = new GearSetupInvestmentSource(GearProfileCatalog.Embedded, getBag: (_, _) => Task.FromResult(AccessoryBagService.Assemble(rows)));
         (await source.Evaluate(ctx, default)).Options.Should().NotContain(o => o.Id.EndsWith(":endgame"));

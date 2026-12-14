@@ -50,10 +50,11 @@ internal sealed class CropAccessoryUpgrades(Func<Guid, Guid?, Task<AccessoryBag>
     public async Task<Change> Apply(RecommendationContext ctx, string crop, GearSetup setup,
         List<GearItem> missing, InvestmentPricing pricing, CancellationToken ct)
     {
-        var bag = await ReadBag(ctx, ct);
-        var inventory = ReceivedAtGuard.CurrentProfileReadingAt(ctx.State, ReceivedAtGuard.Inventory) is { } at && !ctx.IsStale(at)
-            ? ctx.State.Inventory : null;
+        var inventoryAt = ReceivedAtGuard.CurrentProfileReadingAt(ctx.State, ReceivedAtGuard.Inventory);
+        var bag = await ReadBag(ctx, inventoryAt, ct);
+        var inventory = inventoryAt is { } at && IsAuthenticated(ctx, at) ? ctx.State.Inventory : null;
         var active = (inventory ?? []).Select(i => TierOf(i?.Tag)).Append(bag.Highest).Max();
+        var activeBonus = Bonus(active, crop);
         if (bag.HasTalisman || inventory?.Any(i => i?.Tag == "FARMING_TALISMAN") == true)
             missing.RemoveAll(i => i.ItemTag == "FARMING_TALISMAN");
 
@@ -70,9 +71,8 @@ internal sealed class CropAccessoryUpgrades(Func<Guid, Guid?, Task<AccessoryBag>
             if (missing.Any(i => i.ItemTag == "FARMING_TALISMAN"))
                 adjustment -= TalismanFortune;
             missing.RemoveAll(i => i.Slot is "accessory" or "talisman");
-            return new(0, adjustment, Uncertain: true);
+            return new(0, adjustment, activeBonus, Uncertain: true);
         }
-        var activeBonus = Bonus(active, crop);
         if (missing.All(i => i.ItemTag == "FARMING_TALISMAN"))
             return new(0, 0, activeBonus); // Buying just the talisman does not equip a stored ring or relic.
 
@@ -85,20 +85,29 @@ internal sealed class CropAccessoryUpgrades(Func<Guid, Guid?, Task<AccessoryBag>
         return new(Bonus(target, crop) - activeBonus, 0, activeBonus);
     }
 
-    private async Task<Snapshot> ReadBag(RecommendationContext ctx, CancellationToken ct)
+    // Cassandra truncates the claim's receipt time to milliseconds.
+    private static long Milliseconds(DateTime time) => time.Ticks / TimeSpan.TicksPerMillisecond;
+
+    private static bool IsAuthenticated(RecommendationContext ctx, DateTime at)
+        => Milliseconds(at) >= Milliseconds(ctx.AuthenticatedSince ?? default);
+
+    private async Task<Snapshot> ReadBag(RecommendationContext ctx, DateTime? inventoryAt, CancellationToken ct)
     {
         if (getBag == null || ctx.PlayerUuid == Guid.Empty || ctx.ProfileId == Guid.Empty)
             return default;
+        // A bag slot change need not trigger another bag upload. Legacy states only prove the latest inventory.
+        var changed = ReceivedAtGuard.CurrentProfileReadingAt(ctx.State, ReceivedAtGuard.InventoryChanged) ?? inventoryAt ?? default;
         var pages = (ctx.State.DataReceivedAt ?? [])
             .Where(p => p.Key.StartsWith(ReceivedAtGuard.AccessoryBagPrefix, StringComparison.Ordinal)
-                && ReceivedAtGuard.CurrentProfileReadingAt(ctx.State, p.Key) != null && !ctx.IsStale(p.Value))
+                && ReceivedAtGuard.CurrentProfileReadingAt(ctx.State, p.Key) != null
+                && p.Value >= changed && IsAuthenticated(ctx, p.Value))
             .OrderBy(p => p.Key).ToDictionary();
-        if (pages.Count == 0)
+        if (pages.Count == 0 || inventoryAt != null && pages.Values.Max() != inventoryAt)
             return default;
 
         // A delayed page can change without advancing the newest timestamp. Inventory is never cached.
         var version = string.Join(",", pages.Select(p => $"{p.Key}={p.Value.Ticks}"));
-        return await cache.GetOrCreateAsync((ctx.PlayerUuid, ctx.ProfileId, version, ctx.AuthenticatedSince),
+        return await cache.GetOrCreateAsync((ctx.PlayerUuid, ctx.ProfileId, version),
             entry => LoadBag(ctx, entry, pages, ct));
     }
 
@@ -114,24 +123,21 @@ internal sealed class CropAccessoryUpgrades(Func<Guid, Guid?, Task<AccessoryBag>
             if (bag.ProfileId != ctx.ProfileId)
                 return default;
 
-            // Cassandra timestamps store the claim's receipt time to millisecond precision.
-            static bool Predates(DateTime stored, DateTime claim)
-                => stored.Ticks / TimeSpan.TicksPerMillisecond < claim.Ticks / TimeSpan.TicksPerMillisecond;
-            var newerClaim = Predates(bag.UpdatedAt, pages.Values.Max());
+            var mismatch = Milliseconds(bag.UpdatedAt) != Milliseconds(pages.Values.Max());
             var current = new HashSet<int>();
             foreach (var page in bag.SeenPages)
             {
                 if (!pages.TryGetValue(ReceivedAtGuard.AccessoryBagPrefix + page, out var seen))
                     continue;
                 var stored = bag.SeenPages.Count == 1 ? bag.UpdatedAt : bag.PageUpdatedAt.GetValueOrDefault(page);
-                if (Predates(stored, seen))
-                    newerClaim = true;
-                else if (!ctx.IsStale(stored))
+                if (Milliseconds(stored) != Milliseconds(seen))
+                    mismatch = true;
+                else
                     current.Add(page);
             }
-            var complete = !newerClaim && bag.PageCount > 0 && current.Count == bag.PageCount;
+            var complete = !mismatch && bag.PageCount > 0 && current.Count == bag.PageCount;
             var items = bag.Accessories.Where(a => complete || current.Contains(a.Page));
-            if (newerClaim)
+            if (mismatch)
                 entry.SetAbsoluteExpiration(DateTimeOffset.UtcNow);
             else if (complete)
                 entry.SetAbsoluteExpiration(TimeSpan.FromMinutes(5));

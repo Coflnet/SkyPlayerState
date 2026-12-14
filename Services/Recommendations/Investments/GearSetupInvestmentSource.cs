@@ -106,7 +106,8 @@ public class GearSetupInvestmentSource : IInvestmentSource
             return null;
         var primary = model.PrimaryStats;
         var crop = model.CropStat;
-        var reading = CurrentStatResolver.Resolve(ctx, target.TaskName, primary, crop == null ? null : [crop]);
+        var reading = CurrentStatResolver.Resolve(ctx, target.TaskName, primary, crop == null ? null : [crop],
+            useLowerFortuneOnConflict: crop != null);
         var current = new Dictionary<string, double>(reading?.Stats ?? new Dictionary<string, double>(), StringComparer.OrdinalIgnoreCase);
         var missing = primary.Where(s => !current.ContainsKey(s)).ToList();
         var evaluation = reading != null && missing.Count == 0 ? new StatEvaluation(target, model, reading, current, pricing) : null;
