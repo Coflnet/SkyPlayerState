@@ -221,6 +221,21 @@ public static class DeclaredLoot
     /// </summary>
     public static HashSet<string> Slayer(string boss) => Expand(SlayerRngMeter[boss].Append("SHARD_PARAGON"));
 
+    // https://hypixelskyblock.minecraft.wiki/w/Superpairs#RNG_Meter (books only).
+    // NotEnoughUpdates-REPO/items at e3038321d names Woodsplitter ARCANE, Drain SYPHON and Gravity DRAGON_HUNTER.
+    internal static readonly HashSet<string> SuperpairsBooks = Expand(
+    [
+        // 150,000 XP
+        "SCAVENGER;5", "SHARPNESS;6", "LIFE_STEAL;4", "POWER;6", "ENDER_SLAYER;6", "THUNDERBOLT;6",
+        "GROWTH;6", "BLAST_PROTECTION;6", "RESPITE;3", "VENOMOUS;6", "PROJECTILE_PROTECTION;6",
+        "FIRE_PROTECTION;6", "ARCANE;6", "GIANT_KILLER;6", "SYPHON;4", "PROTECTION;6", "TITAN_KILLER;6",
+        // 500,000 XP
+        "BLAST_PROTECTION;7", "CLEAVE;6", "CRITICAL;7", "CUBISM;6", "SYPHON;5", "EXECUTE;6", "FIRE_PROTECTION;7",
+        "FIRST_STRIKE;5", "GIANT_KILLER;7", "DRAGON_HUNTER;6", "GROWTH;7", "LIFE_STEAL;5", "POWER;7",
+        "PROJECTILE_PROTECTION;7", "PROSECUTE;6", "PROTECTION;7", "SHARPNESS;7", "SNIPE;4", "TITAN_KILLER;7",
+        "TRIPLE_STRIKE;5", "THUNDERBOLT;7", "THUNDERLORD;7"
+    ]);
+
     /// <summary>
     /// Kuudra paid chest loot besides <see cref="KuudraRewardAttribution.ClaimLootTags"/>: the chest's armor and equipment,
     /// the Kuudra books and the rare extras (wiki "Kuudra" rewards). Its shards are declared by family, see

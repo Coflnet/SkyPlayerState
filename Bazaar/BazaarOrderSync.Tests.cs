@@ -192,15 +192,15 @@ public class BazaarOrderSyncTests
         coal.ItemTag = null;
         var args = ViewArgs(now, Open("WHEAT", now.AddHours(-1)));
         var items = new Mock<IItemsApi>();
-        items.SetupSequence(i => i.ItemsSearchTermGetAsync(coal.ItemName, null, 0, default))
-            .ReturnsAsync(new List<Items.Client.Model.SearchResult>())
-            .ReturnsAsync(new List<Items.Client.Model.SearchResult> { new() { Tag = "COAL" } });
+        items.Setup(i => i.ItemsSearchTermGetAsync(coal.ItemName, null, 0, default))
+            .ReturnsAsync(new List<Items.Client.Model.SearchResult>());
         args.AddService(items.Object);
         args.AddService<ILogger<BazaarOrderListener>>(NullLogger<BazaarOrderListener>.Instance);
         args.currentState.InactiveBazaarOrders[Guid.NewGuid()] = ([coal], []);
         var sync = new BazaarOrderSync(client);
         await sync.Observe(args);
         Assert.That(backend.Requests.Single().Path, Is.EqualTo("/OrderBook"));
+        coal.ItemTag = "COAL";
         await sync.Observe(args);
         var request = backend.Requests.Skip(1).Single();
         Assert.That(request.Path, Is.EqualTo("/OrderBook/player/profiles"));

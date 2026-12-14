@@ -405,6 +405,45 @@ public class BazaarOrderTests
         Assert.That(tag, Is.Null);
     }
 
+    [TestCase("Looting VI", "ENCHANTMENT_LOOTING_NEW_6")]
+    [TestCase("Looting VII", "ENCHANTMENT_LOOTING_NEW_7")]
+    public async Task LootingBooksResolveToCurrentBazaarProducts(string name, string expected)
+    {
+        var args = CreateArgs();
+        Assert.That(await BazaarOrderListener.GetTagForName(args, name), Is.EqualTo(expected));
+        itemsApi.Verify(i => i.ItemsSearchTermGetAsync(It.IsAny<string>(), null, 0, default), Times.Never);
+    }
+
+    [TestCase("Paleontologist I", "ENCHANTMENT_PALEONTOLOGIST_1")]
+    [TestCase("Mana Vampire IV", "ENCHANTMENT_MANA_VAMPIRE_4")]
+    [TestCase("Strong Mana IV", "ENCHANTMENT_STRONG_MANA_4")]
+    public async Task ResolvesNamesPersistedByTheOldBuyMenuParser(string name, string expected)
+    {
+        var args = CreateArgs();
+        var item = new Item
+        {
+            ItemName = "§a§lBUY " + name,
+            Description = "§7Order amount: §a1§7x\n§7Price per unit: §610 coins",
+        };
+        Assert.That(BazaarListener.ParseOfferFromItem(item).ItemName, Is.EqualTo(name));
+        Assert.That(await BazaarOrderListener.GetTagForName(args, name[1..]), Is.EqualTo(expected));
+        itemsApi.Verify(i => i.ItemsSearchTermGetAsync(It.IsAny<string>(), null, 0, default), Times.Never);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task RepeatedMissingNamesUseTheCachedMiss(bool nullResponse)
+    {
+        const string name = "Missing Bazaar product";
+        var args = CreateArgs();
+        itemsApi.Setup(i => i.ItemsSearchTermGetAsync(name, null, 0, default))
+            .ReturnsAsync(nullResponse ? null : new List<Items.Client.Model.SearchResult>());
+
+        Assert.That(await BazaarOrderListener.GetTagForName(args, name), Is.Null);
+        Assert.That(await BazaarOrderListener.GetTagForName(args, name), Is.Null);
+        itemsApi.Verify(i => i.ItemsSearchTermGetAsync(name, null, 0, default), Times.Once);
+    }
+
     [TestCase("Turbo-Cacti I", "ENCHANTMENT_TURBO_CACTUS_1")]
     [TestCase("Turbo-Cocoa I", "ENCHANTMENT_TURBO_COCO_1")]
     [TestCase("Turbo-Mushrooms V", "ENCHANTMENT_TURBO_MUSHROOMS_5")]

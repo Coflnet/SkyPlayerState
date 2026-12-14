@@ -21,6 +21,9 @@ public class CraftRecipeCache
 {
     internal static readonly TimeSpan RefreshInterval = TimeSpan.FromHours(1);
     internal static readonly TimeSpan RetryInterval = TimeSpan.FromMinutes(1);
+    private static readonly Prometheus.Gauge loadedRecipeCount = Prometheus.Metrics.CreateGauge(
+        "sky_playerstate_craft_recipe_cache_size",
+        "Number of usable recipe variants in the craft cache after the last load attempt.");
 
     private readonly Func<Task<IEnumerable<Recipe>>>? loader;
     private readonly ILogger<CraftRecipeCache>? logger;
@@ -94,6 +97,10 @@ public class CraftRecipeCache
         {
             logger?.LogError(e, "Failed to load craft recipes, retrying later");
             Interlocked.Exchange(ref nextLoadTicks, (DateTime.UtcNow + RetryInterval).Ticks);
+        }
+        finally
+        {
+            loadedRecipeCount.Set(recipes.Values.Sum(variants => (long)variants.Count));
         }
     }
 

@@ -9,6 +9,7 @@ using System.Linq;
 using Newtonsoft.Json;
 using System.Globalization;
 using Coflnet.Sky.EventBroker.Client.Api;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 
 namespace Coflnet.Sky.PlayerState.Bazaar;
@@ -41,15 +42,9 @@ public class BazaarOrderListener : UpdateListener
         _recentFlips = new();
 
     /// <summary>
-    /// In-memory cache for item tag lookups to ensure consistency between buy and sell order recording.
-    /// The external Items API may return different results on successive calls, causing buy and sell
-    /// records to have different tags and fail to match for profit calculation.
-    /// This cache ensures we use the same tag for an item within a 2-minute window.
-    /// Key: ItemName
-    /// Value: (ItemTag, LookupTime)
+    /// Keeps buy and sell records on the same tag for two hours and retries missing catalog entries after ten minutes.
     /// </summary>
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string, DateTime)>
-        _itemTagCache = new();
+    private static readonly MemoryCache _itemTagCache = new(new MemoryCacheOptions { SizeLimit = 4096 });
 
     internal bool BeforeProfileSwitch { get; init; }
 
@@ -615,7 +610,7 @@ public class BazaarOrderListener : UpdateListener
             if (args.msg.UserId == null || amount == 0)
                 return;
 
-            string tag = await GetTagForName(args, itemName);
+            var tag = await GetTagForName(args, itemName);
             if (string.IsNullOrWhiteSpace(tag))
             {
                 args.GetService<ILogger<BazaarOrderListener>>().LogInformation(
@@ -766,7 +761,7 @@ public class BazaarOrderListener : UpdateListener
 
     private static async Task ProduceFillEvent(UpdateArgs args, string itemName, Offer order, bool remove = true)
     {
-        string tag;
+        string? tag;
         try
         {
             tag = await GetTagForName(args, itemName);
@@ -830,42 +825,40 @@ public class BazaarOrderListener : UpdateListener
     /// treat a null return as "skip this claim/registration", not assume a tag - see the call sites
     /// in this file and in <see cref="Bazaar.BazaarOrderSync"/>.
     /// </summary>
-    internal static async Task<string> GetTagForName(UpdateArgs args, string itemName)
+    internal static async Task<string?> GetTagForName(UpdateArgs args, string itemName)
     {
         // Use the shared special shard mapping before search, matching SkyApi descriptions.
         var plainName = Regex.Replace(itemName, "§.", "");
         if (plainName.EndsWith(" Shard") && Coflnet.Sky.Core.Constants.ShardNames.TryGetValue(plainName[..^6], out var shard))
             return "SHARD_" + shard.ToUpperInvariant();
-        // Check cache first - valid for 2 hours
-        if (_itemTagCache.TryGetValue(itemName, out var cached))
-        {
-            var (cachedTag, cachedTime) = cached;
-            if (DateTime.UtcNow - cachedTime < TimeSpan.FromHours(2))
-            {
-                return cachedTag;
-            }
-            else
-            {
-                // Cache expired, remove it
-                _itemTagCache.TryRemove(itemName, out _);
-            }
-        }
+        if (VerifiedEnchantNames.TryGetValue(plainName, out var verifiedTag))
+            return verifiedTag;
 
         // Hyphenated enchanted books ("Turbo-Wheat I", "Counter-Strike V") are not found by the item
         // search at all, so resolve the verified bazaar IDs deterministically instead.
         if (plainName.Contains('-') && GetEnchantTagCandidate(plainName) is { } hyphenCandidate
             && VerifiedHyphenatedEnchantTags.Contains(hyphenCandidate))
-        {
-            _itemTagCache[itemName] = (hyphenCandidate, DateTime.UtcNow);
             return hyphenCandidate;
-        }
 
         var itemApi = args.GetService<IItemsApi>();
+        var key = (itemApi, plainName);
+        if (_itemTagCache.TryGetValue(key, out string? cachedTag))
+            return cachedTag;
+
+        var tag = await SearchForTag(args, itemApi, plainName);
+        _itemTagCache.Set(key, tag, new MemoryCacheEntryOptions
+        {
+            Size = 1,
+            AbsoluteExpirationRelativeToNow = tag == null ? TimeSpan.FromMinutes(10) : TimeSpan.FromHours(2),
+        });
+        return tag;
+    }
+
+    private static async Task<string?> SearchForTag(UpdateArgs args, IItemsApi itemApi, string itemName)
+    {
         var searchResult = await itemApi.ItemsSearchTermGetAsync(itemName);
         if (searchResult == null || searchResult.Count == 0)
         {
-            // Nothing to resolve to - do not cache a miss (the item catalog can gain the name later)
-            // and let the caller decide how to skip gracefully.
             args.GetService<ILogger<BazaarOrderListener>>().LogInformation(
                 "Could not resolve item tag for bazaar item name {itemName}: item search returned no results", itemName);
             return null;
@@ -875,18 +868,24 @@ public class BazaarOrderListener : UpdateListener
         // before _1), so the generic scoring below would always pick the max tier. If a
         // deterministically built ENCHANTMENT_<NAME>_<level> tag is actually present among the
         // results, prefer it; otherwise fall back to the existing scoring.
-        var enchantTagCandidates = GetEnchantTagCandidates(plainName);
-        var tag = enchantTagCandidates.Select(candidate => searchResult.FirstOrDefault(
+        return GetEnchantTagCandidates(itemName).Select(candidate => searchResult.FirstOrDefault(
                 s => string.Equals(s.Tag, candidate, StringComparison.OrdinalIgnoreCase))?.Tag)
                 .FirstOrDefault(t => t != null)
             ?? searchResult.OrderByDescending(s => (itemName.Equals(s.Text ?? "", StringComparison.OrdinalIgnoreCase) ? 2 : 0)
-            + (s.Flags.HasValue && s.Flags.Value.HasFlag(Items.Client.Model.ItemFlags.BAZAAR) ? 1 :0)).First().Tag;
-
-        // Cache the result
-        _itemTagCache[itemName] = (tag, DateTime.UtcNow);
-
-        return tag;
+            + (s.Flags.HasValue && s.Flags.Value.HasFlag(Items.Client.Model.ItemFlags.BAZAAR) ? 1 : 0)).First().Tag;
     }
+
+    private static readonly Dictionary<string, string> VerifiedEnchantNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        // https://hypixelskyblock.minecraft.wiki/w/Looting and NotEnoughUpdates-REPO/items/LOOTING_NEW;{6,7}.json
+        ["Looting VI"] = "ENCHANTMENT_LOOTING_NEW_6",
+        ["Looting VII"] = "ENCHANTMENT_LOOTING_NEW_7",
+        // PlayerState still sees these three truncated names. Before 155a4b4, ParseOfferFromItem
+        // used the longer SELL prefix length for BUY menus and could persist names without their first letter.
+        ["aleontologist I"] = "ENCHANTMENT_PALEONTOLOGIST_1", // https://hypixelskyblock.minecraft.wiki/w/Paleontologist
+        ["ana Vampire IV"] = "ENCHANTMENT_MANA_VAMPIRE_4", // https://hypixelskyblock.minecraft.wiki/w/Vampiric_Vitality
+        ["trong Mana IV"] = "ENCHANTMENT_STRONG_MANA_4", // https://hypixelskyblock.minecraft.wiki/w/Strong_Vitality
+    };
 
     /// <summary>Display-name words whose product id differs from the plain uppercased name.</summary>
     private static readonly Dictionary<string, string> EnchantNameOverrides = new(StringComparer.OrdinalIgnoreCase)
@@ -975,7 +974,7 @@ public class BazaarOrderListener : UpdateListener
         try
         {
             var profitTracker = args.GetService<IBazaarProfitTracker>();
-            string tag = await GetTagForName(args, itemName);
+            var tag = await GetTagForName(args, itemName);
             if (string.IsNullOrWhiteSpace(tag))
             {
                 args.GetService<ILogger<BazaarOrderListener>>().LogInformation(
@@ -1000,7 +999,7 @@ public class BazaarOrderListener : UpdateListener
         try
         {
             var profitTracker = args.GetService<IBazaarProfitTracker>();
-            string tag = await GetTagForName(args, itemName);
+            var tag = await GetTagForName(args, itemName);
             if (string.IsNullOrWhiteSpace(tag))
             {
                 args.GetService<ILogger<BazaarOrderListener>>().LogInformation(
@@ -1079,7 +1078,7 @@ public class BazaarOrderListener : UpdateListener
         try
         {
             var profitTracker = args.GetService<IBazaarProfitTracker>();
-            string tag = await GetTagForName(args, itemName);
+            var tag = await GetTagForName(args, itemName);
             if (string.IsNullOrWhiteSpace(tag))
             {
                 args.GetService<ILogger<BazaarOrderListener>>().LogInformation(
