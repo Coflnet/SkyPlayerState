@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Coflnet.Sky.PlayerState.Services.Gear;
 using Coflnet.Sky.PlayerState.Tasks.Gear;
 
 namespace Coflnet.Sky.PlayerState.Recommendations;
@@ -59,6 +60,8 @@ public sealed class StatUpgradeModel
             var names = PrimaryStats.Concat(Names("fortuneStat", "spreadStat", "pristineStat", "chanceStat", "rareChanceStat", "rareStat"));
             if (Kind == GearModelKinds.Mining)
                 names = names.Concat(MiningRateModel.FortuneStats(Profile.Model));
+            if (CropStat is { } crop)
+                names = names.Append(crop);
             return names.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
     }
@@ -74,8 +77,17 @@ public sealed class StatUpgradeModel
     public double Gain(double personalRate, IReadOnlyDictionary<string, double> current, IReadOnlyDictionary<string, double> after)
         => personalRate * (Multiplier(current, after) - 1);
 
+    internal string? CropStat => Kind == GearModelKinds.Fortune ? FarmingCrops.ForTask(Profile.Binding.Task)?.FortuneStat : null;
+
     private RateFactors Factors(IReadOnlyDictionary<string, double> stats)
-        => model.Factors(GearSetupEstimator.CapStats(new Dictionary<string, double>(stats, StringComparer.OrdinalIgnoreCase), Profile.Profile.StatCaps), NoSetup);
+    {
+        var capped = GearSetupEstimator.CapStats(new(stats, StringComparer.OrdinalIgnoreCase), Profile.Profile.StatCaps);
+        // The tab and menu expose separate stats (Services/Gear/GearListeners.Tests.cs:41,132-136).
+        // Each point contributes equally to this crop's yield. https://hypixelskyblock.minecraft.wiki/w/Crop_Fortune#Mechanics
+        if (CropStat is { } crop && capped.TryGetValue(crop, out var bonus) && Profile.Model.GetString("fortuneStat") is { } fortune)
+            capped[fortune] = capped.GetValueOrDefault(fortune) + bonus;
+        return model.Factors(capped, NoSetup);
+    }
 
     /// <summary>
     /// Mining only: the next integer speed that breaks a block in fewer ticks (or instamines), null when there is none (already

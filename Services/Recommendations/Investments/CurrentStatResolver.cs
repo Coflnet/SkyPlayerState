@@ -33,22 +33,24 @@ public static class CurrentStatResolver
     public static readonly TimeSpan BaseMaxAge = TimeSpan.FromDays(14);
 
     /// <summary>
-    /// The first usable source that has every stat of <paramref name="required"/> (the tab widget only shows the stats the
-    /// player picked, so a tab reading without one falls back to the base stats); otherwise the first usable one.
+    /// The first usable source with all <paramref name="required"/> and <paramref name="preferred"/> stats.
+    /// Falls back to a source with all required stats, then to the first usable source.
     /// </summary>
-    public static StatReading? Resolve(RecommendationContext ctx, string task, IReadOnlyCollection<string>? required = null)
+    public static StatReading? Resolve(RecommendationContext ctx, string task, IReadOnlyCollection<string>? required = null,
+        IReadOnlyCollection<string>? preferred = null)
     {
         var tab = FromTab(ctx, task);
-        if (tab != null && Covers(tab, required))
+        var tabCoversRequired = Covers(tab, required);
+        if (tabCoversRequired && Covers(tab, preferred))
             return tab;
         var baseGear = FromBaseAndGear(ctx, task);
-        if (baseGear != null && (tab == null || Covers(baseGear, required)))
+        if (tab == null || (Covers(baseGear, required) && (!tabCoversRequired || Covers(baseGear, preferred))))
             return baseGear;
-        return tab ?? baseGear;
+        return tab;
     }
 
-    private static bool Covers(StatReading reading, IReadOnlyCollection<string>? required)
-        => required == null || required.All(s => reading.Stats.ContainsKey(s));
+    private static bool Covers(StatReading? reading, IReadOnlyCollection<string>? stats)
+        => reading != null && (stats == null || stats.All(s => reading.Stats.ContainsKey(s)));
 
     private static StatReading? FromTab(RecommendationContext ctx, string task)
     {
