@@ -368,7 +368,7 @@ public class BazaarListnerTests
         return args;
     }
 
-    private static UpdateArgs GetArgs()
+    internal static UpdateArgs GetArgs()
     {
         var args = new MockedUpdateArgs()
         {

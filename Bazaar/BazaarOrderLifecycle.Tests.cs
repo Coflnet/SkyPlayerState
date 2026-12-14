@@ -94,6 +94,20 @@ public class BazaarOrderLifecycleTests
     }
 
     [Test]
+    public async Task SetupEmitsResolvedProductInsteadOfConfirmIcon()
+    {
+        var args = Args("5", DateTime.UtcNow, true, "[Bazaar] Buy Order Setup! 1x Enchanted Rotten Flesh for 100 coins.");
+        state.RecentViews.Enqueue(new ChestView { Name = "Confirm Buy Order", Items = [
+            new Item { ItemName = "§aBuy Order", Tag = "ROTTEN_FLESH", Description = "§7Order: §a1§7x §aEnchanted Rotten Flesh" }] });
+        Mock.Get(args.GetService<IItemsApi>()).Setup(i => i.ItemsSearchTermGetAsync("Enchanted Rotten Flesh", null, 0, default))
+            .ReturnsAsync([new() { Tag = "ENCHANTED_ROTTEN_FLESH", Text = "Enchanted Rotten Flesh" }]);
+
+        await listener.Process(args);
+
+        Assert.That(producer.Events.Single().ItemTag, Is.EqualTo("ENCHANTED_ROTTEN_FLESH"));
+    }
+
+    [Test]
     public async Task Filled_EmitsChatFilled()
     {
         state.BazaarOffers.Add(Coal(DateTime.UtcNow.AddMinutes(-1)));

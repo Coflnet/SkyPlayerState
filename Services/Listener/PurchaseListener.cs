@@ -83,8 +83,9 @@ public class PurchaseListener : UpdateListener
         var age = args.msg.ReceivedAt - info.BazaarProductSeenAt;
         if (info.BazaarProductTag == null || age < TimeSpan.Zero || age > Tasks.PurchaseDiscount.ProductPageGuardWindow)
             return null;
-        return state.RecentViews.SelectMany(v => v.Items).FirstOrDefault(i => i?.Tag == info.BazaarProductTag
-            && PurchaseParser.StripFormatting(i.ItemName).Trim().Equals(name, StringComparison.OrdinalIgnoreCase))?.Tag;
+        return state.RecentViews.SelectMany(v => v.Items).Any(i => i?.Tag != null && CollectionListener.CountTag(i) == info.BazaarProductTag
+            && PurchaseParser.StripFormatting(i.ItemName).Trim().Equals(name, StringComparison.OrdinalIgnoreCase))
+            ? info.BazaarProductTag : null;
     }
 
     /// <summary>

@@ -346,7 +346,7 @@ public class BazaarListener : UpdateListener
         var offer = new Offer()
         {
             IsSell = item.ItemName!.Contains("SELL"),
-            ItemTag = item.Tag,
+            ItemTag = CollectionListener.CountTag(item),
             Amount = ParseInt(amount),
             PricePerUnit = double.Parse(pricePerUnit, System.Globalization.CultureInfo.InvariantCulture),
             ItemName = Regex.Replace(Regex.Replace(item.ItemName, "§.", ""), @"^(?:BUY|SELL)\s+", ""),

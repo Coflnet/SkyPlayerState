@@ -42,7 +42,7 @@ public class BazaarOrderListener : UpdateListener
         _recentFlips = new();
 
     /// <summary>
-    /// Keeps buy and sell records on the same tag for two hours. Only repeatable observations can reuse misses.
+    /// Keeps buy and sell records on the same tag for two hours. One-time actions retry misses unless they have a matching fallback.
     /// </summary>
     internal static readonly MemoryCache ItemTagCache = new(new MemoryCacheOptions { SizeLimit = 4096 });
     // Misses cannot displace resolved tags, even when two searches finish out of order.
@@ -187,8 +187,8 @@ public class BazaarOrderListener : UpdateListener
                 ? args.msg.ReceivedAt : args.currentState.BazaarUpdatedAt;
             if (args.msg.UserId == null)
                 return;
-            await BazaarOrderLifecycle.EmitResolved(args, order, BazaarOrderLifecycleEvent.SourceChatSetup, BazaarOrderLifecycleEvent.StateOpen);
             await RegisterUserEvents(args, order);
+            BazaarOrderLifecycle.Emit(args, order, BazaarOrderLifecycleEvent.SourceChatSetup, BazaarOrderLifecycleEvent.StateOpen);
 
             return;
         }
@@ -698,9 +698,6 @@ public class BazaarOrderListener : UpdateListener
     /// </summary>
     internal static async Task<string?> GetTagForName(UpdateArgs args, string itemName, string? knownTag = null, bool allowCachedMiss = false)
     {
-        if (!string.IsNullOrWhiteSpace(knownTag))
-            return knownTag;
-
         // Use the shared special shard mapping before search, matching SkyApi descriptions.
         var plainName = Offer.NormalizeName(Regex.Replace(itemName, "§.", ""));
         if (plainName.EndsWith(" Shard") && Coflnet.Sky.Core.Constants.ShardNames.TryGetValue(plainName[..^6], out var shard))
@@ -718,35 +715,47 @@ public class BazaarOrderListener : UpdateListener
         var key = (itemApi, plainName);
         if (ItemTagCache.TryGetValue(key, out string? cachedTag))
             return cachedTag;
-        if (allowCachedMiss && _itemTagMisses.TryGetValue(key, out _))
-            return null;
+        var fallback = MatchingOrderTag(plainName, knownTag);
+        if ((allowCachedMiss || fallback != null) && _itemTagMisses.TryGetValue(key, out _))
+            return fallback;
 
         var results = await itemApi.ItemsSearchTermGetAsync(plainName);
         if (results == null)
-            return ItemTagCache.Get<string>(key);
-        if (results.Count == 0)
+            return ItemTagCache.Get<string>(key) ?? fallback;
+        var tag = SelectTag(plainName, results);
+        if (string.IsNullOrWhiteSpace(tag))
         {
             _itemTagMisses.Set(key, true, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10) });
             args.GetService<ILogger<BazaarOrderListener>>().LogInformation(
-                "Could not resolve item tag for bazaar item name {itemName}: item search returned no results", plainName);
-            return ItemTagCache.Get<string>(key);
+                "Could not resolve item tag for bazaar item name {itemName}: item search returned no product", plainName);
+            return ItemTagCache.Get<string>(key) ?? fallback;
         }
 
-        var tag = SelectTag(plainName, results);
         // A concurrent lookup may already have returned a tag to the profit tracker.
         lock (ItemTagCache)
         {
             if (ItemTagCache.TryGetValue(key, out cachedTag))
                 return cachedTag;
-            if (!string.IsNullOrWhiteSpace(tag))
-                ItemTagCache.Set(key, tag, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(2) });
+            ItemTagCache.Set(key, tag, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(2) });
             return tag;
         }
     }
 
-    private static string? SelectTag(string itemName, List<Items.Client.Model.SearchResult> searchResult)
+    // A Bazaar order's icon can be a base item or a generic book. Require the complete product name
+    // or the matching enchantment and level. Never populate the name cache from an icon.
+    private static string? MatchingOrderTag(string name, string? tag)
+    {
+        if (string.IsNullOrWhiteSpace(tag) || tag == "ENCHANTED_BOOK")
+            return null;
+        if (tag.StartsWith("ENCHANTMENT_", StringComparison.Ordinal))
+            return GetEnchantTagCandidates(name).Contains(tag) ? tag : null;
+        return tag == CollectionListener.GetItemTag(name) ? tag : null;
+    }
+
+    private static string? SelectTag(string itemName, List<Items.Client.Model.SearchResult> results)
     {
         static bool IsBazaar(Items.Client.Model.SearchResult result) => result.Flags?.HasFlag(Items.Client.Model.ItemFlags.BAZAAR) == true;
+        var searchResult = results.Where(s => s.Tag != "ENCHANTED_BOOK");
         var exact = searchResult.Where(s => itemName.Equals(s.Text, StringComparison.OrdinalIgnoreCase)).MaxBy(IsBazaar);
         if (exact != null)
             return exact.Tag;
@@ -1034,10 +1043,10 @@ public class BazaarOrderListener : UpdateListener
             var details = ConfirmAmountRegex.Match(orderItem.Description);
             if (details.Success)
             {
-                if (!await DescribesOrder(args, details, orderItem.Tag, amount, itemName))
+                var product = CollectionListener.CountTag(orderItem);
+                if (!await DescribesOrder(args, details, product, amount, itemName))
                     continue;
-                if (!string.IsNullOrWhiteSpace(orderItem.Tag))
-                    tag ??= orderItem.Tag;
+                tag ??= MatchingOrderTag(itemName, product);
             }
             var price = PricePerUnitRegex.Match(orderItem.Description);
             if (price.Success)

@@ -61,9 +61,10 @@ public class BazaarOrderTests
 
     [TestCase(true)]
     [TestCase(false)]
-    public async Task SetupRegistersTheMatchingConfirmItemsTagWithoutSearch(bool hasPrice)
+    public async Task SetupUsesMatchingConfirmTagWhenSearchIsEmpty(bool hasPrice)
     {
         var args = CreateArgs("[Bazaar] Buy Order Setup! 4x Magma Core for 2,182,638 coins.");
+        itemsApi.Setup(i => i.ItemsSearchTermGetAsync("Magma Core", null, 0, default)).ReturnsAsync([]);
         if (!hasPrice)
             currentState.RecentViews.Single().Items.Single(i => i.Tag == "MAGMA_CORE").Description = "§7Order: §a4§7x §9Magma Core";
 
@@ -72,7 +73,50 @@ public class BazaarOrderTests
         Assert.That(currentState.BazaarOffers.Single().ItemTag, Is.EqualTo("MAGMA_CORE"));
         orderBookApi.Verify(a => a.AddOrderAsync(It.Is<Coflnet.Sky.Bazaar.Client.Model.OrderEntry>(o =>
             o.ItemId == "MAGMA_CORE" && o.Amount == 4), 0, default), Times.Once);
-        itemsApi.Verify(i => i.ItemsSearchTermGetAsync(It.IsAny<string>(), null, 0, default), Times.Never);
+        itemsApi.Verify(i => i.ItemsSearchTermGetAsync("Magma Core", null, 0, default), Times.Once);
+    }
+
+    [TestCase("Sharpness VI", "ENCHANTED_BOOK")]
+    [TestCase("Sharpness VI", "ENCHANTMENT_SHARPNESS_7")]
+    [TestCase("Enchanted Rotten Flesh", "ROTTEN_FLESH")]
+    [TestCase("Coal", "ENCHANTED_COAL")]
+    public async Task SearchMissRejectsUnrelatedMenuTag(string name, string tag)
+    {
+        var args = CreateArgs();
+        itemsApi.Setup(i => i.ItemsSearchTermGetAsync(name, null, 0, default)).ReturnsAsync([]);
+
+        Assert.That(await BazaarOrderListener.GetTagForName(args, name, tag), Is.Null);
+        Assert.That(await BazaarOrderListener.GetTagForName(args, name, tag, allowCachedMiss: true), Is.Null);
+    }
+
+    [Test]
+    public async Task SpecificTierWinsOverGenericBookWithExactDisplayName()
+    {
+        var args = CreateArgs();
+        itemsApi.Setup(i => i.ItemsSearchTermGetAsync("Sharpness VI", null, 0, default)).ReturnsAsync([
+            new() { Tag = "ENCHANTED_BOOK", Text = "Sharpness VI" },
+            new() { Tag = "ENCHANTMENT_SHARPNESS_6", Text = "sharpness 6 enchant - bazaar" }
+        ]);
+
+        Assert.That(await BazaarOrderListener.GetTagForName(args, "Sharpness VI", "ENCHANTED_BOOK"),
+            Is.EqualTo("ENCHANTMENT_SHARPNESS_6"));
+    }
+
+    [Test]
+    public async Task BookMenuUsesEnchantmentMetadataWhenSearchIsEmpty()
+    {
+        var args = CreateArgs("[Bazaar] Your Buy Order for 1x Sharpness VI was filled!");
+        itemsApi.Setup(i => i.ItemsSearchTermGetAsync("Sharpness VI", null, 0, default)).ReturnsAsync([]);
+        currentState.BazaarOffers.Add(BazaarListener.ParseOfferFromItem(new Item
+        {
+            ItemName = "§a§lBUY §9Sharpness VI", Tag = "ENCHANTED_BOOK", Enchantments = new() { ["sharpness"] = 6 },
+            Description = "§7Order amount: §a1§7x\n§7Price per unit: §6100 coins"
+        }));
+
+        await listener.Process(args);
+
+        orderBookApi.Verify(a => a.AddOrderAsync(It.Is<Coflnet.Sky.Bazaar.Client.Model.OrderEntry>(o =>
+            o.ItemId == "ENCHANTMENT_SHARPNESS_6" && o.Filled == 1), 0, default), Times.Once);
     }
 
     [Test]
