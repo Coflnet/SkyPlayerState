@@ -473,7 +473,7 @@ public class ReceivedAtOrderingTests
     {
         var state = new StateObject();
         state.McInfo.Uuid = Guid.NewGuid();
-        var items = Slots(90, (0, Named("TALISMAN")), (49, Named("Close")));
+        var items = Slots(90, (0, Named("TALISMAN")));
         await ((Func<Task>)(() => new AccessoryBagListener().Process(Update(state, "Accessory Bag (1/2)", items, Newer)))).Should().ThrowAsync<Exception>().WithMessage("*AccessoryBagService*");
 
         await new AccessoryBagListener().Process(Update(state, "Accessory Bag (1/2)", items, Older));

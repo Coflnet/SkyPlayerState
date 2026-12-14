@@ -1,16 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
-using System.Runtime.CompilerServices;
-using System.Threading.Tasks;
 using AwesomeAssertions;
-using Cassandra;
-using Cassandra.Data.Linq;
 using Coflnet.Sky.PlayerState.Models;
-using Coflnet.Sky.PlayerState.Recommendations;
-using Coflnet.Sky.PlayerState.Tasks.Gear;
-using Coflnet.Sky.PlayerState.Tests;
-using Moq;
 using NUnit.Framework;
 
 namespace Coflnet.Sky.PlayerState.Services;
@@ -32,34 +23,6 @@ public class AccessoryBagListenerTests
     public void RejectsOtherNames(string name)
     {
         AccessoryBagListener.ParsePageName(name).Should().BeNull();
-    }
-
-    // PlayerState MenuSample (1/#) and (2/#) Accessory Bag, 2026-12-14. Only the footer is needed.
-    [TestCase(45, "Previous Page")]
-    [TestCase(48, "Go Back")]
-    [TestCase(49, "Close")]
-    [TestCase(53, "Next Page")]
-    [TestCase(53, "Page 3")]
-    public void CapturedBagFooter_RecognizesLoadedPages(int slot, string name)
-    {
-        var items = BuildPage(54);
-        items[slot] = new Item { ItemName = "§a" + name };
-        var page = AccessoryBagListener.ParsePageName("(2/6) Accessory Bag");
-
-        page.Should().Be((2, 6));
-        AccessoryBagListener.ShouldStore(page, items, ProfileA).Should().BeTrue();
-    }
-
-    [TestCase(0)]
-    [TestCase(54)]
-    [TestCase(89)]
-    public void MissingFooter_CannotProveAbsence(int slot)
-    {
-        var items = BuildPage(54);
-        items[slot] = new Item { ItemName = "Close" };
-        items[46] = new Item { ItemName = " " };
-
-        AccessoryBagListener.ShouldStore((1, 2), items, ProfileA).Should().BeFalse();
     }
 
     [Test]
@@ -153,7 +116,6 @@ public class AccessoryBagListenerTests
     {
         var page = ((int page, int pageCount)?)(1, 1);
         var items = BuildPage(45);
-        items[40].ItemName = "Close";
         AccessoryBagListener.ShouldStore(page, items, System.Guid.Empty).Should().BeFalse();
         AccessoryBagListener.ShouldStore(page, items, null).Should().BeFalse();
         AccessoryBagListener.ShouldStore(null, items, System.Guid.NewGuid()).Should().BeFalse();
@@ -216,85 +178,6 @@ public class AccessoryBagListenerTests
     public void AssembleReportsProfileId()
     {
         AccessoryBagService.Assemble(new() { ProfileRow(ProfileA, 1, Now) }).ProfileId.Should().Be(ProfileA);
-    }
-
-    [Test]
-    public async Task DelayedBagWrite_DoesNotCacheASupersededPage()
-    {
-        using var cluster = Cluster.Builder().AddContactPoint("127.0.0.1").Build();
-        var newer = Now.AddTicks(1234);
-        var state = new StateObject { McInfo = new McInfo { Uuid = Guid.NewGuid() } };
-        state.ExtractedInfo.CurrentProfileId = ProfileA;
-        state.Inventory = InventoryLayout.PlayerInventory(BuildPage(45));
-        state.DataReceivedAt[ReceivedAtGuard.Inventory] = newer;
-        var args = new MockedUpdateArgs
-        {
-            currentState = state,
-            msg = new UpdateMessage
-            {
-                Kind = UpdateMessage.UpdateKind.INVENTORY,
-                ReceivedAt = newer.AddMilliseconds(-200),
-                Chest = new ChestView { Name = "Accessory Bag", Items = BuildPage(45) }
-            }
-        };
-        args.msg.Chest.Items[40].ItemName = "Close";
-        object[] written = [];
-        args.AddService(RecordBagWrites(cluster, values => written = values));
-        var listener = new AccessoryBagListener();
-        await listener.Process(args);
-        ReceivedAtGuard.TryClaim(state, ReceivedAtGuard.AccessoryBagPrefix + 1, newer).Should().BeTrue();
-
-        var reads = 0;
-        var upgrades = new CropAccessoryUpgrades((_, _) =>
-        {
-            reads++;
-            return Task.FromResult(AccessoryBagService.Assemble([StoredPage(written, ProfileA, 1, 1)]));
-        });
-        var ctx = new RecommendationContext("player", state, newer, new(), [], null!);
-        var relic = new GearItem { ItemTag = "HELIANTHUS_RELIC", Slot = "accessory" };
-        var setup = new GearSetup { Items = [relic] };
-        var pricing = new InvestmentPricing(null, null, []);
-        List<GearItem> beforeSave = [relic];
-        List<GearItem> afterSave = [relic];
-
-        var before = await upgrades.Apply(ctx, "Wheat Fortune", setup, beforeSave, pricing, default);
-        args.msg.ReceivedAt = newer;
-        args.msg.Chest.Items[0] = new Item { Tag = relic.ItemTag };
-        await listener.Process(args);
-        var after = await upgrades.Apply(ctx, "Wheat Fortune", setup, afterSave, pricing, default);
-
-        reads.Should().Be(2);
-        before.Uncertain.Should().BeTrue();
-        beforeSave.Should().BeEmpty();
-        after.Uncertain.Should().BeFalse();
-        afterSave.Should().BeEmpty();
-    }
-
-    internal static AccessoryBagService.BagPageRow StoredPage(object[] written, Guid profile, int page, int count)
-    {
-        // Simulate Cassandra's timestamp precision on the actual values bound by SavePage.
-        var stored = new DateTimeOffset(written.OfType<DateTime>().Single()).ToUnixTimeMilliseconds();
-        var row = ProfileRow(profile, page, DateTimeOffset.FromUnixTimeMilliseconds(stored).UtcDateTime);
-        row.PageCount = count;
-        row.Accessories = written.OfType<string>().Single(s => s.StartsWith('['));
-        row.InventoryFingerprint = written.OfType<string>().Single(s => !s.StartsWith('['));
-        return row;
-    }
-
-    internal static AccessoryBagService RecordBagWrites(ICluster cluster, Action<object[]> onWrite)
-    {
-        var session = new Mock<ISession>();
-        session.SetupGet(s => s.Cluster).Returns(cluster);
-        var prepared = new Mock<PreparedStatement>();
-        prepared.Setup(p => p.Bind(It.IsAny<object[]>())).Callback(onWrite)
-            .Returns(new Mock<BoundStatement>().Object);
-        session.Setup(s => s.PrepareAsync(It.IsAny<string>())).ReturnsAsync(prepared.Object);
-        session.Setup(s => s.ExecuteAsync(It.IsAny<IStatement>(), It.IsAny<string>())).ReturnsAsync(new RowSet());
-        // The driver needs a live cluster to create the schema. Exercise the real insert against the mock.
-        var service = (AccessoryBagService)RuntimeHelpers.GetUninitializedObject(typeof(AccessoryBagService));
-        typeof(AccessoryBagService).GetField("table", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(service, new Table<AccessoryBagService.BagPageRow>(session.Object));
-        return service;
     }
 
     private static AccessoryBagService.BagPageRow Row(int page, int count, System.DateTime at, string tag) => new()

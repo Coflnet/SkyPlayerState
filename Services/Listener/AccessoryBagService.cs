@@ -27,32 +27,17 @@ public class AccessoryBagService
             .Column(t => t.Page, cm => cm.WithName("page"))
             .Column(t => t.PageCount, cm => cm.WithName("page_count"))
             .Column(t => t.UpdatedAt, cm => cm.WithName("updated_at"))
-            .Column(t => t.InventoryFingerprint, cm => cm.WithName("inventory_fingerprint"))
             .Column(t => t.Accessories, cm => cm.WithName("accessories"))
         );
         table = new Table<BagPageRow>(session, mapping, "accessory_bag");
         table.CreateIfNotExists();
-        bool HasFingerprint() => session.Execute(new SimpleStatement(
-            "SELECT column_name FROM system_schema.columns WHERE keyspace_name = ? AND table_name = 'accessory_bag' AND column_name = 'inventory_fingerprint'",
-            session.Keyspace)).Any();
-        if (HasFingerprint())
-            return;
-        try
-        {
-            session.Execute("ALTER TABLE accessory_bag ADD inventory_fingerprint text");
-        }
-        catch (InvalidQueryException) when (HasFingerprint())
-        {
-            // Another replica added it first.
-        }
     }
 
     /// <summary>
-    /// Saves a page with the observation timestamp used to claim it. Stale pages beyond a shrunken bag
-    /// are ignored by <see cref="Assemble"/> via the newest page count.
+    /// Saves a page. Stale pages beyond a shrunken bag are not deleted (that would write a range tombstone on
+    /// every page open), <see cref="Assemble"/> ignores them via the newest page count.
     /// </summary>
-    public async Task SavePage(Guid playerUuid, Guid profileId, int page, int pageCount, List<BagAccessory> accessories,
-        DateTime receivedAt, string inventoryFingerprint)
+    public async Task SavePage(Guid playerUuid, Guid profileId, int page, int pageCount, List<BagAccessory> accessories)
     {
         await table.Insert(new BagPageRow
         {
@@ -60,8 +45,7 @@ public class AccessoryBagService
             ProfileId = profileId,
             Page = page,
             PageCount = pageCount,
-            UpdatedAt = receivedAt,
-            InventoryFingerprint = inventoryFingerprint,
+            UpdatedAt = DateTime.UtcNow,
             Accessories = JsonConvert.SerializeObject(accessories)
         }).ExecuteAsync();
     }
@@ -103,7 +87,6 @@ public class AccessoryBagService
             ProfileId = newest.ProfileId,
             PageCount = newest.PageCount,
             UpdatedAt = newest.UpdatedAt,
-            Pages = valid.ToDictionary(r => r.Page, r => (r.UpdatedAt, r.InventoryFingerprint)),
             SeenPages = valid.Select(r => r.Page).ToList(),
             Accessories = valid.SelectMany(r => JsonConvert.DeserializeObject<List<BagAccessory>>(r.Accessories) ?? new()).ToList()
         };
@@ -124,7 +107,6 @@ public class AccessoryBagService
         public int Page { get; set; }
         public int PageCount { get; set; }
         public DateTime UpdatedAt { get; set; }
-        public string? InventoryFingerprint { get; set; }
         /// <summary>JSON of the page's <see cref="BagAccessory"/> list</summary>
         public string Accessories { get; set; }
     }

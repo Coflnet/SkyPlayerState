@@ -4,8 +4,6 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Coflnet.Sky.PlayerState.Models;
-using Coflnet.Sky.PlayerState.Services;
 using Coflnet.Sky.PlayerState.Services.Gear;
 using Coflnet.Sky.PlayerState.Tasks;
 using Coflnet.Sky.PlayerState.Tasks.Gear;
@@ -20,7 +18,6 @@ public sealed class StatUpgradeResult
 {
     public List<InvestmentOption> Options { get; } = [];
     public List<MissingStats> MissingStats { get; } = [];
-    internal string? BagScanTask { get; set; }
 }
 
 /// <summary>
@@ -43,23 +40,19 @@ public class GearSetupInvestmentSource : IInvestmentSource
     internal const double MinGain = 1;
     private readonly GearProfileCatalog catalog;
     private readonly GearResalePricing? resalePricing;
-    private readonly CropAccessoryUpgrades accessories;
 
     public GearSetupInvestmentSource() : this(GearProfileCatalog.Embedded)
     {
     }
 
-    public GearSetupInvestmentSource(GearResalePricing resalePricing, AccessoryBagService? bags = null)
-        : this(GearProfileCatalog.Embedded, resalePricing, bags == null ? null : bags.GetBag)
+    public GearSetupInvestmentSource(GearResalePricing resalePricing) : this(GearProfileCatalog.Embedded, resalePricing)
     {
     }
 
-    internal GearSetupInvestmentSource(GearProfileCatalog catalog, GearResalePricing? resalePricing = null,
-        Func<Guid, Guid?, Task<AccessoryBag>>? getBag = null)
+    internal GearSetupInvestmentSource(GearProfileCatalog catalog, GearResalePricing? resalePricing = null)
     {
         this.catalog = catalog;
         this.resalePricing = resalePricing;
-        accessories = new(getBag);
     }
 
     public async Task<IReadOnlyList<InvestmentOption>> Find(RecommendationContext ctx, CancellationToken ct)
@@ -78,7 +71,7 @@ public class GearSetupInvestmentSource : IInvestmentSource
         foreach (var target in targets)
         {
             ct.ThrowIfCancellationRequested();
-            if (await EvaluateTarget(result, target, ctx, pricing, levels, ct) is { } options)
+            if (EvaluateTarget(result, target, ctx, pricing, levels) is { } options)
                 candidates.Add(options);
         }
         if (resalePricing != null)
@@ -89,28 +82,18 @@ public class GearSetupInvestmentSource : IInvestmentSource
                 foreach (var setup in setups)
                     ApplyQuotes(setup, quotes);
         }
-        var pending = new List<InvestmentOption>();
         foreach (var target in candidates)
         {
-            pending.AddRange(target.Setups.Where(s => s.NeedsBag).Select(s => s.Option));
-            var confirmed = target.Setups.Where(s => !s.NeedsBag).Select(s => s.Option);
-            result.Options.AddRange(InvestmentRanking.TakeVisible(confirmed, StatUpgradeProvider.Kind, ctx, MaxPerTask));
+            result.Options.AddRange(InvestmentRanking.TakeVisible(target.Setups.Select(s => s.Option), StatUpgradeProvider.Kind, ctx, MaxPerTask));
             // The breakpoint has no cost and gets its own place.
             if (target.Breakpoint != null)
                 result.Options.Add(target.Breakpoint);
         }
-        if (pending.Count > 0)
-        {
-            var top = InvestmentRanking.Order(result.Options.Concat(pending))
-                .FirstOrDefault(o => ctx.Preferences.ItemSuppression(StatUpgradeProvider.Kind, o.Id, ctx.Now) == null);
-            if (top != null && pending.Contains(top))
-                result.BagScanTask = top.TaskName;
-        }
         return result;
     }
 
-    private async Task<TargetOptions?> EvaluateTarget(StatUpgradeResult result, UpgradeTarget target, RecommendationContext ctx, InvestmentPricing pricing,
-        IReadOnlyDictionary<string, int>? levels, CancellationToken ct)
+    private TargetOptions? EvaluateTarget(StatUpgradeResult result, UpgradeTarget target, RecommendationContext ctx, InvestmentPricing pricing,
+        IReadOnlyDictionary<string, int>? levels)
     {
         var model = ModelOf(target);
         if (model == null)
@@ -130,35 +113,20 @@ public class GearSetupInvestmentSource : IInvestmentSource
         var setups = new List<SetupInvestment>();
         foreach (var setup in model.Profile.Setups.Where(s => s.MeetsKnownSkillLevels(levels)))
         {
-            var items = (setup.Items ?? []).Where(i => !OwnsSetupItem(i, pricing, ctx)).ToList();
+            var items = setup.Items.Where(i => crop == null || i.Slot is not ("accessory" or "talisman"))
+                .Where(i => !OwnsSetupItem(i, pricing, ctx)).ToList();
             if (items.Count == 0 || items.Any(i => !i.Tradeable))
-                continue;
-            var change = crop == null ? default : await accessories.Apply(ctx, crop, setup, items, pricing, ct);
-            if (items.Count == 0 && change.Pending == null)
                 continue;
             if (evaluation == null)
                 return RequestFarmingStats(ctx, result, target.TaskName, missing);
-            if (change.Pending is { } pending && !TryValueSetup(evaluation, setup, pending.Items, pending.Change, setups, needsBag: true))
-                return RequestFarmingStats(ctx, result, target.TaskName, [crop!]);
-            if (!TryValueSetup(evaluation, setup, items, change, setups))
-                return RequestFarmingStats(ctx, result, target.TaskName, [crop!]);
+            if (StatsAfter(evaluation, setup) is not { } after)
+                continue;
+            if (crop != null && !after.ContainsKey(crop))
+                return RequestFarmingStats(ctx, result, target.TaskName, [crop]);
+            if (SetupOption(evaluation, setup, items, after) is { } option)
+                setups.Add(option);
         }
         return evaluation == null ? null : new TargetOptions(setups, BreakpointOption(evaluation));
-    }
-
-    // Only a missing crop reading prevents valuation. Unprofitable setups produce no option.
-    private static bool TryValueSetup(StatEvaluation evaluation, GearSetup setup, List<GearItem> items,
-        CropAccessoryUpgrades.Change change, List<SetupInvestment> setups, bool needsBag = false)
-    {
-        if (items.Count == 0 || StatsAfter(evaluation, setup, items, change) is not { } after)
-            return true;
-        // Even universal-only upgrades depend on a complete, consistent yield denominator.
-        // https://hypixelskyblock.minecraft.wiki/w/Crop_Fortune#Mechanics
-        if (evaluation.Model.CropStat is { } crop && !after.ContainsKey(crop))
-            return false;
-        if (SetupOption(evaluation, setup, items, after, change.Uncertain, needsBag) is { } option)
-            setups.Add(option);
-        return true;
     }
 
     private static TargetOptions? RequestFarmingStats(RecommendationContext ctx, StatUpgradeResult result, string task, IReadOnlyList<string> missing)
@@ -171,7 +139,7 @@ public class GearSetupInvestmentSource : IInvestmentSource
     }
 
     private sealed record TargetOptions(List<SetupInvestment> Setups, InvestmentOption? Breakpoint);
-    private sealed record SetupInvestment(InvestmentOption Option, List<GearItem> Missing, bool NeedsBag);
+    private sealed record SetupInvestment(InvestmentOption Option, List<GearItem> Missing);
 
     private static void ApplyQuotes(SetupInvestment setup,
         IReadOnlyDictionary<(string Tag, string Filters), (double Buy, double? Resale)> quotes)
@@ -202,7 +170,7 @@ public class GearSetupInvestmentSource : IInvestmentSource
 
     // ── setups ──
 
-    private static SetupInvestment? SetupOption(StatEvaluation e, GearSetup setup, List<GearItem> missing, Dictionary<string, double> after, bool uncertain, bool needsBag)
+    private static SetupInvestment? SetupOption(StatEvaluation e, GearSetup setup, List<GearItem> missing, Dictionary<string, double> after)
     {
         var (gain, clamped) = SetupGain(e, after);
         if (!double.IsFinite(gain) || gain < MinGain)
@@ -215,16 +183,16 @@ public class GearSetupInvestmentSource : IInvestmentSource
             Id = InvestmentIds.Bounded($"{StatUpgradeProvider.Kind}:{e.Target.TaskName}:", setup.Id),
             TaskName = e.Target.TaskName,
             Title = $"{setup.Name} for {e.Target.TaskName}",
-            Summary = SetupSummary(e, after, missing, unknownStats, uncertain),
+            Summary = SetupSummary(e, after, missing, unknownStats),
             Items = missing.Select((item, i) => SetupItem(item, prices[i], e.Pricing)).ToList(),
             StatDelta = StatDelta(e.Current, after),
             Cost = InvestmentPricing.Total(prices),
             DeltaCoinsPerHour = gain,
             ActiveHoursPerWeek = e.ActiveHoursPerWeek,
-            Confidence = Confidence(e, clamped || unknownStats.Count > 0 || uncertain || e.Pricing.Incomplete),
+            Confidence = Confidence(e, clamped || unknownStats.Count > 0 || e.Pricing.Incomplete),
             Basis = e.Basis,
             DataSeenAt = e.Reading.SeenAt
-        }, missing, needsBag);
+        }, missing);
     }
 
     private static bool OwnsSetupItem(GearItem item, InvestmentPricing pricing, RecommendationContext ctx)
@@ -274,53 +242,35 @@ public class GearSetupInvestmentSource : IInvestmentSource
     private static double? ItemPrice(GearItem item, InvestmentPricing pricing)
         => item.PriceFilters is { Count: > 0 } ? null : pricing.Price(item.ItemTag);
 
-    private static Dictionary<string, double>? StatsAfter(StatEvaluation e, GearSetup setup, List<GearItem> missing, CropAccessoryUpgrades.Change change)
+    private static Dictionary<string, double>? StatsAfter(StatEvaluation e, GearSetup setup)
     {
+        var crop = e.Model.CropStat;
         var after = new Dictionary<string, double>(e.Current, StringComparer.OrdinalIgnoreCase);
-        var accessoriesOnly = e.Model.CropStat != null && missing.All(i => i.Slot is "accessory" or "talisman");
-        if (!accessoriesOnly)
-        {
-            foreach (var (stat, value) in setup.Stats)
-                if (after.ContainsKey(stat) && double.IsFinite(value))
-                    after[stat] = value;
-        }
-
-        if (e.Model.CropStat is not { } crop || e.Model.Profile.Model.GetString("fortuneStat") is not { } fortune)
+        foreach (var (stat, value) in setup.Stats)
+            if (stat != crop && after.ContainsKey(stat) && double.IsFinite(value))
+                after[stat] = value;
+        if (crop == null || e.Model.Profile.Model.GetString("fortuneStat") is not { } fortune)
             return after;
 
-        // Farming bindings combine the two fortunes (profiles/farming.json). The raw endgame total already
-        // includes the relic's universal +40. https://hypixelskyblock.minecraft.wiki/w/Helianthus_Relic#Usage
+        // Crop bindings combine tool and accessory bonuses with universal fortune. Keep the observed
+        // crop total and exclude the accessories built into the raw farming.json setup.
         var raw = e.Model.Profile.Profile.Setups.FirstOrDefault(s => s.Id == setup.Id);
-        if (raw?.Stats?.TryGetValue(fortune, out var universal) != true)
+        if (raw?.Stats.TryGetValue(fortune, out var universal) != true)
             return null;
-        // An accessory alone cannot grant the rest of the researched setup's stats.
-        // https://hypixelskyblock.minecraft.wiki/w/Farming_Talisman
-        after[fortune] = accessoriesOnly
-            ? e.Current[fortune] + missing.Sum(i => i.ItemTag switch
-            {
-                "HELIANTHUS_RELIC" => CropAccessoryUpgrades.RelicFortune,
-                "FARMING_TALISMAN" => CropAccessoryUpgrades.TalismanFortune,
-                _ => 0
-            })
-            : universal + change.UniversalAdjustment;
-
-        // Keep the observed tool levels and Garden upgrades. https://hypixelskyblock.minecraft.wiki/w/Farming_Tools
-        // https://hypixelskyblock.minecraft.wiki/w/Garden#Crop_Upgrades
-        if (!e.Current.TryGetValue(crop, out var total) || total < change.ActiveBonus)
+        after[fortune] = universal - raw.Items.Sum(i => i.ItemTag switch
         {
-            if (after[fortune] + change.Delta <= e.Current[fortune])
-                return null; // No crop total could make this purchase increase yield.
-            after.Remove(crop);
-            return after;
-        }
-        after[crop] = total + change.Delta;
-        return after;
+            "FARMING_TALISMAN" => 3, // https://hypixelskyblock.minecraft.wiki/w/Farming_Talisman
+            "HELIANTHUS_RELIC" => 40, // https://hypixelskyblock.minecraft.wiki/w/Helianthus_Relic
+            _ => 0
+        });
+        // A missing crop total only matters if the purchase could improve yield.
+        return after.ContainsKey(crop) || after[fortune] > e.Current[fortune] ? after : null;
     }
 
     private static Dictionary<string, double> StatDelta(IReadOnlyDictionary<string, double> current, IReadOnlyDictionary<string, double> after)
         => after.Where(a => a.Value != current.GetValueOrDefault(a.Key)).ToDictionary(a => a.Key, a => a.Value - current.GetValueOrDefault(a.Key));
 
-    private static string SetupSummary(StatEvaluation e, Dictionary<string, double> after, List<GearItem> missing, List<string> unknownStats, bool uncertainTier)
+    private static string SetupSummary(StatEvaluation e, Dictionary<string, double> after, List<GearItem> missing, List<string> unknownStats)
     {
         var changes = after.Where(a => a.Value != e.Current.GetValueOrDefault(a.Key))
             .Select(a => $"{a.Key} {Number(e.Current[a.Key])} → {Number(a.Value)}");
@@ -332,8 +282,6 @@ public class GearSetupInvestmentSource : IInvestmentSource
             text += " Estimated gear costs can include crafting costs or recent sales. Check current listings before buying.";
         if (unknownStats.Count > 0)
             text += $" Your {string.Join(", ", unknownStats)} is unknown and left out.";
-        if (uncertainTier)
-            text += " Your active crop accessory tier is unknown. This estimate excludes accessory upgrades.";
         return text;
     }
 
