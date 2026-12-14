@@ -144,7 +144,7 @@ public class BazaarOrderListener : UpdateListener
                 return;
             }
             amount = ParseInt(amountStr);
-            itemName = parts[2].Value;
+            itemName = Offer.NormalizeName(parts[2].Value);
             price = ParseCoins(parts[3].Value);
             if (isSell)
             {
@@ -197,7 +197,7 @@ public class BazaarOrderListener : UpdateListener
                 return;
             var parts = Regex.Match(msg, @"Your .*(Buy Order|Sell Offer) for ([\d,]+)x (.+) was filled!").Groups;
             amount = ParseInt(parts[2].Value);
-            itemName = parts[3].Value;
+            itemName = Offer.NormalizeName(parts[3].Value);
             // find price from order
             var order = args.currentState.BazaarOffers.FirstOrDefault(o => o != null && !o.IsExpired && o.ItemName == itemName && o.Amount == amount && o.IsSell == isSell && o.FilledAmount < o.Amount);
             if (order == null)
@@ -237,7 +237,7 @@ public class BazaarOrderListener : UpdateListener
             }
             var parts = Regex.Match(msg, @"Refunded ([\d,]+)x (.*) from cancelling").Groups;
             amount = ParseInt(parts[1].Value);
-            itemName = parts[2].Value;
+            itemName = Offer.NormalizeName(parts[2].Value);
             side |= Transaction.TransactionType.Move;
             // invert side
             side ^= Transaction.TransactionType.RECEIVE ^ Transaction.TransactionType.REMOVE;
@@ -264,7 +264,7 @@ public class BazaarOrderListener : UpdateListener
                 args.GetService<ILogger<BazaarOrderListener>>().LogDebug("Claimed buy order");
                 var parts = Regex.Match(msg, @"Claimed ([.\d,]+)x (.*) worth ([.\d,]+) coins bought for ([.\d,]+) each").Groups;
                 amount = ParseInt(parts[1].Value);
-                itemName = parts[2].Value;
+                itemName = Offer.NormalizeName(parts[2].Value);
                 price = ParseCoins(parts[3].Value);
                 side |= Transaction.TransactionType.RECEIVE;
                 var perPrice = ParseCoins(parts[4].Value);
@@ -303,7 +303,7 @@ public class BazaarOrderListener : UpdateListener
             {
                 var parts = Regex.Match(msg, @"Claimed ([\.\d,]+) coins from (.*) ([\d,]+)x (.*) at ([\d,.]+) each").Groups;
                 amount = ParseInt(parts[3].Value);
-                itemName = parts[4].Value;
+                itemName = Offer.NormalizeName(parts[4].Value);
                 price = ParseCoins(parts[1].Value);
                 side |= Transaction.TransactionType.REMOVE;
                 await AddCoinTransaction(args, Transaction.TransactionType.BazaarBuy | Transaction.TransactionType.Move, price);
@@ -345,7 +345,7 @@ public class BazaarOrderListener : UpdateListener
             if (parts.Count > 3)
             {
                 amount = ParseInt(parts[1].Value);
-                itemName = parts[2].Value;
+                itemName = Offer.NormalizeName(parts[2].Value);
                 var expectedProfit = ParseCoins(parts[3].Value);
 
                 // Find the original buy order to get the buy price
@@ -519,7 +519,7 @@ public class BazaarOrderListener : UpdateListener
             var parts = Regex.Match(msg, @"(Sold|Bought) ([\d,]+)x (.*) for ([\d,]+(?:\.\d+)?)").Groups;
             var isSold = parts[1].Value == "Sold";
             amount = ParseInt(parts[2].Value);
-            itemName = parts[3].Value;
+            itemName = Offer.NormalizeName(parts[3].Value);
             price = ParseCoins(parts[4].Value);
             if (isSold)
                 side |= Transaction.TransactionType.REMOVE;
@@ -862,23 +862,29 @@ public class BazaarOrderListener : UpdateListener
         }
 
         var tag = SelectTag(plainName, results);
-        if (!string.IsNullOrWhiteSpace(tag))
-            ItemTagCache.Set(key, tag, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(2) });
-        return tag;
+        // A concurrent lookup may already have returned a tag to the profit tracker.
+        lock (ItemTagCache)
+        {
+            if (ItemTagCache.TryGetValue(key, out cachedTag))
+                return cachedTag;
+            if (!string.IsNullOrWhiteSpace(tag))
+                ItemTagCache.Set(key, tag, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(2) });
+            return tag;
+        }
     }
 
     private static string? SelectTag(string itemName, List<Items.Client.Model.SearchResult> searchResult)
     {
-        // Enchanted book display names use roman numerals (e.g. "Karma I") while the search
-        // results are named/ranked by tier with the highest level first (e.g. ENCHANTMENT_KARMA_4
-        // before _1), so the generic scoring below would always pick the max tier. If a
-        // deterministically built ENCHANTMENT_<NAME>_<level> tag is actually present among the
-        // results, prefer it; otherwise fall back to the existing scoring.
+        static bool IsBazaar(Items.Client.Model.SearchResult result) => result.Flags?.HasFlag(Items.Client.Model.ItemFlags.BAZAAR) == true;
+        var exact = searchResult.Where(s => itemName.Equals(s.Text, StringComparison.OrdinalIgnoreCase)).MaxBy(IsBazaar);
+        if (exact != null)
+            return exact.Tag;
+
+        // Book search often lists higher tiers first and uses numeric levels instead of roman numerals.
         return GetEnchantTagCandidates(itemName).Select(candidate => searchResult.FirstOrDefault(
                 s => string.Equals(s.Tag, candidate, StringComparison.OrdinalIgnoreCase))?.Tag)
                 .FirstOrDefault(t => t != null)
-            ?? searchResult.OrderByDescending(s => (itemName.Equals(s.Text ?? "", StringComparison.OrdinalIgnoreCase) ? 2 : 0)
-            + (s.Flags.HasValue && s.Flags.Value.HasFlag(Items.Client.Model.ItemFlags.BAZAAR) ? 1 : 0)).First().Tag;
+            ?? searchResult.MaxBy(IsBazaar)?.Tag;
     }
 
     private static readonly Dictionary<string, string> VerifiedEnchantNames = new(StringComparer.OrdinalIgnoreCase)
@@ -887,8 +893,8 @@ public class BazaarOrderListener : UpdateListener
         ["Looting VI"] = "ENCHANTMENT_LOOTING_NEW_6",
         ["Looting VII"] = "ENCHANTMENT_LOOTING_NEW_7",
         ["Paleontologist I"] = "ENCHANTMENT_PALEONTOLOGIST_1", // https://hypixelskyblock.minecraft.wiki/w/Paleontologist
-        ["Mana Vampire IV"] = "ENCHANTMENT_MANA_VAMPIRE_4", // https://hypixelskyblock.minecraft.wiki/w/Vampiric_Vitality
-        ["Strong Mana IV"] = "ENCHANTMENT_STRONG_MANA_4", // https://hypixelskyblock.minecraft.wiki/w/Strong_Vitality
+        ["Vampiric Vitality IV"] = "ENCHANTMENT_MANA_VAMPIRE_4", // https://hypixelskyblock.minecraft.wiki/w/Vampiric_Vitality
+        ["Strong Vitality IV"] = "ENCHANTMENT_STRONG_MANA_4", // https://hypixelskyblock.minecraft.wiki/w/Strong_Vitality
     };
 
     /// <summary>Display-name words whose product id differs from the plain uppercased name.</summary>
@@ -896,6 +902,8 @@ public class BazaarOrderListener : UpdateListener
     {
         ["Turbo-Cacti"] = "TURBO_CACTUS",
         ["Turbo-Cocoa"] = "TURBO_COCO",
+        ["Vampiric Vitality"] = "MANA_VAMPIRE",
+        ["Strong Vitality"] = "STRONG_MANA",
     };
 
     /// <summary>Bazaar product ids of hyphenated enchanted books, verified against api.hypixel.net/v2/skyblock/bazaar.</summary>
@@ -1180,7 +1188,7 @@ public class BazaarOrderListener : UpdateListener
         if (ParseInt(match.Groups[1].Value) != amount)
             return false;
         var viewItem = Regex.Replace(match.Groups[2].Value, "§.", "").Trim();
-        if (string.Equals(viewItem, itemName, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(Offer.NormalizeName(viewItem), itemName, StringComparison.OrdinalIgnoreCase))
             return true;
         return await TagMatchesName(args, orderItem.Tag, itemName);
     }

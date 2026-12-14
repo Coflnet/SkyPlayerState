@@ -40,9 +40,18 @@ public class Offer
     private static readonly Dictionary<string, string> LegacyNames = new(StringComparer.OrdinalIgnoreCase)
     {
         ["aleontologist I"] = "Paleontologist I",
-        ["ana Vampire IV"] = "Mana Vampire IV",
-        ["trong Mana IV"] = "Strong Mana IV"
     };
+
+    static Offer()
+    {
+        // 0.26.1 renamed both books without changing their item IDs.
+        for (var level = 1; level <= 10; level++)
+        {
+            var tier = Core.Roman.To(level);
+            LegacyNames[$"ana Vampire {tier}"] = LegacyNames[$"Mana Vampire {tier}"] = $"Vampiric Vitality {tier}";
+            LegacyNames[$"trong Mana {tier}"] = LegacyNames[$"Strong Mana {tier}"] = $"Strong Vitality {tier}";
+        }
+    }
 
     internal static string NormalizeName(string name)
         => name != null && LegacyNames.TryGetValue(name, out var fullName) ? fullName : name!;

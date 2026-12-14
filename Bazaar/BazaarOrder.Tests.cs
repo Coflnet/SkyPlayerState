@@ -415,10 +415,10 @@ public class BazaarOrderTests
         itemsApi.Verify(i => i.ItemsSearchTermGetAsync(It.IsAny<string>(), null, 0, default), Times.Never);
     }
 
-    [TestCase("Paleontologist I", "ENCHANTMENT_PALEONTOLOGIST_1")]
-    [TestCase("Mana Vampire IV", "ENCHANTMENT_MANA_VAMPIRE_4")]
-    [TestCase("Strong Mana IV", "ENCHANTMENT_STRONG_MANA_4")]
-    public async Task ResolvesNamesPersistedByTheOldBuyMenuParser(string name, string expected)
+    [TestCase("Paleontologist I", "Paleontologist I", "ENCHANTMENT_PALEONTOLOGIST_1")]
+    [TestCase("Mana Vampire IV", "Vampiric Vitality IV", "ENCHANTMENT_MANA_VAMPIRE_4")]
+    [TestCase("Strong Mana IV", "Strong Vitality IV", "ENCHANTMENT_STRONG_MANA_4")]
+    public async Task ResolvesNamesPersistedByTheOldBuyMenuParser(string name, string current, string expected)
     {
         var args = CreateArgs();
         var item = new Item
@@ -426,26 +426,56 @@ public class BazaarOrderTests
             ItemName = "§a§lBUY " + name,
             Description = "§7Order amount: §a1§7x\n§7Price per unit: §610 coins",
         };
-        Assert.That(BazaarListener.ParseOfferFromItem(item).ItemName, Is.EqualTo(name));
+        Assert.That(BazaarListener.ParseOfferFromItem(item).ItemName, Is.EqualTo(current));
         Assert.That(await BazaarOrderListener.GetTagForName(args, name[1..]), Is.EqualTo(expected));
+        Assert.That(await BazaarOrderListener.GetTagForName(args, name), Is.EqualTo(expected));
         itemsApi.Verify(i => i.ItemsSearchTermGetAsync(It.IsAny<string>(), null, 0, default), Times.Never);
     }
 
-    [TestCase("Paleontologist I")]
-    [TestCase("Mana Vampire IV")]
-    [TestCase("Strong Mana IV")]
-    public async Task LegacyBuyOrderMatchesFillAndClaim(string name)
+    [TestCase("Vampiric Vitality IV", "ENCHANTMENT_MANA_VAMPIRE", 4)]
+    [TestCase("Strong Vitality IV", "ENCHANTMENT_STRONG_MANA", 4)]
+    [TestCase("Vampiric Vitality III", "ENCHANTMENT_MANA_VAMPIRE", 3)]
+    [TestCase("Strong Vitality III", "ENCHANTMENT_STRONG_MANA", 3)]
+    public async Task VitalityBooksResolveExactTierWhenHigherTierRanksFirst(string name, string tag, int tier)
     {
-        // The original MessagePack fields through Customers, with the old BUY parser's name at key 2.
-        var persisted = MessagePackSerializer.Serialize((false, (string?)null, name[1..], 1L, 10d, DateTime.UtcNow.AddMinutes(-1), Array.Empty<Fill>()));
-        var order = MessagePackSerializer.Deserialize<Offer>(persisted);
-        currentState.BazaarOffers.Add(order);
+        var args = CreateArgs();
+        itemsApi.Setup(i => i.ItemsSearchTermGetAsync(name, null, 0, default))
+            .ReturnsAsync([new() { Tag = tag + "_5" }, new() { Tag = $"{tag}_{tier}" }]);
 
+        Assert.That(await BazaarOrderListener.GetTagForName(args, name), Is.EqualTo($"{tag}_{tier}"));
+    }
+
+    [TestCase("aleontologist I", "Paleontologist I")]
+    [TestCase("ana Vampire IV", "Mana Vampire IV")]
+    [TestCase("trong Mana IV", "Strong Mana IV")]
+    [TestCase("ana Vampire IV", "Vampiric Vitality IV")]
+    [TestCase("trong Mana IV", "Strong Vitality IV")]
+    [TestCase("Mana Vampire IV", "Vampiric Vitality IV")]
+    [TestCase("Strong Mana IV", "Strong Vitality IV")]
+    [TestCase("Vampiric Vitality III", "Mana Vampire III")]
+    [TestCase("Strong Vitality III", "Strong Mana III")]
+    public async Task LegacyBuyOrderMatchesFillAndClaim(string savedName, string name)
+    {
+        // The original MessagePack fields through Customers, with the saved name at key 2.
+        var persisted = MessagePackSerializer.Serialize((false, (string?)null, savedName, 1L, 10d, DateTime.UtcNow.AddMinutes(-1), Array.Empty<Fill>()));
+        var order = MessagePackSerializer.Deserialize<Offer>(persisted);
+        var profile = Guid.NewGuid();
+        currentState.InactiveBazaarOrders[profile] = ([order], []);
+        var join = CreateArgs("Profile ID: " + profile);
+        join.msg.Kind = UpdateMessage.UpdateKind.CHAT;
+        await new ProfileSwitchListener().Process(join);
+        var menu = new Offer { ItemName = name, Amount = 1, PricePerUnit = 10 };
+        var restoredKey = BazaarListener.OrderKey(currentState.BazaarOffers.Single());
         await listener.Process(CreateArgs($"[Bazaar] Your Buy Order for 1x {name} was filled!"));
-        Assert.That(order.FilledAmount, Is.EqualTo(1));
+        var filled = order.FilledAmount;
         await listener.Process(CreateArgs($"[Bazaar] Claimed 1x {name} worth 10 coins bought for 10 each!"));
-        Assert.That(order.ClaimedAmount, Is.EqualTo(1));
-        Assert.That(currentState.ClosedBazaarOffers.Single(), Is.SameAs(order));
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(restoredKey, Is.EqualTo(BazaarListener.OrderKey(menu)));
+            Assert.That(filled, Is.EqualTo(1));
+            Assert.That(order.ClaimedAmount, Is.EqualTo(1));
+            Assert.That(currentState.ClosedBazaarOffers, Does.Contain(order));
+        }
     }
 
     [Test]
@@ -475,21 +505,36 @@ public class BazaarOrderTests
         Assert.That(await BazaarOrderListener.GetTagForName(args, "Coal"), Is.EqualTo("COAL"));
     }
 
-    [Test]
-    public async Task LateMissCannotOverwriteSuccessfulSearch()
+    [TestCase(null)]
+    [TestCase("ENCHANTED_COAL")]
+    public async Task LateSearchCannotOverwriteSuccessfulSearch(string? delayedTag)
     {
         var args = CreateArgs();
         var delayed = new TaskCompletionSource<List<Items.Client.Model.SearchResult>>(TaskCreationOptions.RunContinuationsAsynchronously);
         itemsApi.SetupSequence(i => i.ItemsSearchTermGetAsync("Coal", null, 0, default))
             .Returns(delayed.Task)
-            .ReturnsAsync([new() { Tag = "COAL" }]);
+            .ReturnsAsync([new() { Tag = "COAL", Text = "Coal" }]);
 
         var first = BazaarOrderListener.GetTagForName(args, "Coal");
         Assert.That(await BazaarOrderListener.GetTagForName(args, "Coal"), Is.EqualTo("COAL"));
-        delayed.SetResult([]);
+        delayed.SetResult(delayedTag == null ? [] : [new() { Tag = delayedTag, Text = "Enchanted Coal" }]);
         Assert.That(await first, Is.EqualTo("COAL"));
         Assert.That(await BazaarOrderListener.GetTagForName(args, "Coal"), Is.EqualTo("COAL"));
         itemsApi.Verify(i => i.ItemsSearchTermGetAsync("Coal", null, 0, default), Times.Exactly(2));
+    }
+
+    [TestCase("Coal", "ENCHANTED_COAL", "COAL")]
+    [TestCase("Mystery Box III", "ENCHANTMENT_MYSTERY_BOX_3", "MYSTERY_BOX_3")]
+    public async Task ExactItemNameWinsOverEarlierSearchResult(string name, string other, string expected)
+    {
+        var args = CreateArgs();
+        itemsApi.Setup(i => i.ItemsSearchTermGetAsync(name, null, 0, default))
+            .ReturnsAsync([
+                new() { Tag = other, Flags = Items.Client.Model.ItemFlags.BAZAAR },
+                new() { Tag = expected, Text = name }
+            ]);
+
+        Assert.That(await BazaarOrderListener.GetTagForName(args, name), Is.EqualTo(expected));
     }
 
     [TestCase("Turbo-Cacti I", "ENCHANTMENT_TURBO_CACTUS_1")]
