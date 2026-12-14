@@ -46,6 +46,18 @@ public class ActiveTaskProviderTests
     }
 
     [Test]
+    public async Task IslandTracker_NeverBecomesActiveTaskOrAlternative()
+    {
+        var tracker = Result("Hub Island", 9_000_000);
+        tracker.Breakdown.Category = "Island";
+        var tasks = Source(tracker, Result("Mithril", 2_000_000));
+
+        var items = await new ActiveTaskProvider().Evaluate(Context(State(), tasks), default);
+
+        items.Select(i => i.TaskName).Should().Equal("Mithril");
+    }
+
+    [Test]
     public async Task UnaffordableTask_IsMarked_NotHidden()
     {
         var state = State();
