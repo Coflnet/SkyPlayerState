@@ -808,7 +808,8 @@ public abstract class MethodTask : ProfitTask
     {
         var accessibilityIssue = CheckAccessibility(parameters);
 
-        var matchedPeriods = FindMatchingPeriodsWindowed(parameters);
+        var sample = SelectPersonalSample(parameters);
+        var matchedPeriods = sample.Periods;
 
         // Looked up once (MethodName, falling back to the class-derived Name - see
         // InfernoDemonlordUsesLegacyBurningsoulServerEstimate) so both the server-estimate branch
@@ -847,6 +848,8 @@ public abstract class MethodTask : ProfitTask
                 Name = MethodName
             };
 
+        if (sample.TooShortHours > 0)
+            result.Details += ShortSampleNote(sample.TooShortHours, parameters);
         result.Type = TaskType;
         result.MostlyPassive = TaskType == TaskType.Passive;
         result.NextAvailableAt ??= GetNextAvailableAt(parameters);
@@ -863,10 +866,18 @@ public abstract class MethodTask : ProfitTask
     /// Starts at PreferredWindowHours and extends to 96h if insufficient data.
     /// </summary>
     protected List<Period> FindMatchingPeriodsWindowed(TaskParams parameters)
+        => SelectPersonalSample(parameters).Periods;
+
+    private const double MinSampleHours = 5.0 / 60;
+
+    /// <summary>The periods personal data is computed from; <see cref="TooShortHours"/> is the work time of matched periods that were too little to use.</summary>
+    protected record PersonalSample(List<Period> Periods, double TooShortHours);
+
+    protected PersonalSample SelectPersonalSample(TaskParams parameters)
     {
         var allMatched = FindMatchingPeriods(parameters);
         if (allMatched.Count == 0)
-            return allMatched;
+            return new(allMatched, 0);
 
         var now = parameters.TestTime;
         double[] windows = [PreferredWindowHours, 12, 24, 48, 96];
@@ -875,15 +886,20 @@ public abstract class MethodTask : ProfitTask
         {
             var cutoff = now.AddHours(-windowHours);
             var inWindow = allMatched.Where(p => p.EndTime >= cutoff).ToList();
-            var totalHours = WorkHours(inWindow);
             // Need at least 1 period and 5 minutes of data
-            if (inWindow.Count >= 1 && totalHours >= 5.0 / 60)
-                return inWindow;
+            if (inWindow.Count >= 1 && WorkHours(inWindow) >= MinSampleHours)
+                return new(inWindow, 0);
         }
 
-        // Fall back to all available data
-        return allMatched;
+        // Fall back to all available data, but only when it is a meaningful sample: a 40 second period would
+        // otherwise be extrapolated to an hourly rate and override the server/community estimate.
+        var totalHours = WorkHours(allMatched);
+        return totalHours >= MinSampleHours ? new(allMatched, 0) : new([], totalHours);
     }
+
+    private string ShortSampleNote(double hours, TaskParams parameters)
+        => $"\n{McColorCodes.GRAY}{parameters.Formatter.FormatTime(TimeSpan.FromHours(hours))} of your own data tracked, "
+           + $"switches to your data after {parameters.Formatter.FormatTime(TimeSpan.FromHours(MinSampleHours))}";
 
     /// <summary>
     /// Public accessor for aggregation — returns all matching periods without windowing.

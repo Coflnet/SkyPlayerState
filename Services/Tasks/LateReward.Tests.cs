@@ -302,10 +302,39 @@ public class LateRewardTests
             new() { { "SUMMONING_EYE", 4 }, { "NULL_SPHERE", 2 } }, "T4 Voidglooms");
         var boss = MakePeriod("Dragon's Nest", Start.AddMinutes(4), TimeSpan.FromSeconds(20), 1_000_000, new() { { "NULL_SPHERE", 2 } }, "T4 Voidglooms");
 
-        var result = await new T4VoidgloomsTask().Execute(MakeParams(work, boss));
+        // 4 min 20 s of tracked work is below the 5 minute minimum sample for personal data, so Execute would use
+        // the estimator; the duration computation this test is about is checked on WorkHours directly.
+        var hours = new T4VoidgloomsTask().WorkHours([work, boss]);
 
         // the floor reaches back no further than the end of the work period: 4 min + 20 s, not 4 + 5 min
-        result.Breakdown.TrackedHours.Should().BeApproximately((4 * 60 + 20) / 3600.0, 1e-6);
+        hours.Should().BeApproximately((4 * 60 + 20) / 3600.0, 1e-6);
+    }
+
+    [TestCase(40, false)]
+    [TestCase(299, false)]
+    [TestCase(300, true)]
+    public async Task ShortPersonalSample_DoesNotOverrideServerEstimate(int seconds, bool personal)
+    {
+        var task = new T4VoidgloomsTask();
+        var period = MakePeriod("Dragon's Nest", Start, TimeSpan.FromSeconds(seconds), 3_000_000,
+            new() { { "SUMMONING_EYE", 4 }, { "NULL_SPHERE", 2 } }, "T4 Voidglooms");
+        var parameters = MakeParams(period);
+        parameters.ServerEstimates = new()
+        {
+            ["T4 Voidglooms"] = new TaskEstimate { CoinsPerHour = 1_000_000, Source = "global", Drops = [] }
+        };
+
+        var result = await task.Execute(parameters);
+
+        if (personal)
+        {
+            result.Breakdown.Source.Should().NotBe("community_estimate");
+            result.Details.Should().NotContain("of your own data tracked");
+            return;
+        }
+        result.ProfitPerHour.Should().Be(1_000_000);
+        result.Details.Should().Contain("of your own data tracked")
+            .And.Contain(parameters.Formatter.FormatTime(TimeSpan.FromSeconds(seconds)));
     }
 
     [Test]

@@ -6,6 +6,8 @@ using System.Threading.Tasks;
 using AwesomeAssertions;
 using Coflnet.Sky.Crafts.Client.Model;
 using Coflnet.Sky.PlayerState.Models;
+using Microsoft.Extensions.DependencyInjection;
+using Moq;
 using NUnit.Framework;
 using Period = Coflnet.Sky.PlayerState.Services.TrackedProfitService.Period;
 
@@ -224,6 +226,36 @@ public class EconomicTaskAuditTests
         var result = await new KatTask().Execute(parameters);
         result.ProfitPerHour.Should().BeInRange(10659, 10660); // 100000 * .97 / (9 hours + .1 setup)
     }
+
+    [Test]
+    public async Task Kat_ShortlistKeepsTheBestTwoListingsOfDistinctUpgrades()
+    {
+        var parameters = Parameters();
+        var upgrades = Enumerable.Range(0, 5).Select(i => Upgrade("BEE", 1_000_000 - i)) // same recipe, different listings
+            .Concat(Enumerable.Range(0, 12).Select(i => Upgrade($"PET_{i}", 100_000 + i)))
+            .Prepend(Upgrade("TOP", 9_000_000)).ToList(); // skipped as likely sold
+        var api = new Mock<Coflnet.Sky.Crafts.Client.Api.IKatApi>();
+        api.Setup(a => a.GetProfitableKatAsync(default)).ReturnsAsync(upgrades);
+        parameters.ServiceProvider = new ServiceCollection().AddSingleton(api.Object).BuildServiceProvider();
+        parameters.ExtractedInfo.KatStatus = new() { KatEnd = DateTime.UtcNow.AddDays(-1) };
+
+        await new KatTask().Execute(parameters);
+
+        var shortlist = ((TaskParams.CalculationCache)parameters.Cache[typeof(List<KatTask.FlipData>)]).Data as List<KatTask.FlipData>;
+        var perRecipe = shortlist.GroupBy(f => (f.katData.CoreData.ItemTag, f.katData.CoreData.BaseRarity)).ToList();
+        perRecipe.Should().HaveCount(10);
+        perRecipe.Should().OnlyContain(g => g.Count() <= 2);
+        perRecipe.First(g => g.Key.ItemTag == "BEE").Select(f => f.katData.Profit).Should().Equal(1_000_000, 999_999);
+    }
+
+    private static KatUpgradeResult Upgrade(string tag, long profit)
+        => new()
+    {
+        // ItemTag is read-only on the generated model, so it is populated like the real API response
+        CoreData = Newtonsoft.Json.JsonConvert.DeserializeObject<KatUpgradeCost>(
+            $$"""{"itemTag":"{{tag}}","name":"{{tag}}","baseRarity":"COMMON","hours":10}"""),
+        Profit = profit
+    };
 
     [Test]
     public async Task Kat_EmptyMarketDoesNotThrow()

@@ -73,7 +73,10 @@ public class ActiveTaskProvider : IRecommendationProvider
     /// <summary>Active (not passive or limited), accessible, requirements not known unmet, positive coins per hour.</summary>
     internal static bool IsCandidate(TaskResult task)
         => task.Type == TaskType.Active && !task.MostlyPassive && task.IsAccessible
-           && task.Breakdown?.RequirementsMet != false && task.ProfitPerHour > 0;
+           && task.Breakdown?.RequirementsMet != false && task.ProfitPerHour > 0 && !IsIslandTracker(task);
+
+    /// <summary>Island trackers are catch-all earners that duplicate the periods of the specific method, they only belong in the task list.</summary>
+    private static bool IsIslandTracker(TaskResult task) => task.Breakdown?.Category == "Island";
 
     internal static string IdOf(TaskResult task) => $"{Kind}:{task.Name}";
 

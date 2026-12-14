@@ -24,12 +24,26 @@ public class KatTask : ProfitTask
     public record FlipData(KatUpgradeResult katData, PriceSumary sumary)
     {
     }
+    private const int ShortlistUpgrades = 10;
+    private const int ListingsPerUpgrade = 2;
+
+    /// <summary>
+    /// The first <see cref="ShortlistUpgrades"/> distinct upgrades (item tag and base rarity) of the ranked listings, each with its best
+    /// <see cref="ListingsPerUpgrade"/> listings so the next one is at hand when the first was sold.
+    /// </summary>
+    internal static List<KatUpgradeResult> TopUpgrades(IEnumerable<KatUpgradeResult> ranked)
+        => ranked.GroupBy(k => (k.CoreData.ItemTag, k.CoreData.BaseRarity))
+            .Take(ShortlistUpgrades)
+            .SelectMany(g => g.Take(ListingsPerUpgrade))
+            .ToList();
+
     public override async Task<TaskResult> Execute(TaskParams parameters)
     {
         var katData = await GetOrUpdateCache(parameters, async () =>
         {
             var all = await parameters.GetService<Crafts.Client.Api.IKatApi>().GetProfitableKatAsync();
-            var top10 = all.Where(k => k.CoreData.Hours != 0).OrderByDescending(k => k.Profit / (k.CoreData.Hours + 0.1)).Skip(1).Take(10);
+            var ranked = all.Where(k => k.CoreData.Hours != 0).OrderByDescending(k => k.Profit / (k.CoreData.Hours + 0.1)).Skip(1);
+            var top10 = TopUpgrades(ranked);
             var result = top10.Select((async i =>
             {
                 try
