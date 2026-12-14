@@ -118,6 +118,64 @@ public class ModifierInvestmentSourceTests
         withSnooze.Select(o => o.Id.Split(':')[2]).Should().Equal("helmet.enchants.e4", "helmet.enchants.e3", "helmet.enchants.e2", "helmet.enchants.e1");
     }
 
+    private static RecommendationContext WearingTool(Action<GearPiece> configure)
+    {
+        var state = Doing();
+        var gear = state.ExtractedInfo.CurrentGear = Armor(OldArmor);
+        var tool = new GearPiece { Tag = "TEST_DRILL", ItemType = "DRILL", Stats = new() { ["Mining Speed"] = 600 } };
+        configure(tool);
+        gear.ToolCandidates = [tool];
+        gear.Slots[GearSnapshot.Necklace] = new GearPiece { Tag = "TEST_NECKLACE" };
+        gear.ToolAt = gear.EquipmentAt = Now.AddHours(-1);
+        return Context(state, TaskSource(Estimate(Rate)), Prices);
+    }
+
+    private static GearModifierEffect Change(string component, string from, string to, double ratio) => new()
+    {
+        Changes = [new GearKeyChange { Component = component, From = from, To = to }],
+        Ratio = ratio, Players = 2
+    };
+
+    [TestCase("tool.enchants.efficiency", "5", "6", "6", 0.8, TestName = "NumericDowngrade_IsNeverRecommended_Enchant")]
+    [TestCase("tool.applied.mithril_infusion", "3", "5", "5", 0.8, TestName = "NumericDowngrade_IsNeverRecommended_Applied")]
+    public async Task NumericDowngrade_IsNeverRecommended(string component, string low, string high, string worn, double noisyRatio)
+    {
+        var ctx = WearingTool(t =>
+        {
+            if (component.Contains(".enchants.")) t.Enchants["efficiency"] = int.Parse(worn);
+            else t.Applied["mithril_infusion"] = int.Parse(worn);
+        });
+
+        // measured as low -> high with a noisy ratio below 1: the inverse move would take the player from high down to low
+        (await Find(ctx, Change(component, low, high, noisyRatio))).Should().BeEmpty();
+    }
+
+    [Test]
+    public async Task NumericUpgrade_StillRecommended_InBothMeasuredDirections()
+    {
+        var up = WearingTool(t => t.Enchants["efficiency"] = 5);
+        (await Find(up, Change("tool.enchants.efficiency", "5", "6", 1.25))).Should().ContainSingle();
+
+        // measured 6 -> 5 at ratio 0.8: a player on 5 gains by going to 6 (the inverse, 1.25)
+        var inverse = WearingTool(t => t.Enchants["efficiency"] = 5);
+        (await Find(inverse, Change("tool.enchants.efficiency", "6", "5", 0.8))).Should().ContainSingle();
+    }
+
+    [Test]
+    public async Task ALoweredEnchant_OnASwappedPiece_IsStillBought()
+    {
+        // the new helmet is measured with efficiency 5 where the old one had 6; the new piece still needs the 5 applied
+        var ctx = Wearing(OldArmor);
+        ctx.Info.CurrentGear!.Slots[GearSnapshot.Helmet].Enchants["efficiency"] = 6;
+        var effect = ArmorSwap(Old, New, 1.25);
+        effect.Changes.Add(new GearKeyChange { Component = "helmet.enchants.efficiency", From = "6", To = "5" });
+
+        var option = (await Find(ctx, effect)).Should().ContainSingle().Which;
+
+        option.Title.Should().Contain("Efficiency 5 on your helmet");
+        option.Id.Should().Contain("helmet.enchants.efficiency");
+    }
+
     [Test]
     public async Task AnEnchantTheOldPieceHad_GoesWithTheSwap()
     {

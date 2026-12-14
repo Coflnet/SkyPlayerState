@@ -128,8 +128,19 @@ public class ModifierInvestmentSource(IMeasuredGearEffects effects, IPricesApi? 
         if (ratio <= 1 || moves.Any(m => (m.To == null || m.From == null && m.Component.Contains(".gems.", StringComparison.Ordinal))
             && !IsPieceSwapped(m.Component, moves)))
             return null;
-        return (moves.Where(m => m.To != null).Select(m => new ModifierStep(m.Component, m.From, m.To!)).ToList(), ratio);
+        if (moves.Any(m => IsNumericDecrease(m) && !IsPieceSwapped(m.Component, moves)))
+            return null;
+        var steps = moves.Where(m => m.To != null && !IsDroppedDecrease(m)).Select(m => new ModifierStep(m.Component, m.From, m.To!)).ToList();
+        return steps.Count == 0 ? null : (steps, ratio);
     }
+
+    /// <summary>A lowered applied count on a swapped piece needs no purchase; a lowered enchant still has to be applied to the new piece.</summary>
+    private static bool IsDroppedDecrease(Move move) => IsNumericDecrease(move) && move.Component.Contains(".applied.", StringComparison.Ordinal);
+
+    /// <summary>An enchant level or applied count that goes down; a noisy measured ratio can orient a move that way.</summary>
+    private static bool IsNumericDecrease(Move move)
+        => (move.Component.Contains(".enchants.", StringComparison.Ordinal) || move.Component.Contains(".applied.", StringComparison.Ordinal))
+            && int.TryParse(move.From, out var from) && int.TryParse(move.To, out var to) && to < from;
 
     private sealed record Move(string Component, string? From, string? To);
 
