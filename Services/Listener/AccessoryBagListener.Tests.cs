@@ -34,6 +34,34 @@ public class AccessoryBagListenerTests
         AccessoryBagListener.ParsePageName(name).Should().BeNull();
     }
 
+    // PlayerState MenuSample (1/#) and (2/#) Accessory Bag, 2026-12-14. Only the footer is needed.
+    [TestCase(45, "Previous Page")]
+    [TestCase(48, "Go Back")]
+    [TestCase(49, "Close")]
+    [TestCase(53, "Next Page")]
+    [TestCase(53, "Page 3")]
+    public void CapturedBagFooter_RecognizesLoadedPages(int slot, string name)
+    {
+        var items = BuildPage(54);
+        items[slot] = new Item { ItemName = "§a" + name };
+        var page = AccessoryBagListener.ParsePageName("(2/6) Accessory Bag");
+
+        page.Should().Be((2, 6));
+        AccessoryBagListener.ShouldStore(page, items, ProfileA).Should().BeTrue();
+    }
+
+    [TestCase(0)]
+    [TestCase(54)]
+    [TestCase(89)]
+    public void MissingFooter_CannotProveAbsence(int slot)
+    {
+        var items = BuildPage(54);
+        items[slot] = new Item { ItemName = "Close" };
+        items[46] = new Item { ItemName = " " };
+
+        AccessoryBagListener.ShouldStore((1, 2), items, ProfileA).Should().BeFalse();
+    }
+
     [Test]
     public void ParsesPowerBehindOtherStatLines()
     {
@@ -125,6 +153,7 @@ public class AccessoryBagListenerTests
     {
         var page = ((int page, int pageCount)?)(1, 1);
         var items = BuildPage(45);
+        items[40].ItemName = "Close";
         AccessoryBagListener.ShouldStore(page, items, System.Guid.Empty).Should().BeFalse();
         AccessoryBagListener.ShouldStore(page, items, null).Should().BeFalse();
         AccessoryBagListener.ShouldStore(null, items, System.Guid.NewGuid()).Should().BeFalse();
@@ -196,6 +225,7 @@ public class AccessoryBagListenerTests
         var newer = Now.AddTicks(1234);
         var state = new StateObject { McInfo = new McInfo { Uuid = Guid.NewGuid() } };
         state.ExtractedInfo.CurrentProfileId = ProfileA;
+        state.Inventory = InventoryLayout.PlayerInventory(BuildPage(45));
         state.DataReceivedAt[ReceivedAtGuard.Inventory] = newer;
         var args = new MockedUpdateArgs
         {
@@ -207,6 +237,7 @@ public class AccessoryBagListenerTests
                 Chest = new ChestView { Name = "Accessory Bag", Items = BuildPage(45) }
             }
         };
+        args.msg.Chest.Items[40].ItemName = "Close";
         object[] written = [];
         args.AddService(RecordBagWrites(cluster, values => written = values));
         var listener = new AccessoryBagListener();
@@ -217,7 +248,7 @@ public class AccessoryBagListenerTests
         var upgrades = new CropAccessoryUpgrades((_, _) =>
         {
             reads++;
-            return Task.FromResult(StoredBag(written));
+            return Task.FromResult(AccessoryBagService.Assemble([StoredPage(written, ProfileA, 1, 1)]));
         });
         var ctx = new RecommendationContext("player", state, newer, new(), [], null!);
         var relic = new GearItem { ItemTag = "HELIANTHUS_RELIC", Slot = "accessory" };
@@ -239,16 +270,18 @@ public class AccessoryBagListenerTests
         afterSave.Should().BeEmpty();
     }
 
-    private static AccessoryBag StoredBag(object[] written)
+    internal static AccessoryBagService.BagPageRow StoredPage(object[] written, Guid profile, int page, int count)
     {
         // Simulate Cassandra's timestamp precision on the actual values bound by SavePage.
         var stored = new DateTimeOffset(written.OfType<DateTime>().Single()).ToUnixTimeMilliseconds();
-        var row = ProfileRow(ProfileA, 1, DateTimeOffset.FromUnixTimeMilliseconds(stored).UtcDateTime);
-        row.Accessories = written.OfType<string>().Single();
-        return AccessoryBagService.Assemble([row]);
+        var row = ProfileRow(profile, page, DateTimeOffset.FromUnixTimeMilliseconds(stored).UtcDateTime);
+        row.PageCount = count;
+        row.Accessories = written.OfType<string>().Single(s => s.StartsWith('['));
+        row.InventoryFingerprint = written.OfType<string>().Single(s => !s.StartsWith('['));
+        return row;
     }
 
-    private static AccessoryBagService RecordBagWrites(ICluster cluster, Action<object[]> onWrite)
+    internal static AccessoryBagService RecordBagWrites(ICluster cluster, Action<object[]> onWrite)
     {
         var session = new Mock<ISession>();
         session.SetupGet(s => s.Cluster).Returns(cluster);

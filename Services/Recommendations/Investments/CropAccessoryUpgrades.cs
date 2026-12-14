@@ -18,7 +18,9 @@ internal sealed class CropAccessoryUpgrades(Func<Guid, Guid?, Task<AccessoryBag>
     private enum Tier { None, Cropie, Squash, Fermento, Helianthus }
     internal const int RelicFortune = 40;
     internal const int TalismanFortune = 3; // https://hypixelskyblock.minecraft.wiki/w/Farming_Talisman
-    internal readonly record struct Change(int Delta, int UniversalAdjustment, int ActiveBonus = 0, bool Uncertain = false);
+    internal readonly record struct Change(int Delta, int UniversalAdjustment, int ActiveBonus = 0, bool Uncertain = false,
+        PendingPurchase? Pending = null);
+    internal sealed record PendingPurchase(List<GearItem> Items, Change Change);
     private readonly record struct Snapshot(Tier Highest, bool Complete, bool HasTalisman);
     private long nextWarning;
     private readonly MemoryCache cache = new(new MemoryCacheOptions { SizeLimit = 4096 });
@@ -31,6 +33,12 @@ internal sealed class CropAccessoryUpgrades(Func<Guid, Guid?, Task<AccessoryBag>
         "HELIANTHUS_RELIC" => Tier.Helianthus,
         _ => Tier.None
     };
+
+    // Canonical multiset: moving an accessory within the inventory or farming more crops
+    // does not change ownership. Keep duplicates and counts, but no unrelated player data.
+    internal static string Fingerprint(IEnumerable<Item> inventory)
+        => "v1:" + string.Join(',', inventory.Where(i => TierOf(i?.Tag) != Tier.None || i?.Tag == "FARMING_TALISMAN")
+            .Select(i => $"{i.Tag}:{i.Count ?? 1}").Order(StringComparer.Ordinal));
 
     // https://hypixelskyblock.minecraft.wiki/w/Cropie_Talisman and https://hypixelskyblock.minecraft.wiki/w/Squash_Ring
     // https://hypixelskyblock.minecraft.wiki/w/Fermento_Artifact and https://hypixelskyblock.minecraft.wiki/w/Helianthus_Relic
@@ -51,8 +59,8 @@ internal sealed class CropAccessoryUpgrades(Func<Guid, Guid?, Task<AccessoryBag>
         List<GearItem> missing, InvestmentPricing pricing, CancellationToken ct)
     {
         var inventoryAt = ReceivedAtGuard.CurrentProfileReadingAt(ctx.State, ReceivedAtGuard.Inventory);
-        var bag = await ReadBag(ctx, inventoryAt, ct);
         var inventory = inventoryAt is { } at && IsAuthenticated(ctx, at) ? ctx.State.Inventory : null;
+        var bag = inventory?.Count == InventoryLayout.PlayerSlots ? await ReadBag(ctx, Fingerprint(inventory), ct) : default;
         var active = (inventory ?? []).Select(i => TierOf(i?.Tag)).Append(bag.Highest).Max();
         var activeBonus = Bonus(active, crop);
         if (bag.HasTalisman || inventory?.Any(i => i?.Tag == "FARMING_TALISMAN") == true)
@@ -62,27 +70,23 @@ internal sealed class CropAccessoryUpgrades(Func<Guid, Guid?, Task<AccessoryBag>
         var target = TierOf(item?.ItemTag);
         // The raw endgame setup includes the relic. Lower setups keep it if active.
         var adjustment = active == Tier.Helianthus && target != Tier.Helianthus ? RelicFortune : 0;
-        if (!bag.Complete || inventory == null)
-        {
-            // An unseen accessory could already be active. Price only the other gear, without
-            // equipping a stored upgrade or counting unconfirmed bonuses in the setup total.
-            if (target == Tier.Helianthus && active < target)
-                adjustment -= RelicFortune;
-            if (missing.Any(i => i.ItemTag == "FARMING_TALISMAN"))
-                adjustment -= TalismanFortune;
-            missing.RemoveAll(i => i.Slot is "accessory" or "talisman");
-            return new(0, adjustment, activeBonus, Uncertain: true);
-        }
-        if (missing.All(i => i.ItemTag == "FARMING_TALISMAN"))
-            return new(0, 0, activeBonus); // Buying just the talisman does not equip a stored ring or relic.
+        var covered = active >= target || target == Tier.Squash && (pricing.Owns("FERMENTO_ARTIFACT") || pricing.Owns("HELIANTHUS_RELIC"));
+        if (covered && item != null)
+            missing.Remove(item);
+        // Buying just the talisman does not equip a stored ring or relic.
+        var delta = covered || missing.All(i => i.ItemTag == "FARMING_TALISMAN") ? 0 : Bonus(target, crop) - activeBonus;
+        var change = new Change(delta, adjustment, activeBonus);
+        if (bag.Complete)
+            return change;
 
-        if (active >= target || target == Tier.Squash && (pricing.Owns("FERMENTO_ARTIFACT") || pricing.Owns("HELIANTHUS_RELIC")))
-        {
-            if (item != null)
-                missing.Remove(item);
-            return new(0, adjustment, activeBonus);
-        }
-        return new(Bonus(target, crop) - activeBonus, 0, activeBonus);
+        // Rank the possible purchase privately. Only the other gear can be offered without a scan.
+        var pending = missing.Any(i => i.Slot is "accessory" or "talisman") ? new PendingPurchase([.. missing], change) : null;
+        if (target == Tier.Helianthus && active < target)
+            adjustment -= RelicFortune;
+        if (missing.Any(i => i.ItemTag == "FARMING_TALISMAN"))
+            adjustment -= TalismanFortune;
+        missing.RemoveAll(i => i.Slot is "accessory" or "talisman");
+        return new(0, adjustment, activeBonus, Uncertain: true, Pending: pending);
     }
 
     // Cassandra truncates the claim's receipt time to milliseconds.
@@ -91,27 +95,26 @@ internal sealed class CropAccessoryUpgrades(Func<Guid, Guid?, Task<AccessoryBag>
     private static bool IsAuthenticated(RecommendationContext ctx, DateTime at)
         => Milliseconds(at) >= Milliseconds(ctx.AuthenticatedSince ?? default);
 
-    private async Task<Snapshot> ReadBag(RecommendationContext ctx, DateTime? inventoryAt, CancellationToken ct)
+    private async Task<Snapshot> ReadBag(RecommendationContext ctx, string inventory, CancellationToken ct)
     {
         if (getBag == null || ctx.PlayerUuid == Guid.Empty || ctx.ProfileId == Guid.Empty)
             return default;
-        // A bag slot change need not trigger another bag upload. Legacy states only prove the latest inventory.
-        var changed = ReceivedAtGuard.CurrentProfileReadingAt(ctx.State, ReceivedAtGuard.InventoryChanged) ?? inventoryAt ?? default;
         var pages = (ctx.State.DataReceivedAt ?? [])
             .Where(p => p.Key.StartsWith(ReceivedAtGuard.AccessoryBagPrefix, StringComparison.Ordinal)
                 && ReceivedAtGuard.CurrentProfileReadingAt(ctx.State, p.Key) != null
-                && p.Value >= changed && IsAuthenticated(ctx, p.Value))
+                && IsAuthenticated(ctx, p.Value))
             .OrderBy(p => p.Key).ToDictionary();
-        if (pages.Count == 0 || inventoryAt != null && pages.Values.Max() != inventoryAt)
+        if (pages.Count == 0)
             return default;
 
-        // A delayed page can change without advancing the newest timestamp. Inventory is never cached.
+        // A delayed page can change without advancing the newest timestamp. Include each claim and the accepted inventory.
         var version = string.Join(",", pages.Select(p => $"{p.Key}={p.Value.Ticks}"));
-        return await cache.GetOrCreateAsync((ctx.PlayerUuid, ctx.ProfileId, version),
-            entry => LoadBag(ctx, entry, pages, ct));
+        return await cache.GetOrCreateAsync((ctx.PlayerUuid, ctx.ProfileId, version, inventory),
+            entry => LoadBag(ctx, entry, pages, inventory, ct));
     }
 
-    private async Task<Snapshot> LoadBag(RecommendationContext ctx, ICacheEntry entry, Dictionary<string, DateTime> pages, CancellationToken ct)
+    private async Task<Snapshot> LoadBag(RecommendationContext ctx, ICacheEntry entry, Dictionary<string, DateTime> pages,
+        string inventory, CancellationToken ct)
     {
         entry.SetSize(1).SetAbsoluteExpiration(TimeSpan.FromSeconds(30));
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -125,14 +128,13 @@ internal sealed class CropAccessoryUpgrades(Func<Guid, Guid?, Task<AccessoryBag>
 
             var mismatch = Milliseconds(bag.UpdatedAt) != Milliseconds(pages.Values.Max());
             var current = new HashSet<int>();
-            foreach (var page in bag.SeenPages)
+            foreach (var (page, stored) in bag.Pages)
             {
                 if (!pages.TryGetValue(ReceivedAtGuard.AccessoryBagPrefix + page, out var seen))
                     continue;
-                var stored = bag.SeenPages.Count == 1 ? bag.UpdatedAt : bag.PageUpdatedAt.GetValueOrDefault(page);
-                if (Milliseconds(stored) != Milliseconds(seen))
+                if (Milliseconds(stored.UpdatedAt) != Milliseconds(seen))
                     mismatch = true;
-                else
+                else if (stored.Inventory == inventory && page > 0 && page <= bag.PageCount)
                     current.Add(page);
             }
             var complete = !mismatch && bag.PageCount > 0 && current.Count == bag.PageCount;

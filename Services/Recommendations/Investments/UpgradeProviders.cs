@@ -29,7 +29,27 @@ public class StatUpgradeProvider(GearSetupInvestmentSource source) : IRecommenda
         var items = InvestmentRecommendations.From(result.Options, Kind, ctx, PrepSteps.BazaarTags(await ctx.TaskParams()));
         if (result.MissingStats.Count > 0)
             items.Add(Scan(result.MissingStats[0], ctx));
+        if (result.BagScanTask is { } task)
+            items.Add(BagScan(task, ctx));
         return items;
+    }
+
+    // https://hypixelskyblock.minecraft.wiki/w/Commands#Cookie_Buff_Commands
+    private static Recommendation BagScan(string task, RecommendationContext ctx)
+    {
+        var command = PassiveSlotSteps.CookieActive(ctx) ? "/accessorybag" : "/sbmenu";
+        return new Recommendation
+        {
+            Kind = Kind,
+            Id = $"{Kind}:scan_bag",
+            Type = RecommendationTypes.Scan,
+            Title = "Open your Accessory Bag",
+            Summary = $"Check which accessories you already own before buying upgrades for {task}.",
+            TaskName = task,
+            OnClick = command,
+            Steps = [new GuideStep { Text = "Open Your Bags → Accessory Bag and let every page load", OnClick = command, Status = GuideStepStatus.Todo }],
+            DataState = DataStates.Missing
+        };
     }
 
     /// <summary>"Open /stats": the menu refreshes the base stats and the worn gear the model needs.</summary>

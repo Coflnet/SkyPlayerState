@@ -20,6 +20,7 @@ public sealed class StatUpgradeResult
 {
     public List<InvestmentOption> Options { get; } = [];
     public List<MissingStats> MissingStats { get; } = [];
+    internal string? BagScanTask { get; set; }
 }
 
 /// <summary>
@@ -88,12 +89,22 @@ public class GearSetupInvestmentSource : IInvestmentSource
                 foreach (var setup in setups)
                     ApplyQuotes(setup, quotes);
         }
+        var pending = new List<InvestmentOption>();
         foreach (var target in candidates)
         {
-            result.Options.AddRange(InvestmentRanking.TakeVisible(target.Setups.Select(s => s.Option), StatUpgradeProvider.Kind, ctx, MaxPerTask));
+            pending.AddRange(target.Setups.Where(s => s.NeedsBag).Select(s => s.Option));
+            var confirmed = target.Setups.Where(s => !s.NeedsBag).Select(s => s.Option);
+            result.Options.AddRange(InvestmentRanking.TakeVisible(confirmed, StatUpgradeProvider.Kind, ctx, MaxPerTask));
             // The breakpoint has no cost and gets its own place.
             if (target.Breakpoint != null)
                 result.Options.Add(target.Breakpoint);
+        }
+        if (pending.Count > 0)
+        {
+            var top = InvestmentRanking.Order(result.Options.Concat(pending))
+                .FirstOrDefault(o => ctx.Preferences.ItemSuppression(StatUpgradeProvider.Kind, o.Id, ctx.Now) == null);
+            if (top != null && pending.Contains(top))
+                result.BagScanTask = top.TaskName;
         }
         return result;
     }
@@ -123,20 +134,31 @@ public class GearSetupInvestmentSource : IInvestmentSource
             if (items.Count == 0 || items.Any(i => !i.Tradeable))
                 continue;
             var change = crop == null ? default : await accessories.Apply(ctx, crop, setup, items, pricing, ct);
-            if (items.Count == 0)
+            if (items.Count == 0 && change.Pending == null)
                 continue;
             if (evaluation == null)
                 return RequestFarmingStats(ctx, result, target.TaskName, missing);
-            if (StatsAfter(evaluation, setup, items, change) is not { } after)
-                continue;
-            // Even universal-only upgrades depend on a complete, consistent yield denominator.
-            // https://hypixelskyblock.minecraft.wiki/w/Crop_Fortune#Mechanics
-            if (crop != null && !after.ContainsKey(crop))
-                return RequestFarmingStats(ctx, result, target.TaskName, [crop]);
-            if (SetupOption(evaluation, setup, items, after, change.Uncertain) is { } option)
-                setups.Add(option);
+            if (change.Pending is { } pending && !TryValueSetup(evaluation, setup, pending.Items, pending.Change, setups, needsBag: true))
+                return RequestFarmingStats(ctx, result, target.TaskName, [crop!]);
+            if (!TryValueSetup(evaluation, setup, items, change, setups))
+                return RequestFarmingStats(ctx, result, target.TaskName, [crop!]);
         }
         return evaluation == null ? null : new TargetOptions(setups, BreakpointOption(evaluation));
+    }
+
+    // Only a missing crop reading prevents valuation. Unprofitable setups produce no option.
+    private static bool TryValueSetup(StatEvaluation evaluation, GearSetup setup, List<GearItem> items,
+        CropAccessoryUpgrades.Change change, List<SetupInvestment> setups, bool needsBag = false)
+    {
+        if (items.Count == 0 || StatsAfter(evaluation, setup, items, change) is not { } after)
+            return true;
+        // Even universal-only upgrades depend on a complete, consistent yield denominator.
+        // https://hypixelskyblock.minecraft.wiki/w/Crop_Fortune#Mechanics
+        if (evaluation.Model.CropStat is { } crop && !after.ContainsKey(crop))
+            return false;
+        if (SetupOption(evaluation, setup, items, after, change.Uncertain, needsBag) is { } option)
+            setups.Add(option);
+        return true;
     }
 
     private static TargetOptions? RequestFarmingStats(RecommendationContext ctx, StatUpgradeResult result, string task, IReadOnlyList<string> missing)
@@ -149,7 +171,7 @@ public class GearSetupInvestmentSource : IInvestmentSource
     }
 
     private sealed record TargetOptions(List<SetupInvestment> Setups, InvestmentOption? Breakpoint);
-    private sealed record SetupInvestment(InvestmentOption Option, List<GearItem> Missing);
+    private sealed record SetupInvestment(InvestmentOption Option, List<GearItem> Missing, bool NeedsBag);
 
     private static void ApplyQuotes(SetupInvestment setup,
         IReadOnlyDictionary<(string Tag, string Filters), (double Buy, double? Resale)> quotes)
@@ -180,7 +202,7 @@ public class GearSetupInvestmentSource : IInvestmentSource
 
     // ── setups ──
 
-    private static SetupInvestment? SetupOption(StatEvaluation e, GearSetup setup, List<GearItem> missing, Dictionary<string, double> after, bool uncertain)
+    private static SetupInvestment? SetupOption(StatEvaluation e, GearSetup setup, List<GearItem> missing, Dictionary<string, double> after, bool uncertain, bool needsBag)
     {
         var (gain, clamped) = SetupGain(e, after);
         if (!double.IsFinite(gain) || gain < MinGain)
@@ -202,7 +224,7 @@ public class GearSetupInvestmentSource : IInvestmentSource
             Confidence = Confidence(e, clamped || unknownStats.Count > 0 || uncertain || e.Pricing.Incomplete),
             Basis = e.Basis,
             DataSeenAt = e.Reading.SeenAt
-        }, missing);
+        }, missing, needsBag);
     }
 
     private static bool OwnsSetupItem(GearItem item, InvestmentPricing pricing, RecommendationContext ctx)

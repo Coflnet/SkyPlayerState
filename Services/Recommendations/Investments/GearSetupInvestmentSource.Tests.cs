@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
+using Cassandra;
 using Coflnet.Sky.Api.Client.Api;
 using GearResaleItem = Coflnet.Sky.Api.Client.Model.GearResaleItem;
 using GearResaleQuote = Coflnet.Sky.Api.Client.Model.GearResaleQuote;
@@ -13,6 +14,7 @@ using Coflnet.Sky.PlayerState.Services;
 using Coflnet.Sky.PlayerState.Services.Gear;
 using Coflnet.Sky.PlayerState.Tasks;
 using Coflnet.Sky.PlayerState.Tasks.Gear;
+using Coflnet.Sky.PlayerState.Tests;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using NUnit.Framework;
@@ -420,6 +422,7 @@ public class GearSetupInvestmentSourceCatalogTests
         tasks.Params.OwnedItemTags = owned.ToHashSet();
         var ctx = Context(Doing(task, live), tasks);
         ctx.Info.CurrentProfileId = Guid.NewGuid();
+        ctx.State.Inventory = InventoryLayout.PlayerInventory(GearTestItems.BareInventory());
         ctx.State.DataReceivedAt[ReceivedAtGuard.Inventory] = Now;
         ctx.State.DataReceivedAt[ReceivedAtGuard.ProfilePets] = Now;
         ctx.Info.Pets = [new() { Type = "ELEPHANT", Tier = "MYTHIC", Level = 100, LastUpdated = Now }];
@@ -430,6 +433,7 @@ public class GearSetupInvestmentSourceCatalogTests
     private static AccessoryBagService.BagPageRow Page(Guid profile, int page, int count, DateTime stored, params string[] tags) => new()
     {
         ProfileId = profile, Page = page, PageCount = count, UpdatedAt = stored,
+        InventoryFingerprint = CropAccessoryUpgrades.Fingerprint([]),
         Accessories = Newtonsoft.Json.JsonConvert.SerializeObject(tags.Select(tag => new BagAccessory { Tag = tag, Page = page }))
     };
 
@@ -500,9 +504,17 @@ public class GearSetupInvestmentSourceCatalogTests
     private static async Task<InvestmentOption> WithoutAccessory(string task, string tier, Dictionary<string, double> live, params string[] inventory)
     {
         var ctx = MissingAccessory(task, tier, live);
-        ctx.State.Inventory = inventory.Select(tag => RecommendationFixtures.InventoryItem(tag, 1)).ToList();
+        for (var i = 0; i < inventory.Length; i++)
+            ctx.State.Inventory[i] = RecommendationFixtures.InventoryItem(inventory[i], 1);
         (await ctx.TaskParams()).OwnedItemTags.UnionWith(GearOwnership.BuildOwnedTags(ctx.State));
-        return await OptionFor(WithBag(), ctx, tier);
+        return await OptionFor(EmptyBagAt(ctx), ctx, tier);
+    }
+
+    private static GearSetupInvestmentSource EmptyBagAt(RecommendationContext ctx)
+    {
+        var row = Page(ctx.ProfileId, 1, 1, Now);
+        row.InventoryFingerprint = CropAccessoryUpgrades.Fingerprint(ctx.State.Inventory);
+        return new(GearProfileCatalog.Embedded, getBag: (_, _) => Task.FromResult(AccessoryBagService.Assemble([row])));
     }
 
     // Tool fortune depends on levels, which buying a relic cannot raise. https://hypixelskyblock.minecraft.wiki/w/Farming_Tools
@@ -612,18 +624,183 @@ public class GearSetupInvestmentSourceCatalogTests
         result.Options.Should().NotContain(o => o.Id.EndsWith(":endgame"));
     }
 
+    private sealed class BagReplay : IDisposable
+    {
+        private readonly ICluster cluster = Cluster.Builder().AddContactPoint("127.0.0.1").Build();
+        private readonly Dictionary<int, AccessoryBagService.BagPageRow> rows = new();
+        public RecommendationContext Context { get; }
+        private readonly StatUpgradeProvider provider;
+
+        public BagReplay(bool knowsCrop = true)
+        {
+            Context = MissingAccessory(Wheat, "endgame", new() { ["Farming Fortune"] = 1250, ["Wheat Fortune"] = 320 });
+            if (!knowsCrop)
+                Context.Info.LiveStats!.Remove("Wheat Fortune");
+            Context.State.DataReceivedAt.Clear();
+            Context.State.DataReceivedAt[ReceivedAtGuard.ProfilePets] = Now;
+            provider = new(new GearSetupInvestmentSource(GearProfileCatalog.Embedded,
+                getBag: (_, _) => Task.FromResult(AccessoryBagService.Assemble(rows.Values.ToList()))));
+        }
+
+        public async Task Upload(string title, int ms, string? carried = null, string? stored = null, bool loaded = true)
+        {
+            var slots = GearTestItems.ChestView(hotbar: [GearTestItems.Hoe()]);
+            if (loaded)
+                slots[49] = new Item { ItemName = "§cClose" };
+            if (stored != null)
+                slots[0] = RecommendationFixtures.InventoryItem(stored, 1);
+            if (carried != null)
+                slots[54] = RecommendationFixtures.InventoryItem(carried, 1);
+            if (title == "Stats & Equipment")
+            {
+                slots[11] = GearTestItems.Armor("HELIANTHUS_HELMET", "HELMET");
+                slots[15] = new Item { ItemName = "Farming Stats", Description = "Farming Fortune 1,250\nWheat Fortune 320" };
+            }
+            using var args = new MockedUpdateArgs
+            {
+                currentState = Context.State,
+                msg = new() { Kind = UpdateMessage.UpdateKind.INVENTORY, ReceivedAt = Now.AddMilliseconds(ms),
+                    Chest = new() { Name = title, Items = slots, HeldSlot = 81 } }
+            };
+            if (AccessoryBagListener.ParsePageName(title) is { } page)
+                args.AddService(AccessoryBagListenerTests.RecordBagWrites(cluster, values =>
+                    rows[page.page] = AccessoryBagListenerTests.StoredPage(values, Context.ProfileId, page.page, page.pageCount)));
+            await new InventoryChangeUpdate().Process(args);
+            await new GearSnapshotListener().Process(args);
+            await new AccessoryBagListener().Process(args);
+        }
+
+        public Task<IReadOnlyList<Recommendation>> Advice() => provider.Evaluate(Context, default);
+        public void Dispose() => cluster.Dispose();
+    }
+
+    [TestCase("HELIANTHUS_RELIC")]
+    [TestCase("FERMENTO_ARTIFACT")]
+    [TestCase("SQUASH_RING")]
+    [TestCase("CROPIE_TALISMAN")]
+    [TestCase("FARMING_TALISMAN")]
+    public async Task DeferredPage_UsesItsOwnInventoryBeforeOfferingAPurchase(string carried)
+    {
+        using var replay = new BagReplay();
+        await replay.Upload("Auction House", -5000);
+        await replay.Upload("Accessory Bag (2/2)", 0);
+        await replay.Upload("Accessory Bag (1/2)", -800, carried);
+
+        var advice = await replay.Advice();
+        advice.Should().NotContain(r => r.Type == RecommendationTypes.Investment);
+        advice.Should().ContainSingle().Which.Title.Should().Contain("Accessory Bag");
+    }
+
+    [Test]
+    public async Task BlankPage_DoesNotEraseAnObservedRelic()
+    {
+        using var replay = new BagReplay();
+        await replay.Upload("Accessory Bag", -800, stored: "HELIANTHUS_RELIC");
+        await replay.Upload("Accessory Bag", 0, loaded: false);
+
+        (await replay.Advice()).Should().BeEmpty();
+        replay.Context.State.DataReceivedAt[ReceivedAtGuard.AccessoryBagPrefix + 1].Should().Be(Now.AddMilliseconds(-800));
+    }
+
+    [Test]
+    public async Task StatsScan_ValuesRelicWithoutReopeningTheBag()
+    {
+        using var replay = new BagReplay(knowsCrop: false);
+        await replay.Upload("Accessory Bag", -800);
+        (await replay.Advice()).Should().ContainSingle().Which.OnClick.Should().Be("/stats");
+
+        await replay.Upload("Stats & Equipment", 0);
+        replay.Context.Info.BaseStats!.Stats["Wheat Fortune"].Should().Be(320);
+        var upgrade = (await replay.Advice()).Should().ContainSingle().Which;
+        upgrade.RequiredItems.Should().ContainSingle().Which.ItemTag.Should().Be("HELIANTHUS_RELIC");
+        upgrade.Value!.CoinsPerHour.Should().BeApproximately(23952, 1);
+    }
+
+    [Test]
+    public async Task UnverifiedTopPurchase_OffersBagScanThenRechecksOwnership()
+    {
+        using var replay = new BagReplay();
+        await replay.Upload("Accessory Bag", -800, loaded: false);
+        var scan = (await replay.Advice()).Should().ContainSingle().Which;
+        scan.Type.Should().Be(RecommendationTypes.Scan);
+        scan.Steps.Should().ContainSingle().Which.Text.Should().Contain("Accessory Bag");
+        scan.OnClick.Should().Be("/sbmenu");
+
+        await replay.Upload("Accessory Bag", 0, stored: "HELIANTHUS_RELIC");
+        (await replay.Advice()).Should().BeEmpty();
+    }
+
+    [TestCase("SQUASH_RING")]
+    [TestCase("FARMING_TALISMAN")]
+    public async Task MissingBag_ScansForOtherFarmingAccessories(string accessory)
+    {
+        var ctx = MissingAccessory(Wheat, "mid", new() { ["Farming Fortune"] = 893, ["Wheat Fortune"] = 165 });
+        var owned = (await ctx.TaskParams()).OwnedItemTags;
+        owned.Add("SQUASH_RING");
+        owned.Remove(accessory);
+        ctx.State.DataReceivedAt.Remove(ReceivedAtGuard.AccessoryBagPrefix + 1);
+
+        var advice = await new StatUpgradeProvider(WithBag()).Evaluate(ctx, default);
+
+        advice.Should().ContainSingle().Which.Title.Should().Contain("Accessory Bag");
+    }
+
+    [TestCase(1, true)]
+    [TestCase(10_000_000, false)]
+    public async Task BagScan_OnlyWhenUnverifiedSetupWinsOnPayback(int relicPrice, bool scan)
+    {
+        var ctx = MissingAccessory(Wheat, "endgame", new() { ["Farming Fortune"] = 800, ["Wheat Fortune"] = 320 });
+        ctx.State.DataReceivedAt.Remove(ReceivedAtGuard.AccessoryBagPrefix + 1);
+        ctx.Info.BoosterCookieExpires = Now.AddDays(1);
+        (await ctx.TaskParams()).OwnedItemTags.Remove("HELIANTHUS_HELMET");
+        ctx.Prices["HELIANTHUS_HELMET"] = 1_000_000;
+        ctx.Prices["HELIANTHUS_RELIC"] = relicPrice;
+
+        var advice = await new StatUpgradeProvider(WithBag()).Evaluate(ctx, default);
+
+        advice.Any(r => r.Type == RecommendationTypes.Scan && r.OnClick == "/accessorybag").Should().Be(scan);
+        advice.Single(r => r.Type == RecommendationTypes.Investment).RequiredItems.Should().ContainSingle()
+            .Which.ItemTag.Should().Be("HELIANTHUS_HELMET");
+    }
+
+    [Test]
+    public async Task LegacyPageWithoutInventoryEvidence_RequiresScan()
+    {
+        var ctx = MissingAccessory(Wheat, "endgame", new() { ["Farming Fortune"] = 1000, ["Wheat Fortune"] = 320 });
+        var legacy = new AccessoryBagService.BagPageRow
+        {
+            ProfileId = ctx.ProfileId, Page = 1, PageCount = 1, UpdatedAt = Now, Accessories = "[]"
+        };
+        var source = new GearSetupInvestmentSource(GearProfileCatalog.Embedded,
+            getBag: (_, _) => Task.FromResult(AccessoryBagService.Assemble([legacy])));
+
+        (await new StatUpgradeProvider(source).Evaluate(ctx, default)).Should().ContainSingle()
+            .Which.Type.Should().Be(RecommendationTypes.Scan);
+    }
+
+    [Test]
+    public async Task UnrelatedInventoryChange_KeepsLoadedPages()
+    {
+        using var replay = new BagReplay();
+        await replay.Upload("Accessory Bag (1/2)", -800);
+        await replay.Upload("Accessory Bag (2/2)", -400);
+        await replay.Upload("Auction House", 0, carried: "WHEAT");
+
+        (await replay.Advice()).Should().ContainSingle().Which.Type.Should().Be(RecommendationTypes.Investment);
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public async Task RelicMovedIntoBag_RequiresAnotherBagUpload(bool warmCache)
     {
         var ctx = MissingAccessory(Wheat, "endgame", new() { ["Farming Fortune"] = 1000, ["Wheat Fortune"] = 320 });
-        var source = WithBag();
-        ctx.State.Inventory = [RecommendationFixtures.InventoryItem("HELIANTHUS_RELIC", 1)];
+        ctx.State.Inventory[0] = RecommendationFixtures.InventoryItem("HELIANTHUS_RELIC", 1);
+        var source = EmptyBagAt(ctx);
         if (warmCache)
             (await source.Evaluate(ctx, default)).Options.Should().BeEmpty();
 
         // The client need not upload the changed bag slot or upload on close.
-        ctx.State.Inventory.Clear();
+        ctx.State.Inventory[0] = new Item();
         ctx.State.DataReceivedAt[ReceivedAtGuard.Inventory] = Now.AddMilliseconds(200);
 
         (await source.Evaluate(ctx, default)).Options.Should().BeEmpty();
@@ -652,7 +829,9 @@ public class GearSetupInvestmentSourceCatalogTests
         var earlier = Now.AddSeconds(-1);
         await RecordInventories(ctx, earlier, moveRelic: true);
         ctx.State.DataReceivedAt[ReceivedAtGuard.AccessoryBagPrefix + 2] = earlier;
-        var bag = AccessoryBagService.Assemble([Page(ctx.ProfileId, 1, 2, Now), Page(ctx.ProfileId, 2, 2, earlier)]);
+        var older = Page(ctx.ProfileId, 2, 2, earlier);
+        older.InventoryFingerprint = CropAccessoryUpgrades.Fingerprint([RecommendationFixtures.InventoryItem("HELIANTHUS_RELIC", 1)]);
+        var bag = AccessoryBagService.Assemble([Page(ctx.ProfileId, 1, 2, Now), older]);
         var source = new GearSetupInvestmentSource(GearProfileCatalog.Embedded, getBag: (_, _) => Task.FromResult(bag));
 
         (await source.Evaluate(ctx, default)).Options.Should().BeEmpty();
@@ -884,7 +1063,7 @@ public class GearSetupInvestmentSourceCatalogTests
     {
         var ctx = MissingAccessory(Wheat, "endgame", new() { ["Farming Fortune"] = 970, ["Wheat Fortune"] = 10 });
         (await ctx.TaskParams()).OwnedItemTags.Remove("HELIANTHUS_HELMET");
-        ctx.State.Inventory = [RecommendationFixtures.InventoryItem("FERMENTO_ARTIFACT", 1)];
+        ctx.State.Inventory[0] = RecommendationFixtures.InventoryItem("FERMENTO_ARTIFACT", 1);
         ctx.State.DataReceivedAt.Remove(ReceivedAtGuard.AccessoryBagPrefix + 1);
 
         var result = await WithBag().Evaluate(ctx, default);
@@ -1070,9 +1249,9 @@ public class GearSetupInvestmentSourceCatalogTests
     public async Task MissingCrop_SkipsPossibleRelicLoss()
     {
         var ctx = MissingAccessory(Wheat, "endgame", new() { ["Farming Fortune"] = 1020 });
-        ctx.State.Inventory = [RecommendationFixtures.InventoryItem("FERMENTO_ARTIFACT", 1)];
+        ctx.State.Inventory[0] = RecommendationFixtures.InventoryItem("FERMENTO_ARTIFACT", 1);
 
-        var result = await WithBag().Evaluate(ctx, default);
+        var result = await EmptyBagAt(ctx).Evaluate(ctx, default);
 
         result.Options.Should().NotContain(o => o.Id.EndsWith(":endgame"));
     }

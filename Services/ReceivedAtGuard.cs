@@ -17,7 +17,6 @@ public static class ReceivedAtGuard
     public const string ProfileSwitch = "profileSwitch";
     public const string Purse = "purse";
     public const string Inventory = "inventory";
-    internal const string InventoryChanged = "inventoryChanged";
     public const string RecentViews = "recentViews";
     public const string Pets = "pets";
     public const string ProfilePets = "profilePets";

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Coflnet.Sky.PlayerState.Models;
+using Coflnet.Sky.PlayerState.Recommendations;
 using Microsoft.Extensions.Logging;
 
 namespace Coflnet.Sky.PlayerState.Services;
@@ -13,9 +14,9 @@ namespace Coflnet.Sky.PlayerState.Services;
 /// </summary>
 public class AccessoryBagListener : UpdateListener
 {
-    private const int PlayerInventorySlots = 36;
     private const int NavigationRowSlots = 9;
-    private static readonly Regex PageName = new(@"^Accessory Bag(?: \((\d+)/(\d+)\))?$", RegexOptions.Compiled);
+    private const string Counter = @"\((?<page>\d+)/(?<count>\d+)\)";
+    private static readonly Regex PageName = new($"^(?:{Counter} Accessory Bag|Accessory Bag(?: {Counter})?)$", RegexOptions.Compiled);
     private static readonly Regex PowerLine = new(@"Accessory Power: \+?(\d+)", RegexOptions.Compiled);
     /// <summary>Index order of the numeric tier attribute (Coflnet.Sky.Core.Tier is offset by UNKNOWN, so not reusable)</summary>
     private static readonly string[] TierNames = { "COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC", "SPECIAL", "VERY_SPECIAL" };
@@ -30,39 +31,56 @@ public class AccessoryBagListener : UpdateListener
         if (args.msg.Kind != UpdateMessage.UpdateKind.INVENTORY || IsAlphaNetwork(args))
             return;
         var chest = args.msg.Chest;
-        var page = ParsePageName(chest?.Name);
-        if (!ShouldStore(page, chest?.Items, args.currentState.McInfo?.Uuid))
+        var player = args.currentState.McInfo?.Uuid ?? Guid.Empty;
+        if (chest == null || ParsePageName(chest.Name) is not { } page || !ShouldStore(page, chest.Items, player))
             return;
-        var key = ReceivedAtGuard.AccessoryBagPrefix + page.Value.page;
+        var key = ReceivedAtGuard.AccessoryBagPrefix + page.page;
         if (!ReceivedAtGuard.TryClaim(args, key))
             return; // an older view of this page must not replace the newer saved one
         var receivedAt = args.msg.ReceivedAt == default
             ? DateTime.UtcNow
             : args.currentState.DataReceivedAt.GetValueOrDefault(key, args.msg.ReceivedAt);
-        var accessories = ExtractAccessories(chest.Items, page.Value.page);
+        var accessories = ExtractAccessories(chest.Items, page.page);
         // Guid.Empty while the profile is unknown (see ProfileSwitchListener)
         await args.GetService<AccessoryBagService>().SavePage(
-            args.currentState.McInfo.Uuid, args.currentState.ExtractedInfo.CurrentProfileId, page.Value.page, page.Value.pageCount,
-            accessories, receivedAt);
+            player, args.currentState.ExtractedInfo.CurrentProfileId, page.page, page.pageCount,
+            accessories, receivedAt, CropAccessoryUpgrades.Fingerprint(InventoryLayout.PlayerInventory(chest.Items)));
         Logger.LogInformation("Saved accessory bag page {page}/{count} of {playerId} with {accessories} accessories",
-            page.Value.page, page.Value.pageCount, args.currentState.PlayerId, accessories.Count);
+            page.page, page.pageCount, args.currentState.PlayerId, accessories.Count);
     }
 
     /// <summary>Only bag pages of a known player are stored, unknown players would share one partition</summary>
-    public static bool ShouldStore((int page, int pageCount)? page, List<Item> items, Guid? playerUuid)
-        => page != null && items != null && playerUuid != null && playerUuid != Guid.Empty;
-
-    /// <summary>
-    /// Parses "Accessory Bag (2/3)" (or plain "Accessory Bag" as 1/1), null if it is no bag page
-    /// </summary>
-    public static (int page, int pageCount)? ParsePageName(string name)
+    public static bool ShouldStore((int page, int pageCount)? page, List<Item>? items, Guid? playerUuid)
     {
-        var match = name == null ? null : PageName.Match(name);
-        if (match == null || !match.Success)
+        if (page == null || items == null || playerUuid == null || playerUuid == Guid.Empty)
+            return false;
+        // PlayerState MenuSample, 2026-12-14: controls in the last chest row (45–53 of 90).
+        // A title and populated player inventory can arrive before any bag slots.
+        var footer = items.Count - InventoryLayout.PlayerSlots - NavigationRowSlots;
+        return footer >= NavigationRowSlots && footer % NavigationRowSlots == 0
+            && items.Skip(footer).Take(NavigationRowSlots).Any(IsControl);
+    }
+
+    private static bool IsControl(Item? item)
+    {
+        var name = StripColors(item?.ItemName)?.Trim();
+        return name is "Close" or "Go Back" or "Next Page" or "Previous Page"
+            || IsPageIndicator(name) || IsPageIndicator(StripColors(item?.Description)?.Trim());
+    }
+
+    private static bool IsPageIndicator(string? text)
+        => text != null && Regex.IsMatch(text, @"^Page \d+(?:/\d+)?$");
+
+    /// <summary>Accept both "(2/3) Accessory Bag" and "Accessory Bag (2/3)", or a single unnumbered page.</summary>
+    public static (int page, int pageCount)? ParsePageName(string? name)
+    {
+        var match = PageName.Match(StripColors(name)?.Trim() ?? "");
+        if (!match.Success)
             return null;
-        if (!match.Groups[1].Success)
+        if (!match.Groups["page"].Success)
             return (1, 1);
-        return (int.Parse(match.Groups[1].Value), int.Parse(match.Groups[2].Value));
+        return int.TryParse(match.Groups["page"].Value, out var page) && int.TryParse(match.Groups["count"].Value, out var count)
+            && page > 0 && page <= count ? (page, count) : null;
     }
 
     /// <summary>
@@ -70,7 +88,7 @@ public class AccessoryBagListener : UpdateListener
     /// </summary>
     public static List<BagAccessory> ExtractAccessories(List<Item> items, int page)
     {
-        var bagSlots = items.Count - PlayerInventorySlots - NavigationRowSlots;
+        var bagSlots = items.Count - InventoryLayout.PlayerSlots - NavigationRowSlots;
         var result = new List<BagAccessory>();
         for (var slot = 0; slot < bagSlots; slot++)
         {
@@ -116,7 +134,7 @@ public class AccessoryBagListener : UpdateListener
         return Math.Max(named, 0);
     }
 
-    private static string StripColors(string text) => text == null ? null : ColorCodes.Replace(text, "");
+    private static string? StripColors(string? text) => text == null ? null : ColorCodes.Replace(text, "");
 
     private static string ReadString(Dictionary<string, object> attributes, string key)
         => attributes != null && attributes.TryGetValue(key, out var value) ? value?.ToString() : null;
