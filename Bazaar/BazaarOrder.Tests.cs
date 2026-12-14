@@ -41,6 +41,25 @@ public class BazaarOrderTests
         invokeCount = 0;
     }
     [Test]
+    public async Task FillConfirmsTaggedOrderDespiteCachedSearchMiss()
+    {
+        var args = CreateArgs("[Bazaar] Your Buy Order for 64x Coal was filled!");
+        itemsApi.SetupSequence(i => i.ItemsSearchTermGetAsync("Coal", null, 0, default))
+            .ReturnsAsync([])
+            .ReturnsAsync([new() { Tag = "COAL", Text = "Coal" }]);
+        Assert.That(await BazaarOrderListener.GetTagForName(args, "Coal"), Is.Null);
+        currentState.BazaarOffers.Add(new Offer { ItemName = "Coal", ItemTag = "COAL", Amount = 64,
+            PricePerUnit = 5, Created = args.msg.ReceivedAt.AddMinutes(-1) });
+
+        await listener.Process(args);
+
+        Assert.That(currentState.BazaarOffers.Single().FilledAmount, Is.EqualTo(64));
+        orderBookApi.Verify(a => a.AddOrderAsync(It.Is<Coflnet.Sky.Bazaar.Client.Model.OrderEntry>(o =>
+            o.ItemId == "COAL" && o.Filled == 64), 0, default), Times.Once);
+        itemsApi.Verify(i => i.ItemsSearchTermGetAsync("Coal", null, 0, default), Times.Once);
+    }
+
+    [Test]
     public async Task FillAfterSwitchMatchesOnlyTheCurrentProfilesOrder()
     {
         var switched = DateTime.UtcNow.AddMinutes(-1);

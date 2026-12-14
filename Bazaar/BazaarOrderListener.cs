@@ -767,7 +767,7 @@ public class BazaarOrderListener : UpdateListener
         string? tag;
         try
         {
-            tag = await GetTagForName(args, itemName);
+            tag = string.IsNullOrWhiteSpace(order.ItemTag) ? await GetTagForName(args, itemName) : order.ItemTag;
         }
         catch (Exception e)
         {
