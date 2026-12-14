@@ -282,7 +282,7 @@ public class BazaarOrderSync(HttpClient client)
         var parked = args.currentState.InactiveBazaarOrders?.Values.SelectMany(v => v.Open)
             .Where(o => o != null && !o.ClosedAt.HasValue).ToList() ?? [];
         foreach (var offer in offers.Concat(parked).Where(o => string.IsNullOrWhiteSpace(o.ItemTag)))
-            offer.ItemTag = await BazaarOrderListener.GetTagForName(args, offer.ItemName);
+            offer.ItemTag = await BazaarOrderListener.GetTagForName(args, offer.ItemName, allowCachedMiss: true);
         // An item name the search still can't resolve (see GetTagForName) must never be posted with
         // a blank item id - drop it from this sync rather than sending a garbage order book entry.
         var unresolved = offers.Where(o => string.IsNullOrWhiteSpace(o.ItemTag)).ToList();

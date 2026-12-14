@@ -72,6 +72,76 @@ public class BazaarProfitTests
         return args;
     }
 
+    private async Task<MockedUpdateArgs> AfterCoalSearchMiss(string message, bool sell = false)
+    {
+        var args = CreateArgs(message);
+        _currentState.McInfo.Uuid = Guid.NewGuid();
+        _itemsApi.SetupSequence(i => i.ItemsSearchTermGetAsync("Coal", null, 0, default))
+            .ReturnsAsync([])
+            .ReturnsAsync([new() { Tag = "COAL", Text = "Coal" }]);
+        Assert.That(await BazaarOrderListener.GetTagForName(args, "Coal"), Is.Null);
+        _currentState.BazaarOffers.Add(new Offer { ItemName = "Coal", ItemTag = "COAL", IsSell = sell,
+            Amount = 64, FilledAmount = 64, PricePerUnit = 5, Created = args.msg.ReceivedAt.AddMinutes(-1) });
+        return args;
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task ClaimRecordsProfitDespiteCachedSearchMiss(bool sell)
+    {
+        var args = await AfterCoalSearchMiss(sell
+            ? "[Bazaar] Claimed 320 coins from selling 64x Coal at 5 each!"
+            : "[Bazaar] Claimed 64x Coal worth 320 coins bought for 5 each!", sell);
+        _currentState.ItemsCollectedRecently["COAL"] = 64;
+
+        await new PurchaseListener().Process(args);
+        await _listener.Process(args);
+
+        Assert.That(_currentState.BazaarOffers, Is.Empty);
+        if (sell)
+            _profitTracker.Verify(p => p.RecordSellOrder(_currentState.McInfo.Uuid, "COAL", "Coal", 64, 3200, args.msg.ReceivedAt), Times.Once);
+        else
+        {
+            _profitTracker.Verify(p => p.RecordBuyOrder(_currentState.McInfo.Uuid, "COAL", 64, 3200, args.msg.ReceivedAt), Times.Once);
+            Assert.That(_currentState.ItemsCollectedRecently.GetValueOrDefault("COAL"), Is.Zero);
+        }
+        _itemsApi.Verify(i => i.ItemsSearchTermGetAsync("Coal", null, 0, default), Times.Once);
+    }
+
+    [TestCase("direct")]
+    [TestCase("untagged")]
+    [TestCase("menu")]
+    [TestCase("vanished")]
+    [TestCase("claimed")]
+    public async Task FlipRegistersSellAndRecordsProfitDespiteCachedSearchMiss(string source)
+    {
+        var args = await AfterCoalSearchMiss("[Bazaar] Order Flipped! 64x Coal for 64 coins of total expected profit.");
+        if (source == "untagged")
+            _currentState.BazaarOffers.Single().ItemTag = "";
+        if (source == "menu")
+        {
+            _currentState.BazaarOffers.Clear();
+            _currentState.RecentViews.Enqueue(new ChestView { Name = "Your Bazaar Orders", Items = [
+                new Item { ItemName = "BUY Coal", Tag = "COAL", Description = "Order amount: §a64§7x\n§7Price per unit: §65 coins" }] });
+        }
+        if (source == "vanished")
+        {
+            args.AddService<ILogger<BazaarListener>>(NullLogger<BazaarListener>.Instance);
+            args.msg.Chest = new ChestView { Name = "Your Bazaar Orders", Items = [] };
+            await new BazaarListener().Process(args);
+        }
+        if (source == "claimed")
+            args.msg.ChatBatch.Insert(0, "[Bazaar] Claimed 64x Coal worth 320 coins bought for 5 each!");
+
+        await _listener.Process(args);
+
+        _profitTracker.Verify(p => p.RecordOrderFlip(_currentState.McInfo.Uuid, "COAL", 64, 3200, 640, args.msg.ReceivedAt), Times.Once);
+        _orderBookApi.Verify(a => a.AddOrderAsync(It.Is<Coflnet.Sky.Bazaar.Client.Model.OrderEntry>(o =>
+            o.IsSell && o.ItemId == "COAL" && o.Amount == 64 && o.PricePerUnit == 6), 0, default), Times.Once);
+        Assert.That(_currentState.BazaarOffers.Single().ItemTag, Is.EqualTo("COAL"));
+        _itemsApi.Verify(i => i.ItemsSearchTermGetAsync("Coal", null, 0, default), Times.Exactly(source == "untagged" ? 2 : 1));
+    }
+
     [Test]
     public async Task ClaimBuyOrderRecordsForProfitTracking()
     {

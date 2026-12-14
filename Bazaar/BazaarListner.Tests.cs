@@ -258,11 +258,10 @@ public class BazaarListnerTests
         args.msg.Chest.Items.Clear();
         await new BazaarListener().Process(args);
 
-        Assert.That(BazaarListener.TryGetVanishingOrder(state, "Coal", 64, default, out var price), Is.True);
-        Assert.That(price, Is.EqualTo(3200));
-        Assert.That(BazaarListener.TryGetVanishingOrder(state, "Coal", 64, args.msg.ReceivedAt.AddSeconds(5), out _), Is.False);
+        Assert.That(BazaarListener.GetVanishingOrder(state, "Coal", 64, default)?.Price, Is.EqualTo(3200));
+        Assert.That(BazaarListener.GetVanishingOrder(state, "Coal", 64, args.msg.ReceivedAt.AddSeconds(5)), Is.Null);
         state.ExtractedInfo.CurrentProfileId = Guid.NewGuid();
-        Assert.That(BazaarListener.TryGetVanishingOrder(state, "Coal", 64, default, out _), Is.False);
+        Assert.That(BazaarListener.GetVanishingOrder(state, "Coal", 64, default), Is.Null);
     }
 
     [Test]

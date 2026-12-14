@@ -23,9 +23,9 @@ public class BazaarListener : UpdateListener
     /// When chest GUI shows orders have been removed, we store them here
     /// so Order Flip messages can recover the buy price.
     /// Key: (PlayerUuid, ProfileId, ItemName, Amount)
-    /// Value: (BuyPrice, VanishTime)
+    /// Value: (BuyPrice, VanishTime, ItemTag)
     /// </summary>
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(Guid, Guid, string, int), (long, DateTime)>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(Guid, Guid, string, int), (long Price, DateTime At, string? Tag)>
         _vanishingOrders = new();
 
     /// <summary>Keep a vanished order's identity so a later claim can still confirm its cumulative withdrawal.</summary>
@@ -276,14 +276,14 @@ public class BazaarListener : UpdateListener
             // Store total buy price in tenths of coins (price per unit * amount * 10)
             // This matches the format used in RecordOrderFlip and normal order processing
             var totalBuyPriceInTenths = (long)(order.PricePerUnit * order.Amount * 10);
-            _vanishingOrders[key] = (totalBuyPriceInTenths, ReceivedAtGuard.BaseTime(args));
+            _vanishingOrders[key] = (totalBuyPriceInTenths, ReceivedAtGuard.BaseTime(args), order.ItemTag);
         }
 
         // Cleanup old entries (older than 2 minutes)
         if (_vanishingOrders.Count > 1000)
         {
             var cutoff = DateTime.UtcNow.AddMinutes(-2);
-            var oldKeys = _vanishingOrders.Where(kvp => kvp.Value.Item2 < cutoff)
+            var oldKeys = _vanishingOrders.Where(kvp => kvp.Value.At < cutoff)
                 .Select(kvp => kvp.Key)
                 .ToList();
             foreach (var key in oldKeys)
@@ -293,28 +293,12 @@ public class BazaarListener : UpdateListener
         }
     }
 
-    /// <summary>
-    /// Gets a vanishing buy order from the cache
-    /// </summary>
-    /// <param name="state">The current player and profile</param>
-    /// <param name="itemName">The item name</param>
-    /// <param name="amount">The amount of items</param>
-    /// <param name="switched">Start of the current profile session</param>
-    /// <param name="buyPrice">Total buy price in tenths of coins (price * amount * 10)</param>
-    /// <returns>True if order found and not expired</returns>
-    public static bool TryGetVanishingOrder(StateObject state, string itemName, int amount, DateTime switched, out long buyPrice)
+    internal static (long Price, string? Tag)? GetVanishingOrder(StateObject state, string itemName, int amount, DateTime switched)
     {
-        buyPrice = 0;
-        if (_vanishingOrders.TryGetValue((state.McInfo?.Uuid ?? Guid.Empty, state.ExtractedInfo.CurrentProfileId, itemName, amount), out var cached))
-        {
-            // Check if not too old (2 minutes max)
-            if (cached.Item2 >= switched && (DateTime.UtcNow - cached.Item2).TotalMinutes < 2)
-            {
-                buyPrice = cached.Item1;
-                return true;
-            }
-        }
-        return false;
+        var key = (state.McInfo?.Uuid ?? Guid.Empty, state.ExtractedInfo.CurrentProfileId, itemName, amount);
+        if (!_vanishingOrders.TryGetValue(key, out var cached) || cached.At < switched || DateTime.UtcNow - cached.At >= TimeSpan.FromMinutes(2))
+            return null;
+        return (cached.Price, cached.Tag);
     }
 
     private class OfferComparer : IEqualityComparer<Offer>

@@ -59,6 +59,38 @@ public class BazaarOrderTests
         itemsApi.Verify(i => i.ItemsSearchTermGetAsync("Coal", null, 0, default), Times.Once);
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task SetupRegistersTheMatchingConfirmItemsTagWithoutSearch(bool hasPrice)
+    {
+        var args = CreateArgs("[Bazaar] Buy Order Setup! 4x Magma Core for 2,182,638 coins.");
+        if (!hasPrice)
+            currentState.RecentViews.Single().Items.Single(i => i.Tag == "MAGMA_CORE").Description = "§7Order: §a4§7x §9Magma Core";
+
+        await listener.Process(args);
+
+        Assert.That(currentState.BazaarOffers.Single().ItemTag, Is.EqualTo("MAGMA_CORE"));
+        orderBookApi.Verify(a => a.AddOrderAsync(It.Is<Coflnet.Sky.Bazaar.Client.Model.OrderEntry>(o =>
+            o.ItemId == "MAGMA_CORE" && o.Amount == 4), 0, default), Times.Once);
+        itemsApi.Verify(i => i.ItemsSearchTermGetAsync(It.IsAny<string>(), null, 0, default), Times.Never);
+    }
+
+    [Test]
+    public async Task CancellationRetriesBlankTagAfterCachedSearchMiss()
+    {
+        var args = CreateArgs("[Bazaar] Cancelled! Refunded 64x Coal from cancelling Sell Offer!");
+        itemsApi.SetupSequence(i => i.ItemsSearchTermGetAsync("Coal", null, 0, default))
+            .ReturnsAsync([])
+            .ReturnsAsync([new() { Tag = "COAL", Text = "Coal" }]);
+        Assert.That(await BazaarOrderListener.GetTagForName(args, "Coal"), Is.Null);
+        var order = new Offer { ItemName = "Coal", ItemTag = " ", Amount = 64, IsSell = true, Created = args.msg.ReceivedAt };
+        currentState.BazaarOffers.Add(order);
+
+        await listener.Process(args);
+
+        orderBookApi.Verify(a => a.RemoveOrderAsync("COAL", "5", order.Created, 0, default), Times.Once);
+    }
+
     [Test]
     public async Task FillAfterSwitchMatchesOnlyTheCurrentProfilesOrder()
     {
@@ -507,8 +539,8 @@ public class BazaarOrderTests
         itemsApi.Setup(i => i.ItemsSearchTermGetAsync(name, null, 0, default))
             .ReturnsAsync(new List<Items.Client.Model.SearchResult>());
 
-        Assert.That(await BazaarOrderListener.GetTagForName(args, name), Is.Null);
-        Assert.That(await BazaarOrderListener.GetTagForName(args, name), Is.Null);
+        Assert.That(await BazaarOrderListener.GetTagForName(args, name, allowCachedMiss: true), Is.Null);
+        Assert.That(await BazaarOrderListener.GetTagForName(args, name, allowCachedMiss: true), Is.Null);
         itemsApi.Verify(i => i.ItemsSearchTermGetAsync(name, null, 0, default), Times.Once);
         Assert.That(BazaarOrderListener.ItemTagCache.TryGetValue((itemsApi.Object, name), out _), Is.False,
             "An explicit miss must not consume space reserved for resolved tags");
