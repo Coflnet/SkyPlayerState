@@ -13,6 +13,7 @@ using Coflnet.Sky.PlayerState.Services;
 using Coflnet.Sky.PlayerState.Services.Gear;
 using Coflnet.Sky.PlayerState.Tasks;
 using Coflnet.Sky.PlayerState.Tasks.Gear;
+using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using NUnit.Framework;
 using static Coflnet.Sky.PlayerState.Recommendations.InvestmentFixtures;
@@ -419,17 +420,21 @@ public class GearSetupInvestmentSourceCatalogTests
         tasks.Params.OwnedItemTags = owned.ToHashSet();
         var ctx = Context(Doing(task, live), tasks);
         ctx.Info.CurrentProfileId = Guid.NewGuid();
+        ctx.State.DataReceivedAt[ReceivedAtGuard.Inventory] = Now;
         ctx.State.DataReceivedAt[ReceivedAtGuard.ProfilePets] = Now;
         ctx.Info.Pets = [new() { Type = "ELEPHANT", Tier = "MYTHIC", Level = 100, LastUpdated = Now }];
         ctx.State.DataReceivedAt[ReceivedAtGuard.AccessoryBagPrefix + 1] = Now;
         return ctx;
     }
 
-    private static AccessoryBag Bag(Guid profile, params string[] tags) => new()
+    private static AccessoryBagService.BagPageRow Page(Guid profile, int page, int count, DateTime stored, params string[] tags) => new()
     {
-        ProfileId = profile, PageCount = 1, SeenPages = [1], UpdatedAt = Now,
-        Accessories = tags.Select(tag => new BagAccessory { Tag = tag }).ToList()
+        ProfileId = profile, Page = page, PageCount = count, UpdatedAt = stored,
+        Accessories = Newtonsoft.Json.JsonConvert.SerializeObject(tags.Select(tag => new BagAccessory { Tag = tag, Page = page }))
     };
+
+    private static AccessoryBag Bag(Guid profile, params string[] tags)
+        => AccessoryBagService.Assemble([Page(profile, 1, 1, Now, tags)]);
 
     private static GearSetupInvestmentSource WithBag(params string[] tags)
         => new(GearProfileCatalog.Embedded, getBag: (_, profile) => Task.FromResult(Bag(profile!.Value, tags)));
@@ -496,12 +501,10 @@ public class GearSetupInvestmentSourceCatalogTests
     {
         var ctx = MissingAccessory(task, tier, live);
         ctx.State.Inventory = inventory.Select(tag => RecommendationFixtures.InventoryItem(tag, 1)).ToList();
-        ctx.State.DataReceivedAt[ReceivedAtGuard.Inventory] = Now;
         (await ctx.TaskParams()).OwnedItemTags.UnionWith(GearOwnership.BuildOwnedTags(ctx.State));
         return await OptionFor(WithBag(), ctx, tier);
     }
 
-    // The endgame and mid universal totals are the raw profiles/farming.json values (1038 and 893).
     // Tool fortune depends on levels, which buying a relic cannot raise. https://hypixelskyblock.minecraft.wiki/w/Farming_Tools
     [TestCase(320)]
     [TestCase(100)]
@@ -512,8 +515,8 @@ public class GearSetupInvestmentSourceCatalogTests
         var option = await WithoutAccessory(Wheat, "endgame", live);
 
         option.Items.Select(i => i.ItemTag).Should().Equal("HELIANTHUS_RELIC");
-        option.DeltaCoinsPerHour.Should().BeApproximately(Rate * 38 / (1100 + crop), 1);
-        option.StatDelta.Should().Contain("Farming Fortune", 38);
+        option.DeltaCoinsPerHour.Should().BeApproximately(Rate * 40 / (1100 + crop), 1);
+        option.StatDelta.Should().Contain("Farming Fortune", 40);
         option.StatDelta.Should().NotContainKey("Wheat Fortune");
     }
 
@@ -534,10 +537,11 @@ public class GearSetupInvestmentSourceCatalogTests
     }
 
     [Test]
-    public async Task OwnedRing_AddsNoCropFortuneToOtherPurchases()
+    public async Task ActiveRing_AddsNoCropFortuneToOtherPurchases()
     {
-        var option = await Upgrade(Wheat, "mid", new() { ["Farming Fortune"] = 850, ["Wheat Fortune"] = 100 },
+        var ctx = Player(Wheat, new() { ["Farming Fortune"] = 850, ["Wheat Fortune"] = 100 },
             "THEORETICAL_HOE_WHEAT_2", "SQUASH_RING");
+        var option = await OptionFor(WithBag("SQUASH_RING"), ctx, "mid");
 
         option.StatDelta.Should().NotContainKey("Wheat Fortune");
         option.Items.Should().NotContain(i => i.ItemTag == "SQUASH_RING");
@@ -571,7 +575,7 @@ public class GearSetupInvestmentSourceCatalogTests
         var option = await WithoutAccessory(Wheat, "endgame", live, "FERMENTO_ARTIFACT", "SQUASH_RING", "CROPIE_TALISMAN");
 
         option.StatDelta.Should().Contain("Wheat Fortune", -30);
-        option.DeltaCoinsPerHour.Should().BeApproximately(Rate * (38 - 30) / 1420, 1);
+        option.DeltaCoinsPerHour.Should().BeApproximately(Rate * (40 - 30) / 1420, 1);
     }
 
     [Test]
@@ -581,7 +585,7 @@ public class GearSetupInvestmentSourceCatalogTests
         var endgame = MissingAccessory(Wheat, "endgame", new() { ["Farming Fortune"] = 1000, ["Wheat Fortune"] = 320 });
         var mid = MissingAccessory(Wheat, "mid", new() { ["Farming Fortune"] = 893, ["Wheat Fortune"] = 165 });
 
-        (await OptionFor(source, endgame, "endgame")).DeltaCoinsPerHour.Should().BeApproximately(5634, 1);
+        (await OptionFor(source, endgame, "endgame")).DeltaCoinsPerHour.Should().BeApproximately(7042, 1);
         (await source.Evaluate(mid, default)).Options.Should().NotContain(o => o.Id.EndsWith(":mid"));
     }
 
@@ -617,22 +621,21 @@ public class GearSetupInvestmentSourceCatalogTests
 
         var option = await OptionFor(WithBag(), ctx, "endgame");
 
-        option.DeltaCoinsPerHour.Should().BeApproximately(26761, 1);
+        option.DeltaCoinsPerHour.Should().BeApproximately(28169, 1);
         option.StatDelta.Should().NotContainKey("Wheat Fortune");
     }
 
-    [TestCase("endgame", -30, "Fermento Artifact")]
-    [TestCase("mid", 10, "Cropie Talisman")]
-    public async Task UnknownBag_AssumesRecipePredecessor(string tier, int delta, string predecessor)
+    [Test]
+    public async Task UnknownBag_AssumesFermentoForRelic()
     {
-        var ctx = MissingAccessory(Wheat, tier, new() { ["Farming Fortune"] = 893, ["Wheat Fortune"] = 165 });
+        var ctx = MissingAccessory(Wheat, "endgame", new() { ["Farming Fortune"] = 893, ["Wheat Fortune"] = 165 });
         ctx.State.DataReceivedAt.Remove(ReceivedAtGuard.AccessoryBagPrefix + 1);
 
-        var option = await OptionFor(WithBag(), ctx, tier);
+        var option = await OptionFor(WithBag(), ctx, "endgame");
 
-        option.StatDelta.Should().Contain("Wheat Fortune", delta);
+        option.StatDelta.Should().Contain("Wheat Fortune", -30);
         option.Confidence.Should().Be("low");
-        option.Summary.Should().Contain("active crop accessory tier is unknown").And.Contain(predecessor);
+        option.Summary.Should().Contain("active crop accessory tier is unknown").And.Contain("Fermento Artifact");
     }
 
     [Test]
@@ -647,6 +650,7 @@ public class GearSetupInvestmentSourceCatalogTests
         var live = new Dictionary<string, double> { ["Farming Fortune"] = 893, ["Wheat Fortune"] = 165 };
         await source.Evaluate(Player("Birch Foraging", new() { ["Foraging Fortune"] = 400 }), default);
         await source.Evaluate(Player(Wheat, live), default); // Missing the untradeable tools
+        await source.Evaluate(MissingAccessory(Wheat, "endgame", new() { ["Farming Fortune"] = 1000 }), default);
         var ctx = MissingAccessory(Wheat, "mid", live);
         ctx.State.DataReceivedAt.Remove(ReceivedAtGuard.AccessoryBagPrefix + 1);
         await source.Evaluate(ctx, default);
@@ -682,7 +686,7 @@ public class GearSetupInvestmentSourceCatalogTests
 
         var option = await OptionFor(source, ctx, "endgame");
 
-        option.DeltaCoinsPerHour.Should().BeApproximately(5634, 1);
+        option.DeltaCoinsPerHour.Should().BeApproximately(7042, 1);
         option.Confidence.Should().Be("low");
         option.Summary.Should().Contain("active crop accessory tier is unknown");
     }
@@ -707,7 +711,7 @@ public class GearSetupInvestmentSourceCatalogTests
         var option = await OptionFor(WithBag("FERMENTO_ARTIFACT"), ctx, "endgame");
 
         option.StatDelta.Should().NotContainKey(crop);
-        option.DeltaCoinsPerHour.Should().BeApproximately(26761, 1);
+        option.DeltaCoinsPerHour.Should().BeApproximately(28169, 1);
     }
 
     [Test]
@@ -725,7 +729,7 @@ public class GearSetupInvestmentSourceCatalogTests
 
         var option = await OptionFor(WithBag(), ctx, "endgame");
 
-        option.DeltaCoinsPerHour.Should().BeApproximately(26761, 1);
+        option.DeltaCoinsPerHour.Should().BeApproximately(28169, 1);
         option.DataSeenAt.Should().Be(ctx.Info.BaseStats.At);
     }
 
@@ -759,19 +763,184 @@ public class GearSetupInvestmentSourceCatalogTests
         result.Options.Should().Contain(o => o.Id.EndsWith(":mid")).And.NotContain(o => o.Id.EndsWith(":endgame"));
     }
 
-    [TestCase(true)]
-    [TestCase(false)]
-    public async Task WheatUpgrade_DoesNotGuessAnUnknownCropFortune(bool bagSeen)
+    [Test]
+    public async Task AccessoryOnly_LeavesUnrelatedFortuneAlone()
     {
-        var ctx = MissingAccessory(Wheat, "endgame", new() { ["Farming Fortune"] = 1000 });
-        if (!bagSeen)
-            ctx.State.DataReceivedAt.Remove(ReceivedAtGuard.AccessoryBagPrefix + 1);
-        var option = await OptionFor(WithBag(), ctx, "endgame");
+        var option = await WithoutAccessory(Wheat, "mid", new() { ["Farming Fortune"] = 700, ["Wheat Fortune"] = 200 });
 
-        option.DeltaCoinsPerHour.Should().BeApproximately(Rate * 38 / 1100, 1);
-        option.StatDelta.Should().NotContainKey("Wheat Fortune");
+        option.StatDelta.Should().BeEquivalentTo(new Dictionary<string, double> { ["Wheat Fortune"] = 20 });
+        option.DeltaCoinsPerHour.Should().BeApproximately(20_000, 1);
+    }
+
+    [Test]
+    public async Task TalismanOnly_AddsThreeUniversalFortune()
+    {
+        var ctx = MissingAccessory(Wheat, "mid", new() { ["Farming Fortune"] = 700, ["Wheat Fortune"] = 200 });
+        var owned = (await ctx.TaskParams()).OwnedItemTags;
+        owned.Remove("FARMING_TALISMAN");
+        owned.Add("SQUASH_RING");
+
+        var option = await OptionFor(WithBag(), ctx, "mid");
+
+        option.StatDelta.Should().BeEquivalentTo(new Dictionary<string, double> { ["Farming Fortune"] = 3 });
+        (await WithBag("FARMING_TALISMAN").Evaluate(ctx, default)).Options.Should().NotContain(o => o.Id.EndsWith(":mid"));
+    }
+
+    [Test]
+    public async Task MissingCrop_SkipsPossibleRelicLoss()
+    {
+        var ctx = MissingAccessory(Wheat, "endgame", new() { ["Farming Fortune"] = 1020 });
+        ctx.State.Inventory = [RecommendationFixtures.InventoryItem("FERMENTO_ARTIFACT", 1)];
+
+        var result = await WithBag().Evaluate(ctx, default);
+
+        result.Options.Should().NotContain(o => o.Id.EndsWith(":endgame"));
+    }
+
+    [Test]
+    public async Task MissingCrop_StillAllowsOtherGearWithLowConfidence()
+    {
+        var ctx = Player(Wheat, new() { ["Farming Fortune"] = 700 }, "THEORETICAL_HOE_WHEAT_2");
+
+        var option = await OptionFor(WithBag(), ctx, "mid");
+
         option.Confidence.Should().Be("low");
         option.Summary.Should().Contain("Wheat Fortune is unknown and left out");
-        option.Summary.Contains("active crop accessory tier is unknown").Should().Be(!bagSeen);
+        option.StatDelta.Should().NotContainKey("Wheat Fortune");
+    }
+
+    [TestCase("budget", "THEORETICAL_HOE_WHEAT_1", 820, 855)]
+    [TestCase("mid", "THEORETICAL_HOE_WHEAT_2", 900, 933)]
+    public async Task LowerSetup_KeepsActiveRelic(string tier, string tool, int current, int target)
+    {
+        var ctx = Player(Wheat, new() { ["Farming Fortune"] = current, ["Wheat Fortune"] = 165 }, tool);
+
+        var option = await OptionFor(WithBag("HELIANTHUS_RELIC"), ctx, tier);
+
+        option.StatDelta.Should().Contain("Farming Fortune", target - current);
+        option.Items.Should().NotContain(i => i.ItemTag == "SQUASH_RING");
+    }
+
+    [TestCase("endgame", "HELIANTHUS_RELIC", "HELIANTHUS_HELMET", "FERMENTO_ARTIFACT", -30)]
+    [TestCase("mid", "SQUASH_RING", "SQUASH_HELMET", "CROPIE_TALISMAN", 10)]
+    public async Task StoredAccessory_ReplacesActiveTier(string tier, string stored, string helmet, string active, int delta)
+    {
+        var ctx = MissingAccessory(Wheat, tier, new() { ["Farming Fortune"] = 800, ["Wheat Fortune"] = 200 });
+        var owned = (await ctx.TaskParams()).OwnedItemTags;
+        owned.Remove(helmet);
+        owned.UnionWith(GearOwnership.BuildOwnedTags(ctx.State, [[RecommendationFixtures.InventoryItem(stored, 1)]]));
+
+        var option = await OptionFor(WithBag(active), ctx, tier);
+
+        option.Items.Select(i => i.ItemTag).Should().Equal(helmet);
+        option.StatDelta.Should().Contain("Wheat Fortune", delta);
+    }
+
+    [TestCase("partial bag")]
+    [TestCase("missing inventory")]
+    [TestCase("stale inventory")]
+    public async Task UncertainActiveTier_CreditsNoRingGain(string reason)
+    {
+        var ctx = Player(Wheat, new() { ["Farming Fortune"] = 850, ["Wheat Fortune"] = 165 }, "THEORETICAL_HOE_WHEAT_2");
+        var bag = Bag(ctx.ProfileId);
+        ctx.State.AuthenticatedSince = Now.AddHours(-1);
+        if (reason == "partial bag")
+            bag.PageCount = 2;
+        else if (reason == "missing inventory")
+            ctx.State.DataReceivedAt.Remove(ReceivedAtGuard.Inventory);
+        else
+            ctx.State.DataReceivedAt[ReceivedAtGuard.Inventory] = Now.AddDays(-1);
+        var source = new GearSetupInvestmentSource(GearProfileCatalog.Embedded, getBag: (_, _) => Task.FromResult(bag));
+
+        var option = await OptionFor(source, ctx, "mid");
+
+        option.StatDelta.Should().NotContainKey("Wheat Fortune");
+        option.Confidence.Should().Be("low");
+        option.Summary.Should().Contain("active crop accessory tier is unknown");
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task OldBagPage_CannotHideRelicPurchase(bool mixedPages)
+    {
+        var ctx = MissingAccessory(Wheat, "endgame", new() { ["Farming Fortune"] = 1000, ["Wheat Fortune"] = 320 });
+        ctx.State.AuthenticatedSince = Now.AddHours(-1);
+        if (mixedPages)
+            ctx.State.DataReceivedAt[ReceivedAtGuard.AccessoryBagPrefix + 2] = Now;
+        List<AccessoryBagService.BagPageRow> rows = mixedPages
+            ? [Page(ctx.ProfileId, 1, 2, Now), Page(ctx.ProfileId, 2, 2, Now.AddDays(-7), "HELIANTHUS_RELIC")]
+            : [Page(ctx.ProfileId, 1, 1, Now.AddMinutes(-1), "HELIANTHUS_RELIC")];
+        var source = new GearSetupInvestmentSource(GearProfileCatalog.Embedded, getBag: (_, _) => Task.FromResult(AccessoryBagService.Assemble(rows)));
+
+        var option = await OptionFor(source, ctx, "endgame");
+
+        option.Confidence.Should().Be("low");
+        option.StatDelta.Should().Contain("Wheat Fortune", -30);
+    }
+
+    [Test]
+    public async Task DelayedPage_InvalidatesBagEvenWhenNewestTimeIsUnchanged()
+    {
+        var ctx = MissingAccessory(Wheat, "endgame", new() { ["Farming Fortune"] = 1000, ["Wheat Fortune"] = 320 });
+        var rows = new List<AccessoryBagService.BagPageRow> { Page(ctx.ProfileId, 1, 2, Now) };
+        var source = new GearSetupInvestmentSource(GearProfileCatalog.Embedded, getBag: (_, _) => Task.FromResult(AccessoryBagService.Assemble(rows)));
+        await OptionFor(source, ctx, "endgame");
+
+        rows.Add(Page(ctx.ProfileId, 2, 2, Now.AddMinutes(-1), "HELIANTHUS_RELIC"));
+        ctx.State.DataReceivedAt[ReceivedAtGuard.AccessoryBagPrefix + 2] = Now.AddMinutes(-1);
+        var result = await source.Evaluate(ctx, default);
+
+        result.Options.Should().NotContain(o => o.Id.EndsWith(":endgame"));
+    }
+
+    [Test]
+    public async Task StalledBag_FallsBackBeforeCallerDeadline()
+    {
+        var ctx = MissingAccessory(Wheat, "endgame", new() { ["Farming Fortune"] = 1000, ["Wheat Fortune"] = 320 });
+        var pending = new TaskCompletionSource<AccessoryBag>();
+        var reads = 0;
+        var source = new GearSetupInvestmentSource(GearProfileCatalog.Embedded, getBag: (_, _) =>
+        {
+            reads++;
+            return pending.Task;
+        });
+        using var caller = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+
+        var result = await source.Evaluate(ctx, caller.Token);
+
+        var option = result.Options.Single(o => o.Id.EndsWith(":endgame"));
+        option.StatDelta.Should().Contain("Wheat Fortune", -30);
+        option.Confidence.Should().Be("low");
+        await source.Evaluate(ctx, caller.Token);
+        reads.Should().Be(1);
+    }
+
+    [Test]
+    public void BagRead_PropagatesCallerCancellation()
+    {
+        var ctx = MissingAccessory(Wheat, "endgame", new() { ["Farming Fortune"] = 1000, ["Wheat Fortune"] = 320 });
+        using var caller = new CancellationTokenSource();
+        var source = new GearSetupInvestmentSource(GearProfileCatalog.Embedded, getBag: (_, _) =>
+        {
+            caller.Cancel();
+            return Task.FromCanceled<AccessoryBag>(caller.Token);
+        });
+
+        Assert.CatchAsync<OperationCanceledException>(() => source.Evaluate(ctx, caller.Token));
+    }
+
+    [Test]
+    public void Registration_UsesResaleAndBagConstructor()
+    {
+        var services = new ServiceCollection().AddRecommendations();
+        services.AddSingleton(Mock.Of<ITasksApiAsync>());
+        services.AddSingleton<GearResalePricing>();
+        var requested = false;
+        services.AddSingleton<AccessoryBagService>(_ => { requested = true; return null!; });
+        using var provider = services.BuildServiceProvider();
+
+        provider.GetRequiredService<GearSetupInvestmentSource>();
+
+        requested.Should().BeTrue();
     }
 }

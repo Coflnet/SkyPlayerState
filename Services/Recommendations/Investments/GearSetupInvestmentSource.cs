@@ -158,10 +158,12 @@ public class GearSetupInvestmentSource : IInvestmentSource
         var missing = (setup.Items ?? []).Where(i => !OwnsSetupItem(i, e.Pricing, ctx)).ToList();
         // nothing to buy is no investment; an untradeable piece (crafted, upgraded) cannot be bought, and leaving it out
         // while keeping the setup's stats would credit its stats to the pieces that can
-        if (missing.Any(i => !i.Tradeable))
+        if (missing.Count == 0 || missing.Any(i => !i.Tradeable))
             return null;
-        var (cropChange, assumed) = await accessories.Apply(ctx, e.Model.CropStat, missing, ct);
-        if (missing.Count == 0 || StatsAfter(e, setup, cropChange) is not { } after)
+        var change = e.Model.CropStat is { } stat
+            ? await accessories.Apply(ctx, stat, e.Current.ContainsKey(stat), setup, missing, e.Pricing, ct)
+            : default;
+        if (missing.Count == 0 || StatsAfter(e, setup, missing, change) is not { } after)
             return null;
         var (gain, clamped) = SetupGain(e, after);
         if (!double.IsFinite(gain) || gain < MinGain)
@@ -176,13 +178,13 @@ public class GearSetupInvestmentSource : IInvestmentSource
             Id = InvestmentIds.Bounded($"{StatUpgradeProvider.Kind}:{e.Target.TaskName}:", setup.Id),
             TaskName = e.Target.TaskName,
             Title = $"{setup.Name} for {e.Target.TaskName}",
-            Summary = SetupSummary(e, after, missing, unknownStats, assumed),
+            Summary = SetupSummary(e, after, missing, unknownStats, change.Assumption),
             Items = missing.Select((item, i) => SetupItem(item, prices[i], e.Pricing)).ToList(),
             StatDelta = StatDelta(e.Current, after),
             Cost = InvestmentPricing.Total(prices),
             DeltaCoinsPerHour = gain,
             ActiveHoursPerWeek = e.ActiveHoursPerWeek,
-            Confidence = Confidence(e, clamped || unknownStats.Count > 0 || assumed != null || e.Pricing.Incomplete),
+            Confidence = Confidence(e, clamped || unknownStats.Count > 0 || change.Assumption != null || e.Pricing.Incomplete),
             Basis = e.Basis,
             DataSeenAt = e.Reading.SeenAt
         }, missing);
@@ -190,9 +192,6 @@ public class GearSetupInvestmentSource : IInvestmentSource
 
     private static bool OwnsSetupItem(GearItem item, InvestmentPricing pricing, RecommendationContext ctx)
     {
-        // A stored upgrade also saves a purchase. Only CropAccessoryUpgrades determines active bonuses.
-        if (item.ItemTag == "SQUASH_RING" && (pricing.Owns("FERMENTO_ARTIFACT") || pricing.Owns("HELIANTHUS_RELIC")))
-            return true;
         if (item.PriceFilters is not { Count: > 0 } filters)
             return pricing.Owns(item.ItemTag);
         if (!item.ItemTag.StartsWith("PET_", StringComparison.Ordinal))
@@ -238,12 +237,16 @@ public class GearSetupInvestmentSource : IInvestmentSource
     private static double? ItemPrice(GearItem item, InvestmentPricing pricing)
         => item.PriceFilters is { Count: > 0 } ? null : pricing.Price(item.ItemTag);
 
-    private static Dictionary<string, double>? StatsAfter(StatEvaluation e, GearSetup setup, int cropChange)
+    private static Dictionary<string, double>? StatsAfter(StatEvaluation e, GearSetup setup, List<GearItem> missing, CropAccessoryUpgrades.Change change)
     {
         var after = new Dictionary<string, double>(e.Current, StringComparer.OrdinalIgnoreCase);
-        foreach (var (stat, value) in setup.Stats)
-            if (after.ContainsKey(stat) && double.IsFinite(value))
-                after[stat] = value;
+        var accessoriesOnly = e.Model.CropStat != null && missing.All(i => i.Slot is "accessory" or "talisman");
+        if (!accessoriesOnly)
+        {
+            foreach (var (stat, value) in setup.Stats)
+                if (after.ContainsKey(stat) && double.IsFinite(value))
+                    after[stat] = value;
+        }
 
         if (e.Model.CropStat is not { } crop || e.Model.Profile.Model.GetString("fortuneStat") is not { } fortune)
             return after;
@@ -253,12 +256,23 @@ public class GearSetupInvestmentSource : IInvestmentSource
         var raw = e.Model.Profile.Profile.Setups.FirstOrDefault(s => s.Id == setup.Id);
         if (raw?.Stats?.TryGetValue(fortune, out var universal) != true)
             return null;
-        after[fortune] = universal;
+        // An accessory alone cannot grant the rest of the researched setup's stats.
+        // https://hypixelskyblock.minecraft.wiki/w/Farming_Talisman
+        after[fortune] = accessoriesOnly
+            ? e.Current[fortune] + missing.Sum(i => i.ItemTag switch
+            {
+                "HELIANTHUS_RELIC" => CropAccessoryUpgrades.RelicFortune,
+                "FARMING_TALISMAN" => 3,
+                _ => 0
+            })
+            : universal + change.RetainedFortune;
 
         // Keep the observed tool levels and Garden upgrades. https://hypixelskyblock.minecraft.wiki/w/Farming_Tools
         // https://hypixelskyblock.minecraft.wiki/w/Garden#Crop_Upgrades
         if (e.Current.TryGetValue(crop, out var owned))
-            after[crop] = Math.Max(0, owned + cropChange);
+            after[crop] = Math.Max(0, owned + change.Delta);
+        else if (change.Delta < 0)
+            return null; // No crop reading to price the loss against. Do not quote the universal gain alone.
         return after;
     }
 
@@ -278,7 +292,7 @@ public class GearSetupInvestmentSource : IInvestmentSource
         if (unknownStats.Count > 0)
             text += $" Your {string.Join(", ", unknownStats)} is unknown and left out.";
         if (assumed != null)
-            text += $" Your active crop accessory tier is unknown. The estimate assumes you replace the {assumed}.";
+            text += $" Your active crop accessory tier is unknown. {assumed}";
         return text;
     }
 

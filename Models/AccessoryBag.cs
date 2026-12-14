@@ -40,6 +40,8 @@ public class AccessoryBag
     public int PageCount { get; set; }
     /// <summary>Pages that were opened and stored</summary>
     public List<int> SeenPages { get; set; } = new();
+    // A recommendation must check each row before treating a merged bag as current.
+    internal Dictionary<int, DateTime> PageUpdatedAt { get; init; } = new();
     /// <summary>When the newest page was stored</summary>
     public DateTime UpdatedAt { get; set; }
 }

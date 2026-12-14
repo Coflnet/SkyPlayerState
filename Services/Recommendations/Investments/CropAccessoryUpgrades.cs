@@ -7,14 +7,19 @@ using Coflnet.Sky.PlayerState.Models;
 using Coflnet.Sky.PlayerState.Services;
 using Coflnet.Sky.PlayerState.Tasks.Gear;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 
 namespace Coflnet.Sky.PlayerState.Recommendations;
 
-/// <summary>Only the highest tier in inventory or the bag is active. https://hypixelskyblock.minecraft.wiki/w/Accessories</summary>
+// https://hypixelskyblock.minecraft.wiki/w/Accessories documents inventory and bag buffs and the
+// October 2021 fix for stacking within an upgrade tree. We model the highest observed tier.
 internal sealed class CropAccessoryUpgrades(Func<Guid, Guid?, Task<AccessoryBag>>? getBag)
 {
     private enum Tier { None, Cropie, Squash, Fermento, Helianthus }
-    private readonly record struct Snapshot(Tier Highest, bool Complete);
+    internal const int RelicFortune = 40;
+    internal readonly record struct Change(int Delta, int RetainedFortune, string? Assumption);
+    private readonly record struct Snapshot(Tier Highest, bool Complete, bool HasTalisman);
+    private long nextWarning;
     private readonly MemoryCache cache = new(new MemoryCacheOptions { SizeLimit = 4096 });
 
     private static Tier TierOf(string? tag) => tag switch
@@ -40,57 +45,92 @@ internal sealed class CropAccessoryUpgrades(Func<Guid, Guid?, Task<AccessoryBag>
         _ => 0 // The relic's +40 is universal and already included in the setup.
     };
 
-    /// <summary>Remove a covered purchase or calculate the net crop fortune of replacing the active tier.</summary>
-    public async Task<(int Delta, string? Assumed)> Apply(RecommendationContext ctx, string? crop, List<GearItem> missing, CancellationToken ct)
+    // A stored accessory saves the purchase but still replaces the active tier when equipped.
+    public async Task<Change> Apply(RecommendationContext ctx, string crop, bool cropKnown, GearSetup setup,
+        List<GearItem> missing, InvestmentPricing pricing, CancellationToken ct)
     {
-        if (crop == null || missing.FirstOrDefault(i => TierOf(i.ItemTag) is Tier.Squash or Tier.Helianthus) is not { } item)
-            return default;
+        var bag = cropKnown ? await ReadBag(ctx, ct) : default;
+        var inventory = ReceivedAtGuard.CurrentProfileReadingAt(ctx.State, ReceivedAtGuard.Inventory) is { } at && !ctx.IsStale(at)
+            ? ctx.State.Inventory : null;
+        var active = (inventory ?? []).Select(i => TierOf(i?.Tag)).Append(bag.Highest).Max();
+        if (bag.HasTalisman || inventory?.Any(i => i?.Tag == "FARMING_TALISMAN") == true)
+            missing.RemoveAll(i => i.ItemTag == "FARMING_TALISMAN");
 
-        var purchase = TierOf(item.ItemTag);
-        var bag = await ReadBag(ctx, ct);
-        var inventoryAt = ctx.State.DataReceivedAt?.GetValueOrDefault(ReceivedAtGuard.Inventory) ?? default;
-        var active = bag.Highest;
-        if (ReceivedAtGuard.IsAtOrAfterProfileSwitch(ctx.State, inventoryAt) && !ctx.IsStale(inventoryAt))
-            active = (ctx.State.Inventory ?? []).Select(i => TierOf(i?.Tag)).Append(active).Max();
-        if (active >= purchase)
+        if (missing.All(i => i.ItemTag == "FARMING_TALISMAN"))
+            return default; // Buying just the talisman does not equip a stored ring or relic.
+
+        var item = setup.Items.FirstOrDefault(i => TierOf(i.ItemTag) is Tier.Squash or Tier.Helianthus);
+        var target = TierOf(item?.ItemTag);
+        if (active >= target)
         {
-            missing.Remove(item);
+            if (item != null)
+                missing.Remove(item);
+            // The raw endgame setup already includes the relic. Lower setups keep it if active.
+            return new(0, active == Tier.Helianthus && target != Tier.Helianthus ? RelicFortune : 0, null);
+        }
+        if (target == Tier.Squash && (pricing.Owns("FERMENTO_ARTIFACT") || pricing.Owns("HELIANTHUS_RELIC")))
+        {
+            missing.Remove(item!);
             return default;
         }
-        if (bag.Complete)
-            return (Bonus(purchase, crop) - Bonus(active, crop), null);
+        if (bag.Complete && inventory != null)
+            return new(Bonus(target, crop) - Bonus(active, crop), 0, null);
 
-        // A missing page could hide the recipe predecessor. Never assume an empty bag.
-        var predecessor = purchase == Tier.Squash ? Tier.Cropie : Tier.Fermento;
-        return (Bonus(purchase, crop) - Bonus(predecessor, crop), predecessor == Tier.Cropie ? "Cropie Talisman" : "Fermento Artifact");
+        // A hidden tier could already cover a ring, or cost the full Fermento bonus on a relic upgrade.
+        return target == Tier.Squash
+            ? new(0, 0, "The estimate counts no extra crop fortune from the Squash Ring.")
+            : new(-Bonus(Tier.Fermento, crop), 0, "The estimate assumes you replace the Fermento Artifact.");
     }
 
     private async Task<Snapshot> ReadBag(RecommendationContext ctx, CancellationToken ct)
     {
         if (getBag == null || ctx.PlayerUuid == Guid.Empty || ctx.ProfileId == Guid.Empty)
             return default;
-        var seen = (ctx.State.DataReceivedAt ?? []).Where(p => p.Key.StartsWith(ReceivedAtGuard.AccessoryBagPrefix, StringComparison.Ordinal))
-            .Select(p => p.Value).DefaultIfEmpty().Max();
-        if (seen == default || ctx.IsStale(seen))
+        var pages = (ctx.State.DataReceivedAt ?? [])
+            .Where(p => p.Key.StartsWith(ReceivedAtGuard.AccessoryBagPrefix, StringComparison.Ordinal)
+                && ReceivedAtGuard.CurrentProfileReadingAt(ctx.State, p.Key) != null && !ctx.IsStale(p.Value))
+            .OrderBy(p => p.Key).ToDictionary();
+        if (pages.Count == 0)
             return default;
 
-        // A newly opened page invalidates the cached tier. Never cache the inventory with it.
-        return await cache.GetOrCreateAsync((ctx.PlayerUuid, ctx.ProfileId, seen), async entry =>
+        // A delayed page can change without advancing the newest timestamp. Inventory is never cached.
+        var version = string.Join(",", pages.Select(p => $"{p.Key}={p.Value.Ticks}"));
+        return await cache.GetOrCreateAsync((ctx.PlayerUuid, ctx.ProfileId, version, ctx.AuthenticatedSince),
+            entry => LoadBag(ctx, entry, pages, ct));
+    }
+
+    private async Task<Snapshot> LoadBag(RecommendationContext ctx, ICacheEntry entry, Dictionary<string, DateTime> pages, CancellationToken ct)
+    {
+        entry.SetSize(1).SetAbsoluteExpiration(TimeSpan.FromSeconds(30));
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromMilliseconds(500));
+        try
         {
-            entry.SetSize(1).SetAbsoluteExpiration(TimeSpan.FromMinutes(5));
-            try
-            {
-                var bag = await getBag(ctx.PlayerUuid, ctx.ProfileId).WaitAsync(ct);
-                if (bag.ProfileId != ctx.ProfileId || ctx.IsStale(bag.UpdatedAt))
-                    return default(Snapshot);
-                var highest = bag.Accessories.Select(a => TierOf(a.Tag)).DefaultIfEmpty().Max();
-                return new Snapshot(highest, bag.PageCount > 0 && bag.SeenPages.Count == bag.PageCount);
-            }
-            catch (Exception) when (!ct.IsCancellationRequested)
-            {
-                entry.SetAbsoluteExpiration(TimeSpan.FromSeconds(30));
+            var bag = await getBag!(ctx.PlayerUuid, ctx.ProfileId).WaitAsync(timeout.Token);
+            ct.ThrowIfCancellationRequested();
+            if (bag.ProfileId != ctx.ProfileId || bag.UpdatedAt < pages.Values.Max() - ReceivedAtGuard.MaxClockSkew)
                 return default;
-            }
-        });
+
+            // The listener claims the page before saving. An older stored row may still be visible.
+            var current = bag.SeenPages.Where(page =>
+            {
+                var stored = bag.SeenPages.Count == 1 ? bag.UpdatedAt : bag.PageUpdatedAt.GetValueOrDefault(page);
+                return !ctx.IsStale(stored) && pages.TryGetValue(ReceivedAtGuard.AccessoryBagPrefix + page, out var seen)
+                    && stored >= seen - ReceivedAtGuard.MaxClockSkew;
+            }).ToHashSet();
+            var complete = bag.PageCount > 0 && current.Count == bag.PageCount;
+            var items = bag.Accessories.Where(a => complete || current.Contains(a.Page));
+            if (complete)
+                entry.SetAbsoluteExpiration(TimeSpan.FromMinutes(5));
+            return new(items.Select(a => TierOf(a.Tag)).DefaultIfEmpty().Max(), complete, items.Any(a => a.Tag == "FARMING_TALISMAN"));
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            var now = DateTime.UtcNow;
+            var next = Interlocked.Read(ref nextWarning);
+            if (now.Ticks >= next && Interlocked.CompareExchange(ref nextWarning, now.AddMinutes(1).Ticks, next) == next)
+                dev.Logger.Factory.CreateLogger<CropAccessoryUpgrades>().LogWarning(ex, "Accessory bag read failed or timed out");
+            return default;
+        }
     }
 }

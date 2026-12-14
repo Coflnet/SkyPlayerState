@@ -87,6 +87,7 @@ public class AccessoryBagService
             ProfileId = newest.ProfileId,
             PageCount = newest.PageCount,
             UpdatedAt = newest.UpdatedAt,
+            PageUpdatedAt = valid.ToDictionary(r => r.Page, r => r.UpdatedAt),
             SeenPages = valid.Select(r => r.Page).ToList(),
             Accessories = valid.SelectMany(r => JsonConvert.DeserializeObject<List<BagAccessory>>(r.Accessories) ?? new()).ToList()
         };
