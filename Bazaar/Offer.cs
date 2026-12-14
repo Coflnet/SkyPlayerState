@@ -11,7 +11,7 @@ public class Offer
     [Key(1)]
     public string ItemTag { get; set; } = null!;
     [Key(2)]
-    public string ItemName { get; set => field = NormalizeName(value); } = null!;
+    public string ItemName { get; set; } = null!;
     [Key(3)]
     public long Amount { get; set; }
     [Key(4)]
@@ -34,26 +34,6 @@ public class Offer
     public bool ProfileConfirmed { get; set; }
     [Key(6)]
     public List<Fill> Customers { get; set; } = new();
-
-    // Before 155a4b4 the BUY parser used the longer SELL prefix. Repair persisted names
-    // on assignment so chat, menu keys and closed orders all use the same identity.
-    private static readonly Dictionary<string, string> LegacyNames = new(StringComparer.OrdinalIgnoreCase);
-
-    static Offer()
-    {
-        // 0.26.1 renamed both books without changing their item IDs.
-        for (var level = 1; level <= 10; level++)
-        {
-            var tier = Core.Roman.To(level);
-            LegacyNames[$"ana Vampire {tier}"] = LegacyNames[$"Mana Vampire {tier}"] =
-                LegacyNames[$"ampiric Vitality {tier}"] = $"Vampiric Vitality {tier}";
-            LegacyNames[$"trong Mana {tier}"] = LegacyNames[$"Strong Mana {tier}"] =
-                LegacyNames[$"trong Vitality {tier}"] = $"Strong Vitality {tier}";
-        }
-    }
-
-    internal static string NormalizeName(string name)
-        => name != null && LegacyNames.TryGetValue(name, out var fullName) ? fullName : name!;
 }
 
 [MessagePackObject]

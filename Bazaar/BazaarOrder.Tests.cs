@@ -406,18 +406,6 @@ public class BazaarOrderTests
         Assert.That(tag, Is.Null);
     }
 
-    [TestCase("Mana Vampire IV", "Vampiric Vitality IV")]
-    [TestCase("Strong Mana IV", "Strong Vitality IV")]
-    public void NormalizesLegacyBuyMenuName(string name, string current)
-    {
-        var item = new Item
-        {
-            ItemName = "§a§lBUY " + name,
-            Description = "§7Order amount: §a1§7x\n§7Price per unit: §610 coins",
-        };
-        Assert.That(BazaarListener.ParseOfferFromItem(item).ItemName, Is.EqualTo(current));
-    }
-
     [TestCase("Vampiric Vitality IV", "ENCHANTMENT_MANA_VAMPIRE", 4)]
     [TestCase("Strong Vitality IV", "ENCHANTMENT_STRONG_MANA", 4)]
     [TestCase("Vampiric Vitality III", "ENCHANTMENT_MANA_VAMPIRE", 3)]
@@ -425,44 +413,55 @@ public class BazaarOrderTests
     public async Task VitalityBooksResolveExactTierWhenHigherTierRanksFirst(string name, string tag, int tier)
     {
         var args = CreateArgs();
+        // Keep this search independent of the plain-name cache populated by fill tests.
+        name = "§a" + name;
         itemsApi.Setup(i => i.ItemsSearchTermGetAsync(name, null, 0, default))
             .ReturnsAsync([new() { Tag = tag + "_5" }, new() { Tag = $"{tag}_{tier}" }]);
 
         Assert.That(await BazaarOrderListener.GetTagForName(args, name), Is.EqualTo($"{tag}_{tier}"));
     }
 
-    [TestCase("ana Vampire IV", "Mana Vampire IV")]
-    [TestCase("trong Mana IV", "Strong Mana IV")]
-    [TestCase("ana Vampire IV", "Vampiric Vitality IV")]
-    [TestCase("trong Mana IV", "Strong Vitality IV")]
-    [TestCase("ampiric Vitality IV", "Vampiric Vitality IV")]
-    [TestCase("trong Vitality IV", "Strong Vitality IV")]
-    [TestCase("Mana Vampire IV", "Vampiric Vitality IV")]
-    [TestCase("Strong Mana IV", "Strong Vitality IV")]
-    [TestCase("Vampiric Vitality III", "Mana Vampire III")]
-    [TestCase("Strong Vitality III", "Strong Mana III")]
-    public async Task LegacyBuyOrderMatchesFillAndClaim(string savedName, string name)
+    [TestCase("ampiric Vitality IV", "Vampiric Vitality IV", "ENCHANTMENT_MANA_VAMPIRE_4")]
+    [TestCase("trong Vitality IV", "Strong Vitality IV", "ENCHANTMENT_STRONG_MANA_4")]
+    public async Task RestoredTruncatedOrderDoesNotTakeNewFill(string savedName, string name, string tag)
     {
-        // The original MessagePack fields through Customers, with the saved name at key 2.
-        var persisted = MessagePackSerializer.Serialize((false, (string?)null, savedName, 1L, 10d, DateTime.UtcNow.AddMinutes(-1), Array.Empty<Fill>()));
-        var order = MessagePackSerializer.Deserialize<Offer>(persisted);
-        var profile = Guid.NewGuid();
-        currentState.InactiveBazaarOrders[profile] = ([order], []);
-        var join = CreateArgs("Profile ID: " + profile);
-        join.msg.Kind = UpdateMessage.UpdateKind.CHAT;
-        await new ProfileSwitchListener().Process(join);
-        var menu = new Offer { ItemName = name, Amount = 1, PricePerUnit = 10 };
-        var restoredKey = BazaarListener.OrderKey(currentState.BazaarOffers.Single());
-        await listener.Process(CreateArgs($"[Bazaar] Your Buy Order for 1x {name} was filled!"));
-        var filled = order.FilledAmount;
-        await listener.Process(CreateArgs($"[Bazaar] Claimed 1x {name} worth 10 coins bought for 10 each!"));
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(restoredKey, Is.EqualTo(BazaarListener.OrderKey(menu)));
-            Assert.That(filled, Is.EqualTo(1));
-            Assert.That(order.ClaimedAmount, Is.EqualTo(1));
-            Assert.That(currentState.ClosedBazaarOffers, Does.Contain(order));
-        }
+        var september = new DateTime(2026, 9, 2, 12, 0, 0, DateTimeKind.Utc);
+        var persisted = MessagePackSerializer.Serialize<object?[]>([false, null, savedName, 1L, 50_000d, september, Array.Empty<Fill>(), 0L]);
+        var restored = MessagePackSerializer.Deserialize<Offer>(persisted);
+        currentState.BazaarOffers.Add(restored);
+        currentState.BazaarObservedAt = september;
+
+        var args = CreateArgs($"[Bazaar] Buy Order Setup! 1x {name} for 70,000 coins.");
+        var december = args.msg.ReceivedAt = new DateTime(2026, 12, 14, 12, 0, 0, DateTimeKind.Utc);
+        itemsApi.Setup(i => i.ItemsSearchTermGetAsync(name, null, 0, default)).ReturnsAsync([new() { Tag = tag, Text = name }]);
+        await listener.Process(args);
+        var fresh = currentState.BazaarOffers.Single(o => o.Created == december);
+        args.msg.ReceivedAt = december.AddSeconds(5);
+        args.msg.ChatBatch = [$"[Bazaar] Your Buy Order for 1x {name} was filled!"];
+        await listener.Process(args);
+
+        Assert.That((restored.FilledAmount, fresh.FilledAmount), Is.EqualTo((0L, 1L)));
+        orderBookApi.Verify(a => a.AddOrderAsync(It.Is<Coflnet.Sky.Bazaar.Client.Model.OrderEntry>(o =>
+            o.ItemId == tag && o.Filled == 1 && o.Timestamp == december && o.PricePerUnit == 70_000), 0, default), Times.Once);
+    }
+
+    [TestCase("Strong Mana IV", "ENCHANTMENT_STRONG_MANA_4")]
+    [TestCase("Mana Vampire IV", "ENCHANTMENT_MANA_VAMPIRE_4")]
+    public async Task LegacyBuyCancellationUsesCachedTagDuringSearchOutage(string name, string tag)
+    {
+        var args = CreateArgs($"[Bazaar] Buy Order Setup! 1x {name} for 50,000 coins.");
+        itemsApi.Setup(i => i.ItemsSearchTermGetAsync(name, null, 0, default)).ReturnsAsync([new() { Tag = tag, Text = name }]);
+        await listener.Process(args);
+        var created = currentState.BazaarOffers.Single().Created;
+        orderBookApi.Verify(a => a.AddOrderAsync(It.Is<Coflnet.Sky.Bazaar.Client.Model.OrderEntry>(o =>
+            o.ItemId == tag && o.Timestamp == created), 0, default), Times.Once);
+
+        itemsApi.Setup(i => i.ItemsSearchTermGetAsync(It.IsAny<string>(), null, 0, default)).ReturnsAsync([]);
+        args.msg.ChatBatch = ["[Bazaar] Cancelled! Refunded 50,000 coins from cancelling Buy Order!"];
+        await listener.Process(args);
+
+        Assert.That(currentState.BazaarOffers, Is.Empty);
+        orderBookApi.Verify(a => a.RemoveOrderAsync(tag, "5", created, 0, default), Times.Once);
     }
 
     [TestCase("Turbo-Cacti I", "ENCHANTMENT_TURBO_CACTUS_1")]

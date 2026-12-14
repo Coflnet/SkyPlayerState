@@ -200,8 +200,8 @@ public class BazaarOrderListener : UpdateListener
             var parts = Regex.Match(msg, @"Your .*(Buy Order|Sell Offer) for ([\d,]+)x (.+) was filled!").Groups;
             amount = ParseInt(parts[2].Value);
             itemName = parts[3].Value;
-            var orderName = Offer.NormalizeName(itemName);
-            var order = args.currentState.BazaarOffers.FirstOrDefault(o => o != null && !o.IsExpired && o.ItemName == orderName && o.Amount == amount && o.IsSell == isSell && o.FilledAmount < o.Amount);
+            // find price from order
+            var order = args.currentState.BazaarOffers.FirstOrDefault(o => o != null && !o.IsExpired && o.ItemName == itemName && o.Amount == amount && o.IsSell == isSell && o.FilledAmount < o.Amount);
             if (order == null)
             {
                 args.GetService<ILogger<BazaarOrderListener>>().LogWarning("No order found for {item} {amount}", itemName, amount);
@@ -244,9 +244,8 @@ public class BazaarOrderListener : UpdateListener
             // invert side
             side ^= Transaction.TransactionType.RECEIVE ^ Transaction.TransactionType.REMOVE;
 
-            var orderName = Offer.NormalizeName(itemName);
             var order = canUpdateOrders ? args.currentState.BazaarOffers.FirstOrDefault(o => o != null && o.IsSell
-                && o.ItemName == orderName && o.Amount == amount) : null;
+                && o.ItemName == itemName && o.Amount == amount) : null;
             if (order != null)
             {
                 args.currentState.BazaarOffers.Remove(order);
@@ -281,7 +280,7 @@ public class BazaarOrderListener : UpdateListener
                 // Cache this buy order for potential flip (race condition mitigation)
                 // Store: PlayerUuid, ProfileId, ItemName, Amount -> (BuyPrice, FillTime)
                 var playerUuid = args.currentState.McInfo.Uuid;
-                var cacheKey = (playerUuid, args.currentState.ExtractedInfo.CurrentProfileId, Offer.NormalizeName(itemName), amount);
+                var cacheKey = (playerUuid, args.currentState.ExtractedInfo.CurrentProfileId, itemName, amount);
                 _recentFlips[cacheKey] = (price, args.msg.ReceivedAt);
                 
                 // Cleanup: Remove entries older than 60 seconds (only if cache is getting large)
@@ -349,12 +348,11 @@ public class BazaarOrderListener : UpdateListener
             {
                 amount = ParseInt(parts[1].Value);
                 itemName = parts[2].Value;
-                var orderName = Offer.NormalizeName(itemName);
                 var expectedProfit = ParseCoins(parts[3].Value);
 
                 // Find the original buy order to get the buy price
                 var buyOrder = args.currentState.BazaarOffers
-                    .Where(o => o.ItemName == orderName && o.Amount == amount && !o.IsSell)
+                    .Where(o => o.ItemName == itemName && o.Amount == amount && !o.IsSell)
                     .FirstOrDefault();
 
                 if (buyOrder != null)
@@ -404,7 +402,7 @@ public class BazaarOrderListener : UpdateListener
 
                     // Strategy 1: Check vanishing orders cache
                     var switched = ReceivedAtGuard.LastProfileSwitch(args.currentState);
-                    if (BazaarListener.TryGetVanishingOrder(args.currentState, orderName, amount, switched, out var vanishingPrice))
+                    if (BazaarListener.TryGetVanishingOrder(args.currentState, itemName, amount, switched, out var vanishingPrice))
                     {
                         totalBuyPriceInTenths = vanishingPrice;
                         args.GetService<ILogger<BazaarOrderListener>>().LogInformation("Found vanishing buy order for flip: {amount}x {item} (buy price: {buyPrice} coins)", amount, itemName, vanishingPrice / 10.0);
@@ -438,7 +436,7 @@ public class BazaarOrderListener : UpdateListener
 
                             // Look for the buy order in this view
                             var foundBuyOrder = offersInView
-                                .FirstOrDefault(o => o!.ItemName == orderName && o.Amount == amount && !o.IsSell);
+                                .FirstOrDefault(o => o!.ItemName == itemName && o.Amount == amount && !o.IsSell);
 
                             if (foundBuyOrder != null)
                             {
@@ -452,7 +450,7 @@ public class BazaarOrderListener : UpdateListener
                     // Strategy 3: Fallback to in-memory cache for recently filled buy orders
                     if (totalBuyPriceInTenths == null)
                     {
-                        var cacheKey = (playerUuid, args.currentState.ExtractedInfo.CurrentProfileId, orderName, amount);
+                        var cacheKey = (playerUuid, args.currentState.ExtractedInfo.CurrentProfileId, itemName, amount);
                         if (_recentFlips.TryGetValue(cacheKey, out var cachedData))
                         {
                             var (cachedBuyPrice, fillTime) = cachedData;
@@ -688,7 +686,6 @@ public class BazaarOrderListener : UpdateListener
 
     private static Offer FindClaim(UpdateArgs args, string name, int amount, bool sell, double price)
     {
-        name = Offer.NormalizeName(name);
         // A live order wins: a cancelled or unclaimed closed order with the same price must not make relisted orders ambiguous.
         var live = ClaimCandidates(args.currentState.BazaarOffers, name, amount, sell, price).Take(2).ToList();
         if (live.Count > 0)
