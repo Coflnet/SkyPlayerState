@@ -113,8 +113,7 @@ public class GearSetupInvestmentSource : IInvestmentSource
         var setups = new List<SetupInvestment>();
         foreach (var setup in model.Profile.Setups.Where(s => s.MeetsKnownSkillLevels(levels)))
         {
-            var items = setup.Items.Where(i => crop == null || i.Slot is not ("accessory" or "talisman"))
-                .Where(i => !OwnsSetupItem(i, pricing, ctx)).ToList();
+            var items = setup.Items.Where(i => !OwnsSetupItem(i, pricing, ctx)).ToList();
             if (items.Count == 0 || items.Any(i => !i.Tradeable))
                 continue;
             if (evaluation == null)
@@ -252,17 +251,12 @@ public class GearSetupInvestmentSource : IInvestmentSource
         if (crop == null || e.Model.Profile.Model.GetString("fortuneStat") is not { } fortune)
             return after;
 
-        // Crop bindings combine tool and accessory bonuses with universal fortune. Keep the observed
-        // crop total and exclude the accessories built into the raw farming.json setup.
+        // Crop bindings fold crop bonuses into Farming Fortune. Keep the observed crop total
+        // and use the setup's full universal fortune, including accessories.
         var raw = e.Model.Profile.Profile.Setups.FirstOrDefault(s => s.Id == setup.Id);
         if (raw?.Stats.TryGetValue(fortune, out var universal) != true)
             return null;
-        after[fortune] = universal - raw.Items.Sum(i => i.ItemTag switch
-        {
-            "FARMING_TALISMAN" => 3, // https://hypixelskyblock.minecraft.wiki/w/Farming_Talisman
-            "HELIANTHUS_RELIC" => 40, // https://hypixelskyblock.minecraft.wiki/w/Helianthus_Relic
-            _ => 0
-        });
+        after[fortune] = universal;
         // A missing crop total only matters if the purchase could improve yield.
         return after.ContainsKey(crop) || after[fortune] > e.Current[fortune] ? after : null;
     }
