@@ -109,12 +109,12 @@ public class GearSetupInvestmentSource : IInvestmentSource
         var reading = CurrentStatResolver.Resolve(ctx, target.TaskName, primary, crop == null ? null : [crop]);
         var current = new Dictionary<string, double>(reading?.Stats ?? new Dictionary<string, double>(), StringComparer.OrdinalIgnoreCase);
         var missing = primary.Where(s => !current.ContainsKey(s)).ToList();
-        if (reading == null || missing.Count > 0)
+        var evaluation = reading != null && missing.Count == 0 ? new StatEvaluation(target, model, reading, current, pricing) : null;
+        if (evaluation == null && crop == null)
         {
             result.MissingStats.Add(new MissingStats(target.TaskName, missing));
             return null;
         }
-        var evaluation = new StatEvaluation(target, model, reading, current, pricing);
         var setups = new List<SetupInvestment>();
         foreach (var setup in model.Profile.Setups.Where(s => s.MeetsKnownSkillLevels(levels)))
         {
@@ -124,17 +124,27 @@ public class GearSetupInvestmentSource : IInvestmentSource
             var change = crop == null ? default : await accessories.Apply(ctx, crop, setup, items, pricing, ct);
             if (items.Count == 0)
                 continue;
-            // Even universal-only upgrades depend on the full yield denominator.
+            if (evaluation == null)
+                return RequestFarmingStats(ctx, result, target.TaskName, missing);
+            if (StatsAfter(evaluation, setup, items, change) is not { } after)
+                continue;
+            // Even universal-only upgrades depend on a complete, consistent yield denominator.
             // https://hypixelskyblock.minecraft.wiki/w/Crop_Fortune#Mechanics
-            if (crop != null && !current.ContainsKey(crop))
-            {
-                result.MissingStats.Add(new MissingStats(target.TaskName, [crop]));
-                return null;
-            }
-            if (SetupOption(evaluation, setup, items, change) is { } option)
+            if (crop != null && !after.ContainsKey(crop))
+                return RequestFarmingStats(ctx, result, target.TaskName, [crop]);
+            if (SetupOption(evaluation, setup, items, after, change.Uncertain) is { } option)
                 setups.Add(option);
         }
-        return new TargetOptions(setups, BreakpointOption(evaluation));
+        return evaluation == null ? null : new TargetOptions(setups, BreakpointOption(evaluation));
+    }
+
+    private static TargetOptions? RequestFarmingStats(RecommendationContext ctx, StatUpgradeResult result, string task, IReadOnlyList<string> missing)
+    {
+        // A fresh menu read may omit the crop or disagree with the live tab. Reopening it won't help.
+        var menu = ctx.Info?.BaseStats;
+        if (menu?.ProfileId != ctx.ProfileId || !CurrentStatResolver.IsUsable(ctx, menu.At, CurrentStatResolver.TabMaxAge))
+            result.MissingStats.Add(new MissingStats(task, missing));
+        return null;
     }
 
     private sealed record TargetOptions(List<SetupInvestment> Setups, InvestmentOption? Breakpoint);
@@ -169,10 +179,8 @@ public class GearSetupInvestmentSource : IInvestmentSource
 
     // ── setups ──
 
-    private static SetupInvestment? SetupOption(StatEvaluation e, GearSetup setup, List<GearItem> missing, CropAccessoryUpgrades.Change change)
+    private static SetupInvestment? SetupOption(StatEvaluation e, GearSetup setup, List<GearItem> missing, Dictionary<string, double> after, bool uncertain)
     {
-        if (StatsAfter(e, setup, missing, change) is not { } after)
-            return null;
         var (gain, clamped) = SetupGain(e, after);
         if (!double.IsFinite(gain) || gain < MinGain)
             return null;
@@ -184,13 +192,13 @@ public class GearSetupInvestmentSource : IInvestmentSource
             Id = InvestmentIds.Bounded($"{StatUpgradeProvider.Kind}:{e.Target.TaskName}:", setup.Id),
             TaskName = e.Target.TaskName,
             Title = $"{setup.Name} for {e.Target.TaskName}",
-            Summary = SetupSummary(e, after, missing, unknownStats, change.Uncertain),
+            Summary = SetupSummary(e, after, missing, unknownStats, uncertain),
             Items = missing.Select((item, i) => SetupItem(item, prices[i], e.Pricing)).ToList(),
             StatDelta = StatDelta(e.Current, after),
             Cost = InvestmentPricing.Total(prices),
             DeltaCoinsPerHour = gain,
             ActiveHoursPerWeek = e.ActiveHoursPerWeek,
-            Confidence = Confidence(e, clamped || unknownStats.Count > 0 || change.Uncertain || e.Pricing.Incomplete),
+            Confidence = Confidence(e, clamped || unknownStats.Count > 0 || uncertain || e.Pricing.Incomplete),
             Basis = e.Basis,
             DataSeenAt = e.Reading.SeenAt
         }, missing);
@@ -275,7 +283,14 @@ public class GearSetupInvestmentSource : IInvestmentSource
 
         // Keep the observed tool levels and Garden upgrades. https://hypixelskyblock.minecraft.wiki/w/Farming_Tools
         // https://hypixelskyblock.minecraft.wiki/w/Garden#Crop_Upgrades
-        after[crop] = Math.Max(0, e.Current[crop] + change.Delta);
+        if (!e.Current.TryGetValue(crop, out var total) || total < change.ActiveBonus)
+        {
+            if (after[fortune] + change.Delta <= e.Current[fortune])
+                return null; // No crop total could make this purchase increase yield.
+            after.Remove(crop);
+            return after;
+        }
+        after[crop] = total + change.Delta;
         return after;
     }
 
@@ -359,7 +374,12 @@ public class GearSetupInvestmentSource : IInvestmentSource
     }
 
     private static string SourceText(StatReading reading)
-        => reading.Source == CurrentStatResolver.Tab ? "tab list stats" : "stats (Stats & Equipment plus your gear)";
+        => reading.Source switch
+        {
+            CurrentStatResolver.Tab => "tab list stats",
+            CurrentStatResolver.Combined => "tab and gear stats",
+            _ => "stats (Stats & Equipment plus your gear)"
+        };
 
     internal static string Number(double value) => value.ToString("#,0.##", CultureInfo.InvariantCulture);
 }

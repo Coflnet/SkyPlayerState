@@ -33,12 +33,17 @@ public class AccessoryBagListener : UpdateListener
         var page = ParsePageName(chest?.Name);
         if (!ShouldStore(page, chest?.Items, args.currentState.McInfo?.Uuid))
             return;
-        if (!ReceivedAtGuard.TryClaim(args, ReceivedAtGuard.AccessoryBagPrefix + page.Value.page))
+        var key = ReceivedAtGuard.AccessoryBagPrefix + page.Value.page;
+        if (!ReceivedAtGuard.TryClaim(args, key))
             return; // an older view of this page must not replace the newer saved one
+        var receivedAt = args.msg.ReceivedAt == default
+            ? DateTime.UtcNow
+            : args.currentState.DataReceivedAt.GetValueOrDefault(key, args.msg.ReceivedAt);
         var accessories = ExtractAccessories(chest.Items, page.Value.page);
         // Guid.Empty while the profile is unknown (see ProfileSwitchListener)
         await args.GetService<AccessoryBagService>().SavePage(
-            args.currentState.McInfo.Uuid, args.currentState.ExtractedInfo.CurrentProfileId, page.Value.page, page.Value.pageCount, accessories);
+            args.currentState.McInfo.Uuid, args.currentState.ExtractedInfo.CurrentProfileId, page.Value.page, page.Value.pageCount,
+            accessories, receivedAt);
         Logger.LogInformation("Saved accessory bag page {page}/{count} of {playerId} with {accessories} accessories",
             page.Value.page, page.Value.pageCount, args.currentState.PlayerId, accessories.Count);
     }

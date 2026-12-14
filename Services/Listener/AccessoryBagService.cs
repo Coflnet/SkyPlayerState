@@ -34,10 +34,10 @@ public class AccessoryBagService
     }
 
     /// <summary>
-    /// Saves a page. Stale pages beyond a shrunken bag are not deleted (that would write a range tombstone on
-    /// every page open), <see cref="Assemble"/> ignores them via the newest page count.
+    /// Saves a page with the observation timestamp used to claim it. Stale pages beyond a shrunken bag
+    /// are ignored by <see cref="Assemble"/> via the newest page count.
     /// </summary>
-    public async Task SavePage(Guid playerUuid, Guid profileId, int page, int pageCount, List<BagAccessory> accessories)
+    public async Task SavePage(Guid playerUuid, Guid profileId, int page, int pageCount, List<BagAccessory> accessories, DateTime receivedAt)
     {
         await table.Insert(new BagPageRow
         {
@@ -45,7 +45,7 @@ public class AccessoryBagService
             ProfileId = profileId,
             Page = page,
             PageCount = pageCount,
-            UpdatedAt = DateTime.UtcNow,
+            UpdatedAt = receivedAt,
             Accessories = JsonConvert.SerializeObject(accessories)
         }).ExecuteAsync();
     }

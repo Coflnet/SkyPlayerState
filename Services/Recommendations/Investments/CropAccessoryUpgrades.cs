@@ -18,7 +18,7 @@ internal sealed class CropAccessoryUpgrades(Func<Guid, Guid?, Task<AccessoryBag>
     private enum Tier { None, Cropie, Squash, Fermento, Helianthus }
     internal const int RelicFortune = 40;
     internal const int TalismanFortune = 3; // https://hypixelskyblock.minecraft.wiki/w/Farming_Talisman
-    internal readonly record struct Change(int Delta, int UniversalAdjustment, bool Uncertain = false);
+    internal readonly record struct Change(int Delta, int UniversalAdjustment, int ActiveBonus = 0, bool Uncertain = false);
     private readonly record struct Snapshot(Tier Highest, bool Complete, bool HasTalisman);
     private long nextWarning;
     private readonly MemoryCache cache = new(new MemoryCacheOptions { SizeLimit = 4096 });
@@ -72,16 +72,17 @@ internal sealed class CropAccessoryUpgrades(Func<Guid, Guid?, Task<AccessoryBag>
             missing.RemoveAll(i => i.Slot is "accessory" or "talisman");
             return new(0, adjustment, Uncertain: true);
         }
+        var activeBonus = Bonus(active, crop);
         if (missing.All(i => i.ItemTag == "FARMING_TALISMAN"))
-            return default; // Buying just the talisman does not equip a stored ring or relic.
+            return new(0, 0, activeBonus); // Buying just the talisman does not equip a stored ring or relic.
 
         if (active >= target || target == Tier.Squash && (pricing.Owns("FERMENTO_ARTIFACT") || pricing.Owns("HELIANTHUS_RELIC")))
         {
             if (item != null)
                 missing.Remove(item);
-            return new(0, adjustment);
+            return new(0, adjustment, activeBonus);
         }
-        return new(Bonus(target, crop) - Bonus(active, crop), 0);
+        return new(Bonus(target, crop) - activeBonus, 0, activeBonus);
     }
 
     private async Task<Snapshot> ReadBag(RecommendationContext ctx, CancellationToken ct)
@@ -110,19 +111,20 @@ internal sealed class CropAccessoryUpgrades(Func<Guid, Guid?, Task<AccessoryBag>
         {
             var bag = await getBag!(ctx.PlayerUuid, ctx.ProfileId).WaitAsync(timeout.Token);
             ct.ThrowIfCancellationRequested();
-            var newestClaim = pages.Values.Max();
-            if (bag.ProfileId != ctx.ProfileId || bag.UpdatedAt < newestClaim - ReceivedAtGuard.MaxClockSkew)
+            if (bag.ProfileId != ctx.ProfileId)
                 return default;
 
-            // A claim can become visible before its save. Retry on the next read if a row still predates its claim.
-            var newerClaim = bag.UpdatedAt < newestClaim;
+            // Cassandra timestamps store the claim's receipt time to millisecond precision.
+            static bool Predates(DateTime stored, DateTime claim)
+                => stored.Ticks / TimeSpan.TicksPerMillisecond < claim.Ticks / TimeSpan.TicksPerMillisecond;
+            var newerClaim = Predates(bag.UpdatedAt, pages.Values.Max());
             var current = new HashSet<int>();
             foreach (var page in bag.SeenPages)
             {
                 if (!pages.TryGetValue(ReceivedAtGuard.AccessoryBagPrefix + page, out var seen))
                     continue;
                 var stored = bag.SeenPages.Count == 1 ? bag.UpdatedAt : bag.PageUpdatedAt.GetValueOrDefault(page);
-                if (stored < seen)
+                if (Predates(stored, seen))
                     newerClaim = true;
                 else if (!ctx.IsStale(stored))
                     current.Add(page);

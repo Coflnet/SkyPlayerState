@@ -739,6 +739,94 @@ public class GearSetupInvestmentSourceCatalogTests
     }
 
     [Test]
+    public async Task CropOnlyTab_CannotBeUndercutByOlderGear()
+    {
+        var ctx = MissingAccessory(Wheat, "endgame", new() { ["Wheat Fortune"] = 320 });
+        AddWheatBaseAndGear(ctx);
+        ctx.Info.BaseStats!.Stats["Wheat Fortune"] = 100;
+
+        var option = await OptionFor(WithBag(), ctx, "endgame");
+
+        option.DeltaCoinsPerHour.Should().BeApproximately(Rate * 40 / 1420, 1);
+    }
+
+    [TestCase("Wheat Fortune")]
+    [TestCase("Farming Fortune")]
+    public async Task ToolLoreAlone_DoesNotSupplyFortuneTotal(string missing)
+    {
+        var live = new Dictionary<string, double> { ["Farming Fortune"] = 1000, ["Wheat Fortune"] = 320 };
+        live.Remove(missing);
+        var ctx = MissingAccessory(Wheat, "endgame", live);
+        AddWheatBaseAndGear(ctx);
+        ctx.Info.BaseStats!.Stats.Remove(missing);
+        ctx.Info.CurrentGear!.ToolCandidates[0].Stats[missing] = 60;
+
+        var result = await WithBag().Evaluate(ctx, default);
+
+        result.Options.Should().BeEmpty();
+        result.MissingStats.Should().ContainSingle().Which.Stats.Should().Equal(missing);
+    }
+
+    [TestCase("endgame", "FERMENTO_ARTIFACT", 10)]
+    [TestCase("mid", "CROPIE_TALISMAN", 5)]
+    public async Task CropBelowActiveBonus_WaitsForRefreshedTotal(string tier, string active, int crop)
+    {
+        var ctx = MissingAccessory(Wheat, tier, new() { ["Farming Fortune"] = 1000, ["Wheat Fortune"] = crop });
+        var source = WithBag(active);
+
+        var result = await source.Evaluate(ctx, default);
+
+        result.Options.Should().BeEmpty();
+        result.MissingStats.Should().ContainSingle().Which.Stats.Should().Equal("Wheat Fortune");
+        ctx.Info.LiveStats!["Wheat Fortune"] = 320;
+        ctx.Info.LiveStatsAt = Now;
+        var option = await OptionFor(source, ctx, tier);
+        option.DeltaCoinsPerHour.Should().BeApproximately(Rate * 10 / 1420, 1);
+    }
+
+    [Test]
+    public async Task FullyOwnedSetups_DoNotPromptForConflictingStats()
+    {
+        GearProfileCatalog.Embedded.TryGet(Wheat, out var bound).Should().BeTrue();
+        var owned = GearBindingResolver.Resolve(bound.Profile, bound.Binding).Setups.SelectMany(s => s.Items).Select(i => i.ItemTag);
+        var ctx = Player(Wheat, new() { ["Farming Fortune"] = 1040, ["Wheat Fortune"] = 200 }, owned.ToArray());
+        AddWheatBaseAndGear(ctx);
+
+        var advice = await new StatUpgradeProvider(WithBag("HELIANTHUS_RELIC")).Evaluate(ctx, default);
+
+        advice.Should().BeEmpty();
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task FreshStats_DoNotPromptAgainWhenTabOmitsCrop(bool menuHasCrop)
+    {
+        var ctx = MissingAccessory(Wheat, "endgame", new() { ["Farming Fortune"] = 1040 });
+        AddWheatBaseAndGear(ctx);
+        ctx.Info.BaseStats!.At = ctx.Info.CurrentGear!.ArmorAt = Now;
+        if (!menuHasCrop)
+            ctx.Info.BaseStats.Stats.Remove("Wheat Fortune");
+        var provider = new StatUpgradeProvider(WithBag());
+
+        var advice = await provider.Evaluate(ctx, default);
+
+        advice.Should().BeEmpty();
+        ctx.Info.BaseStats.At = Now - CurrentStatResolver.TabMaxAge - TimeSpan.FromMinutes(1);
+        (await provider.Evaluate(ctx, default)).Should().ContainSingle(r => r.OnClick == StatUpgradeProvider.StatsCommand);
+    }
+
+    [Test]
+    public async Task UnprofitableHelmet_DoesNotPromptForMissingCrop()
+    {
+        var ctx = MissingAccessory(Wheat, "endgame", new() { ["Farming Fortune"] = 1040 });
+        (await ctx.TaskParams()).OwnedItemTags.Remove("HELIANTHUS_HELMET");
+
+        var advice = await new StatUpgradeProvider(WithBag("HELIANTHUS_RELIC")).Evaluate(ctx, default);
+
+        advice.Should().BeEmpty();
+    }
+
+    [Test]
     public async Task CompleteBaseAndGear_FillsInWhenTabFortuneAgrees()
     {
         var ctx = MissingAccessory(Wheat, "endgame", new() { ["Farming Fortune"] = 1000 });
