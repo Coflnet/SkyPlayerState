@@ -1157,13 +1157,23 @@ public class CollectionListenerInventoryTests
         state.ItemsCollectedRecently.GetValueOrDefault("ENCHANTED_WHEAT").Should().Be(70000);
     }
 
-    [Test]
-    public async Task UnmatchedSackNameCountsOnlyDroppedLines()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task UnmatchedSackNameCountsOnlyDroppedLinesOnce(bool afterTransferView)
     {
         const string metric = "sky_playerstate_unmatched_sack_name_total";
+        const string line = "Added items:\n +20 Missing (Sack)\n +1 Compost (Sack)\nfiller\nfiller";
+        var state = new StateObject { PlayerId = "p1" };
+        if (afterTransferView)
+            await ProcessView(state, View("Wheat Sack", new(), StackableItem("ENCHANTED_WHEAT", 10)), Now);
+
         var before = await Metric(metric) ?? 0;
-        await SackNotification(new StateObject(), Now, "Added items:\n +20 Missing (Sack)\n +1 Compost (Sack)\nfiller\nfiller");
+        await SackNotification(state, Now.AddSeconds(5), line);
         (await Metric(metric)).Should().Be(before + 1);
+
+        await SackNotification(state, Now.AddSeconds(6), line);
+        (await Metric(metric)).Should().Be(before + 1);
+        state.ExtractedInfo.SackCounts["COMPOST"].Should().Be(1);
     }
 
     [Test]

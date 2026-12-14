@@ -48,8 +48,10 @@ public class Offer
         for (var level = 1; level <= 10; level++)
         {
             var tier = Core.Roman.To(level);
-            LegacyNames[$"ana Vampire {tier}"] = LegacyNames[$"Mana Vampire {tier}"] = $"Vampiric Vitality {tier}";
-            LegacyNames[$"trong Mana {tier}"] = LegacyNames[$"Strong Mana {tier}"] = $"Strong Vitality {tier}";
+            LegacyNames[$"ana Vampire {tier}"] = LegacyNames[$"Mana Vampire {tier}"] =
+                LegacyNames[$"ampiric Vitality {tier}"] = $"Vampiric Vitality {tier}";
+            LegacyNames[$"trong Mana {tier}"] = LegacyNames[$"Strong Mana {tier}"] =
+                LegacyNames[$"trong Vitality {tier}"] = $"Strong Vitality {tier}";
         }
     }
 

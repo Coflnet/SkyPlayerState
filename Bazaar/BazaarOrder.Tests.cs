@@ -450,6 +450,8 @@ public class BazaarOrderTests
     [TestCase("trong Mana IV", "Strong Mana IV")]
     [TestCase("ana Vampire IV", "Vampiric Vitality IV")]
     [TestCase("trong Mana IV", "Strong Vitality IV")]
+    [TestCase("ampiric Vitality IV", "Vampiric Vitality IV")]
+    [TestCase("trong Vitality IV", "Strong Vitality IV")]
     [TestCase("Mana Vampire IV", "Vampiric Vitality IV")]
     [TestCase("Strong Mana IV", "Strong Vitality IV")]
     [TestCase("Vampiric Vitality III", "Mana Vampire III")]

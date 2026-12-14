@@ -455,12 +455,14 @@ public class CollectionListener : UpdateListener
     {
         await EnsureNameLookup(args);
         // the ledger counts every real sack change, also the ones a transfer view explains
-        var entries = ParseSackLedgerEntries(uploadedLine);
+        var entries = ParseSackLedgerEntries(uploadedLine, out var unmatchedNames);
         if (SackLedger.Apply(args.currentState, uploadedLine, args.msg.ReceivedAt, entries) == SackLedger.ApplyResult.Redelivery)
         {
             Logger.LogInformation("Ignored redelivered sack notification for {playerId}: {count} items", args.currentState.PlayerId, entries.Count);
             return;
         }
+        if (unmatchedNames > 0)
+            UnmatchedSackNameCounter.Inc(unmatchedNames);
         var lastTransferViewAt = args.currentState.ExtractedInfo.LastTransferViewAt;
         // default(DateTime) means no transfer view was ever seen - never "recent"
         if (lastTransferViewAt != default && args.msg.ReceivedAt - lastTransferViewAt <= SackNotificationTransferWindow)
@@ -489,7 +491,6 @@ public class CollectionListener : UpdateListener
             var tag = NametoTagLookup.GetValueOrDefault(itemName);
             if (tag == null)
             {
-                UnmatchedSackNameCounter.Inc();
                 Logger.LogDebug("Item not found in lookup: {itemName}", itemName);
                 continue;
             }
@@ -518,8 +519,9 @@ public class CollectionListener : UpdateListener
     }
 
     /// <summary>The (tag, signed count) pairs of a sack notification whose item names are known.</summary>
-    private List<(string Tag, long Count)> ParseSackLedgerEntries(string uploadedLine)
+    private List<(string Tag, long Count)> ParseSackLedgerEntries(string uploadedLine, out int unmatchedNames)
     {
+        unmatchedNames = 0;
         var entries = new List<(string Tag, long Count)>();
         foreach (var line in uploadedLine.Split('\n').Skip(1).Reverse().Skip(2))
         {
@@ -529,6 +531,8 @@ public class CollectionListener : UpdateListener
             var tag = NametoTagLookup?.GetValueOrDefault(SackItemName(match.Groups[2].Value));
             if (tag != null)
                 entries.Add((tag, count));
+            else
+                unmatchedNames++;
         }
         return entries;
     }
