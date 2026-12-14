@@ -9,6 +9,7 @@ using Coflnet.Sky.Items.Client.Api;
 using Coflnet.Sky.PlayerState.Models;
 using Coflnet.Sky.PlayerState.Services;
 using Coflnet.Sky.PlayerState.Tests;
+using MessagePack;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -430,18 +431,65 @@ public class BazaarOrderTests
         itemsApi.Verify(i => i.ItemsSearchTermGetAsync(It.IsAny<string>(), null, 0, default), Times.Never);
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task RepeatedMissingNamesUseTheCachedMiss(bool nullResponse)
+    [TestCase("Paleontologist I")]
+    [TestCase("Mana Vampire IV")]
+    [TestCase("Strong Mana IV")]
+    public async Task LegacyBuyOrderMatchesFillAndClaim(string name)
+    {
+        // The original MessagePack fields through Customers, with the old BUY parser's name at key 2.
+        var persisted = MessagePackSerializer.Serialize((false, (string?)null, name[1..], 1L, 10d, DateTime.UtcNow.AddMinutes(-1), Array.Empty<Fill>()));
+        var order = MessagePackSerializer.Deserialize<Offer>(persisted);
+        currentState.BazaarOffers.Add(order);
+
+        await listener.Process(CreateArgs($"[Bazaar] Your Buy Order for 1x {name} was filled!"));
+        Assert.That(order.FilledAmount, Is.EqualTo(1));
+        await listener.Process(CreateArgs($"[Bazaar] Claimed 1x {name} worth 10 coins bought for 10 each!"));
+        Assert.That(order.ClaimedAmount, Is.EqualTo(1));
+        Assert.That(currentState.ClosedBazaarOffers.Single(), Is.SameAs(order));
+    }
+
+    [Test]
+    public async Task RepeatedMissingNamesUseTheCachedMiss()
     {
         const string name = "Missing Bazaar product";
         var args = CreateArgs();
         itemsApi.Setup(i => i.ItemsSearchTermGetAsync(name, null, 0, default))
-            .ReturnsAsync(nullResponse ? null : new List<Items.Client.Model.SearchResult>());
+            .ReturnsAsync(new List<Items.Client.Model.SearchResult>());
 
         Assert.That(await BazaarOrderListener.GetTagForName(args, name), Is.Null);
         Assert.That(await BazaarOrderListener.GetTagForName(args, name), Is.Null);
         itemsApi.Verify(i => i.ItemsSearchTermGetAsync(name, null, 0, default), Times.Once);
+        Assert.That(BazaarOrderListener.ItemTagCache.TryGetValue((itemsApi.Object, name), out _), Is.False,
+            "An explicit miss must not consume space reserved for resolved tags");
+    }
+
+    [Test]
+    public async Task UnreadableSearchIsRetriedImmediately()
+    {
+        var args = CreateArgs();
+        itemsApi.SetupSequence(i => i.ItemsSearchTermGetAsync("Coal", null, 0, default))
+            .ReturnsAsync((List<Items.Client.Model.SearchResult>?)null)
+            .ReturnsAsync([new() { Tag = "COAL" }]);
+
+        Assert.That(await BazaarOrderListener.GetTagForName(args, "Coal"), Is.Null);
+        Assert.That(await BazaarOrderListener.GetTagForName(args, "Coal"), Is.EqualTo("COAL"));
+    }
+
+    [Test]
+    public async Task LateMissCannotOverwriteSuccessfulSearch()
+    {
+        var args = CreateArgs();
+        var delayed = new TaskCompletionSource<List<Items.Client.Model.SearchResult>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        itemsApi.SetupSequence(i => i.ItemsSearchTermGetAsync("Coal", null, 0, default))
+            .Returns(delayed.Task)
+            .ReturnsAsync([new() { Tag = "COAL" }]);
+
+        var first = BazaarOrderListener.GetTagForName(args, "Coal");
+        Assert.That(await BazaarOrderListener.GetTagForName(args, "Coal"), Is.EqualTo("COAL"));
+        delayed.SetResult([]);
+        Assert.That(await first, Is.EqualTo("COAL"));
+        Assert.That(await BazaarOrderListener.GetTagForName(args, "Coal"), Is.EqualTo("COAL"));
+        itemsApi.Verify(i => i.ItemsSearchTermGetAsync("Coal", null, 0, default), Times.Exactly(2));
     }
 
     [TestCase("Turbo-Cacti I", "ENCHANTMENT_TURBO_CACTUS_1")]
@@ -476,8 +524,7 @@ public class BazaarOrderTests
     public async Task GetTagForNameReturnsNullInsteadOfThrowingWhenSearchApiReturnsNull()
     {
         var args = CreateArgs();
-        // Default Moq behaviour for an unconfigured Task<List<T>>-returning member - mirrors the
-        // item search simply not knowing a name, same as an empty list.
+        // An unreadable search response must still be safe for the current update.
         string tag = null;
         Assert.DoesNotThrowAsync(async () => tag = await BazaarOrderListener.GetTagForName(args, "Gabagool Distillate"));
         Assert.That(tag, Is.Null);

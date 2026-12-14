@@ -208,14 +208,14 @@ public class CollectionListenerInventoryTests
     }
 
     [Test]
-    public async Task UnclassifiedCatchUpIsSeparateFromUnmappedZones()
+    public async Task MissingLocationIsSeparateFromUnmappedZones()
     {
         var listener = new CollectionListener();
-        const string staleSeconds = "sky_playerstate_task_unclassified_seconds_total{island=\"stale\"}";
-        const string staleValue = "sky_playerstate_task_unclassified_value_total{island=\"stale\"}";
+        const string noLocationSeconds = "sky_playerstate_task_unclassified_seconds_total{island=\"no_location\"}";
+        const string noLocationValue = "sky_playerstate_task_unclassified_value_total{island=\"no_location\"}";
         const string unknownValue = "sky_playerstate_task_unclassified_value_total{island=\"unknown\"}";
-        var seconds = await Metric(staleSeconds) ?? 0;
-        var stale = await Metric(staleValue) ?? 0;
+        var seconds = await Metric(noLocationSeconds) ?? 0;
+        var missing = await Metric(noLocationValue) ?? 0;
         var unknown = await Metric(unknownValue) ?? 0;
         var flush = new TrackedProfitService.Period
         {
@@ -227,8 +227,8 @@ public class CollectionListenerInventoryTests
         flush.Location = "Unmapped zone";
         await listener.FoldFlush(new MockedUpdateArgs(), flush, new() { ["ITEM"] = 30 });
 
-        (await Metric(staleSeconds)).Should().Be(seconds + 12);
-        (await Metric(staleValue)).Should().Be(stale + 200);
+        (await Metric(noLocationSeconds)).Should().Be(seconds + 12);
+        (await Metric(noLocationValue)).Should().Be(missing + 200);
         (await Metric(unknownValue)).Should().Be(unknown + 60);
     }
 

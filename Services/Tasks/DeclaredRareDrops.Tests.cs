@@ -103,12 +103,9 @@ public class DeclaredRareDropsTests
     [TestCase("Crystal Nucleus", "JADERALD")]
     [TestCase("Crystal Nucleus", "PRECIOUS_PEARL")]
     [TestCase("Experimentation Table", "ENCHANTMENT_GROWTH_6")]
-    // PlayerState excluded-drop logs and https://hypixelskyblock.minecraft.wiki/w/Superpairs#RNG_Meter
     [TestCase("Experimentation Table", "ENCHANTMENT_GIANT_KILLER_6")]
     [TestCase("Experimentation Table", "ENCHANTMENT_LIFE_STEAL_4")]
     [TestCase("Experimentation Table", "ENCHANTMENT_VENOMOUS_6")]
-    [TestCase("Experimentation Table", "ENCHANTMENT_GIANT_KILLER_7")]
-    [TestCase("Experimentation Table", "ENCHANTMENT_FIRST_STRIKE_5")]
     [TestCase("Garden Visitors", "POTION_harvest_harbinger")]
     // Crimson Fishing lists its lava sea creature shards (FishingEvidence.LavaSeaCreatureShards)
     [TestCase("Crimson Fishing", "SHARD_THUNDER")]
@@ -125,6 +122,10 @@ public class DeclaredRareDropsTests
     [TestCase("Kuudra T5", "ENCHANTMENT_ULTIMATE_CHIMERA_1")]
     // artifacts of the audit: bought, moved or another activity's loot
     [TestCase("Mangrove Foraging", "DIVER_FRAGMENT")]
+    [TestCase("Experimentation Table", "ENCHANTMENT_GIANT_KILLER_7")]
+    [TestCase("Experimentation Table", "ENCHANTMENT_FIRST_STRIKE_5")]
+    // Critical VII was replaced by Pointy Eye in 0.28.
+    [TestCase("Experimentation Table", "ENCHANTMENT_CRITICAL_7")]
     [TestCase("Garden Visitors", "VISITORS_GRATITUDE")]
     [TestCase("Glacite Mineshafts", "PERSONAL_COMPACTOR_MINING_4000")]
     [TestCase("Crystal Hollows Powder Mining", "JADERALD")]
@@ -174,12 +175,10 @@ public class DeclaredRareDropsTests
     }
 
     [Test]
-    public void SuperpairsDeclaresBothBookTiers()
+    public void SuperpairsDeclaresThe150kXpBookTier()
     {
-        // https://hypixelskyblock.minecraft.wiki/w/Superpairs#RNG_Meter, 150k and 500k XP respectively.
         var books = Task("Experimentation Table").DeclaredDrops().Where(tag => tag.StartsWith("ENCHANTMENT_"));
-        books.Should().HaveCount(17 + 22).And.Contain(["ENCHANTMENT_ARCANE_6", "ENCHANTMENT_SYPHON_4",
-            "ENCHANTMENT_SYPHON_5", "ENCHANTMENT_DRAGON_HUNTER_6"]);
+        books.Should().HaveCount(17).And.Contain(["ENCHANTMENT_ARCANE_6", "ENCHANTMENT_SYPHON_4"]);
     }
 
     /// <summary>The declared loot tables use real item ids (NotEnoughUpdates-REPO next to this repo; ignored without it).</summary>

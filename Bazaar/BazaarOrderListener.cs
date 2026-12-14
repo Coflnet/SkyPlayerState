@@ -44,7 +44,10 @@ public class BazaarOrderListener : UpdateListener
     /// <summary>
     /// Keeps buy and sell records on the same tag for two hours and retries missing catalog entries after ten minutes.
     /// </summary>
-    private static readonly MemoryCache _itemTagCache = new(new MemoryCacheOptions { SizeLimit = 4096 });
+    internal static readonly MemoryCache ItemTagCache = new(new MemoryCacheOptions { SizeLimit = 4096 });
+    // Misses cannot displace resolved tags, even when two searches finish out of order.
+    internal static readonly MemoryCacheOptions MissCacheOptions = new() { SizeLimit = 256 };
+    private static readonly MemoryCache _itemTagMisses = new(MissCacheOptions);
 
     internal bool BeforeProfileSwitch { get; init; }
 
@@ -828,7 +831,7 @@ public class BazaarOrderListener : UpdateListener
     internal static async Task<string?> GetTagForName(UpdateArgs args, string itemName)
     {
         // Use the shared special shard mapping before search, matching SkyApi descriptions.
-        var plainName = Regex.Replace(itemName, "§.", "");
+        var plainName = Offer.NormalizeName(Regex.Replace(itemName, "§.", ""));
         if (plainName.EndsWith(" Shard") && Coflnet.Sky.Core.Constants.ShardNames.TryGetValue(plainName[..^6], out var shard))
             return "SHARD_" + shard.ToUpperInvariant();
         if (VerifiedEnchantNames.TryGetValue(plainName, out var verifiedTag))
@@ -842,27 +845,30 @@ public class BazaarOrderListener : UpdateListener
 
         var itemApi = args.GetService<IItemsApi>();
         var key = (itemApi, plainName);
-        if (_itemTagCache.TryGetValue(key, out string? cachedTag))
+        if (ItemTagCache.TryGetValue(key, out string? cachedTag))
             return cachedTag;
+        if (_itemTagMisses.TryGetValue(key, out _))
+            return null;
 
-        var tag = await SearchForTag(args, itemApi, plainName);
-        _itemTagCache.Set(key, tag, new MemoryCacheEntryOptions
+        var results = await itemApi.ItemsSearchTermGetAsync(plainName);
+        if (results == null)
+            return ItemTagCache.Get<string>(key);
+        if (results.Count == 0)
         {
-            Size = 1,
-            AbsoluteExpirationRelativeToNow = tag == null ? TimeSpan.FromMinutes(10) : TimeSpan.FromHours(2),
-        });
+            _itemTagMisses.Set(key, true, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10) });
+            args.GetService<ILogger<BazaarOrderListener>>().LogInformation(
+                "Could not resolve item tag for bazaar item name {itemName}: item search returned no results", plainName);
+            return ItemTagCache.Get<string>(key);
+        }
+
+        var tag = SelectTag(plainName, results);
+        if (!string.IsNullOrWhiteSpace(tag))
+            ItemTagCache.Set(key, tag, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(2) });
         return tag;
     }
 
-    private static async Task<string?> SearchForTag(UpdateArgs args, IItemsApi itemApi, string itemName)
+    private static string? SelectTag(string itemName, List<Items.Client.Model.SearchResult> searchResult)
     {
-        var searchResult = await itemApi.ItemsSearchTermGetAsync(itemName);
-        if (searchResult == null || searchResult.Count == 0)
-        {
-            args.GetService<ILogger<BazaarOrderListener>>().LogInformation(
-                "Could not resolve item tag for bazaar item name {itemName}: item search returned no results", itemName);
-            return null;
-        }
         // Enchanted book display names use roman numerals (e.g. "Karma I") while the search
         // results are named/ranked by tier with the highest level first (e.g. ENCHANTMENT_KARMA_4
         // before _1), so the generic scoring below would always pick the max tier. If a
@@ -880,11 +886,9 @@ public class BazaarOrderListener : UpdateListener
         // https://hypixelskyblock.minecraft.wiki/w/Looting and NotEnoughUpdates-REPO/items/LOOTING_NEW;{6,7}.json
         ["Looting VI"] = "ENCHANTMENT_LOOTING_NEW_6",
         ["Looting VII"] = "ENCHANTMENT_LOOTING_NEW_7",
-        // PlayerState still sees these three truncated names. Before 155a4b4, ParseOfferFromItem
-        // used the longer SELL prefix length for BUY menus and could persist names without their first letter.
-        ["aleontologist I"] = "ENCHANTMENT_PALEONTOLOGIST_1", // https://hypixelskyblock.minecraft.wiki/w/Paleontologist
-        ["ana Vampire IV"] = "ENCHANTMENT_MANA_VAMPIRE_4", // https://hypixelskyblock.minecraft.wiki/w/Vampiric_Vitality
-        ["trong Mana IV"] = "ENCHANTMENT_STRONG_MANA_4", // https://hypixelskyblock.minecraft.wiki/w/Strong_Vitality
+        ["Paleontologist I"] = "ENCHANTMENT_PALEONTOLOGIST_1", // https://hypixelskyblock.minecraft.wiki/w/Paleontologist
+        ["Mana Vampire IV"] = "ENCHANTMENT_MANA_VAMPIRE_4", // https://hypixelskyblock.minecraft.wiki/w/Vampiric_Vitality
+        ["Strong Mana IV"] = "ENCHANTMENT_STRONG_MANA_4", // https://hypixelskyblock.minecraft.wiki/w/Strong_Vitality
     };
 
     /// <summary>Display-name words whose product id differs from the plain uppercased name.</summary>

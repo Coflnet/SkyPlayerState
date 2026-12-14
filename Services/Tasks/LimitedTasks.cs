@@ -104,6 +104,7 @@ public class ExperimentationTableTask : LimitedTask
     protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("enchanting", 10)];
     protected override HashSet<string> DetectionItems => ["GRAND_EXP_BOTTLE", "TITANIC_EXP_BOTTLE", "COLOSSAL_EXP_BOTTLE", "EXPERIMENT_THE_FISH", "METAPHYSICAL_SERUM"];
     protected override List<MethodDrop> FormulaDrops => [new("GRAND_EXP_BOTTLE", 3), new("TITANIC_EXP_BOTTLE", 1)];
+    // The 2026-11-27 audit found purchases among the 500k XP books. Leave them to distinct-player promotion.
     protected override HashSet<string> RareDrops => DeclaredLoot.SuperpairsBooks;
     protected override string Category => "Daily";
     protected override string HowTo => "Place an Experimentation Table on your Private Island (recipe unlocked at Enchanting X). " +

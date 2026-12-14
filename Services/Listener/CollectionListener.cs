@@ -2087,8 +2087,8 @@ public class CollectionListener : UpdateListener
     private void CountUnclassified(TrackedProfitService.Period flush, Dictionary<string, double>? prices)
     {
         PeriodUnclassifiedCounter.Inc();
-        // TaskSessionService keeps login/stale "Unknown" fragments separate from real, unmapped zones.
-        var island = flush.Location == UnknownLocation ? "stale" : Tasks.TaskSessionService.IslandOfZone(flush.Location) ?? "unknown";
+        // "Unknown" includes login, stale locations and parse failures after scoreboard glyph changes.
+        var island = flush.Location == UnknownLocation ? "no_location" : Tasks.TaskSessionService.IslandOfZone(flush.Location) ?? "unknown";
         var seconds = Math.Max(0, (flush.EndTime - flush.StartTime).TotalSeconds);
         PeriodUnclassifiedSecondsCounter.WithLabels(island).Inc(seconds);
         if (prices == null || flush.ItemsCollected == null)
