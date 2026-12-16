@@ -123,36 +123,6 @@ public class CurrentStatResolverTests
         CurrentStatResolver.Resolve(Context(state, null), CoalMining)!.Source.Should().Be(CurrentStatResolver.Tab);
     }
 
-    [TestCase(true, CurrentStatResolver.Tab)]
-    [TestCase(false, CurrentStatResolver.BaseGear)]
-    public void ReadingsThatCoverAllRequiredAndPreferredStatsTakePrecedence(bool tabHasPreferred, string expectedSource)
-    {
-        var live = new Dictionary<string, double> { [Speed] = 1200 };
-        if (tabHasPreferred)
-            live[Fortune] = 100;
-        var state = WithBaseStats(Doing(CoalMining, live));
-
-        CurrentStatResolver.Resolve(Context(state, null), CoalMining, [Speed], [Fortune])!.Source.Should().Be(expectedSource);
-    }
-
-    [Test]
-    public void PartialPreferredCoverageKeepsTheTabReading()
-    {
-        var state = WithBaseStats(Doing(CoalMining, new() { [Speed] = 1200 }));
-
-        CurrentStatResolver.Resolve(Context(state, null), CoalMining, [Speed], [Fortune, GemFortune])!.Source
-            .Should().Be(CurrentStatResolver.Tab);
-    }
-
-    [Test]
-    public void PreferredCoverageCannotDisplaceRequiredCoverage()
-    {
-        var state = WithBaseStats(Doing(CoalMining, new() { [Speed] = 1200, [GemFortune] = 10 }));
-
-        CurrentStatResolver.Resolve(Context(state, null), CoalMining, [Speed, GemFortune], [Fortune])!.Source
-            .Should().Be(CurrentStatResolver.Tab);
-    }
-
     [Test]
     public void ReadingsFromBeforeTheFirstLogin_AreIgnored()
     {

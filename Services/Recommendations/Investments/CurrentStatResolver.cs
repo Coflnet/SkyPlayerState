@@ -34,31 +34,23 @@ public static class CurrentStatResolver
     public static readonly TimeSpan BaseMaxAge = TimeSpan.FromDays(14);
 
     /// <summary>
-    /// The first usable source with all <paramref name="required"/> and <paramref name="preferred"/> stats.
-    /// For crops, prefer the higher observed fortunes to avoid overstating an upgrade.
-    /// Falls back to a source with all required stats, then to the first usable source.
+    /// Prefer a reading covering the required stats. For crops, avoid understating measured fortune.
     /// </summary>
-    public static StatReading? Resolve(RecommendationContext ctx, string task, IReadOnlyCollection<string>? required = null,
-        IReadOnlyCollection<string>? preferred = null)
-        => Resolve(ctx, task, required, preferred, useLowerFortuneOnConflict: false);
-
-    internal static StatReading? Resolve(RecommendationContext ctx, string task, IReadOnlyCollection<string>? required,
-        IReadOnlyCollection<string>? preferred, bool useLowerFortuneOnConflict)
+    public static StatReading? Resolve(RecommendationContext ctx, string task, IReadOnlyCollection<string>? required = null)
     {
         var tab = FromTab(ctx, task);
-        var tabCoversRequired = Covers(tab, required);
         var crop = FarmingCrops.ForTask(task);
-        if (crop == null && tabCoversRequired && Covers(tab, preferred))
+        if (crop == null && tab != null && Covers(tab, required))
             return tab;
         var baseGear = FromBaseAndGear(ctx, task, crop);
         if (crop != null && tab != null && baseGear != null)
-            return FarmingReading(tab, baseGear, crop.FortuneStat, useLowerFortuneOnConflict);
-        if (tab == null || (Covers(baseGear, required) && (!tabCoversRequired || Covers(baseGear, preferred))))
+            return FarmingReading(tab, baseGear, crop.FortuneStat);
+        if (baseGear != null && (tab == null || Covers(baseGear, required)))
             return baseGear;
-        return tab;
+        return tab ?? baseGear;
     }
 
-    private static StatReading? FarmingReading(StatReading tab, StatReading gear, string crop, bool useLowerFortuneOnConflict)
+    private static StatReading? FarmingReading(StatReading tab, StatReading gear, string crop)
     {
         if (!tab.Stats.TryGetValue("Farming Fortune", out var live))
             return WithHigherCrop(gear, tab, crop);
@@ -70,7 +62,7 @@ public static class CurrentStatResolver
         {
             // If each source is higher on a different stat, neither bounds every upgrade.
             if (live != estimated && (live > estimated) != (tabCrop > gearCrop))
-                return useLowerFortuneOnConflict ? WithoutCrop(live < estimated ? tab : gear, crop) : null;
+                return null;
             return tabCrop > gearCrop ? tab : gear;
         }
         if (live != estimated)
@@ -78,14 +70,6 @@ public static class CurrentStatResolver
         if (tabHasCrop != gearHasCrop)
             return tabHasCrop ? tab : gear;
         return tab.SeenAt >= gear.SeenAt ? tab : gear;
-    }
-
-    // The lower universal fortune is enough to rule out a yield gain under both readings.
-    private static StatReading WithoutCrop(StatReading reading, string crop)
-    {
-        var stats = new Dictionary<string, double>(reading.Stats, StringComparer.OrdinalIgnoreCase);
-        stats.Remove(crop);
-        return reading with { Stats = stats };
     }
 
     // A crop-only reading can raise the yield denominator without changing the universal estimate.
@@ -97,8 +81,8 @@ public static class CurrentStatResolver
         return new(stats, Combined, primary.SeenAt < partial.SeenAt ? primary.SeenAt : partial.SeenAt);
     }
 
-    private static bool Covers(StatReading? reading, IReadOnlyCollection<string>? stats)
-        => reading != null && (stats == null || stats.All(s => reading.Stats.ContainsKey(s)));
+    private static bool Covers(StatReading reading, IReadOnlyCollection<string>? required)
+        => required == null || required.All(s => reading.Stats.ContainsKey(s));
 
     private static StatReading? FromTab(RecommendationContext ctx, string task)
     {

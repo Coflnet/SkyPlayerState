@@ -27,6 +27,7 @@ public sealed class StatUpgradeResult
 /// <item>each upgrade setup of the task's gear profile the player does not fully own: its stat totals replace the player's for
 /// the stats the player's reading has (assumption: the setup's researched totals are what the player would reach), the cost is
 /// the purchase price of the missing items, with an estimated resale value when all pieces have matching market quotes.
+/// Crop farming uses only known purchase deltas because setup totals include tool levels already measured.
 /// A setup with a missing untradeable piece is skipped;</item>
 /// <item>mining only: the next mining speed breakpoint, "+N speed is worth X/h" (no item, no cost). Mining speed is a step
 /// function, so a setup that adds speed between breakpoints gets exactly nothing for it, never a positive delta.</item>
@@ -100,8 +101,7 @@ public class GearSetupInvestmentSource : IInvestmentSource
             return null;
         var primary = model.PrimaryStats;
         var crop = model.CropStat;
-        var reading = CurrentStatResolver.Resolve(ctx, target.TaskName, primary, crop == null ? null : [crop],
-            useLowerFortuneOnConflict: crop != null);
+        var reading = CurrentStatResolver.Resolve(ctx, target.TaskName, primary);
         var current = new Dictionary<string, double>(reading?.Stats ?? new Dictionary<string, double>(), StringComparer.OrdinalIgnoreCase);
         var missing = primary.Where(s => !current.ContainsKey(s)).ToList();
         var evaluation = reading != null && missing.Count == 0 ? new StatEvaluation(target, model, reading, current, pricing) : null;
@@ -116,12 +116,16 @@ public class GearSetupInvestmentSource : IInvestmentSource
             var items = setup.Items.Where(i => !OwnsSetupItem(i, pricing, ctx)).ToList();
             if (items.Count == 0 || items.Any(i => !i.Tradeable))
                 continue;
+            // Other farming purchases depend on the active accessory, equipped gear, set bonuses or pet.
+            if (crop != null && items is not [{ ItemTag: "FARMING_TALISMAN" }])
+                continue;
             if (evaluation == null)
                 return RequestFarmingStats(ctx, result, target.TaskName, missing);
-            if (StatsAfter(evaluation, setup) is not { } after)
-                continue;
-            if (crop != null && !after.ContainsKey(crop))
+            if (crop != null && !current.ContainsKey(crop))
                 return RequestFarmingStats(ctx, result, target.TaskName, [crop]);
+            // https://hypixelskyblock.minecraft.wiki/w/Farming_Talisman
+            var after = crop == null ? WithSetupStats(current, setup.Stats)
+                : new Dictionary<string, double>(current, StringComparer.OrdinalIgnoreCase) { ["Farming Fortune"] = current["Farming Fortune"] + 3 };
             if (SetupOption(evaluation, setup, items, after) is { } option)
                 setups.Add(option);
         }
@@ -241,24 +245,14 @@ public class GearSetupInvestmentSource : IInvestmentSource
     private static double? ItemPrice(GearItem item, InvestmentPricing pricing)
         => item.PriceFilters is { Count: > 0 } ? null : pricing.Price(item.ItemTag);
 
-    private static Dictionary<string, double>? StatsAfter(StatEvaluation e, GearSetup setup)
+    /// <summary>The setup's totals for the stats the reading has; stats the reading lacks stay unknown on both sides.</summary>
+    internal static Dictionary<string, double> WithSetupStats(IReadOnlyDictionary<string, double> current, IReadOnlyDictionary<string, double>? setup)
     {
-        var crop = e.Model.CropStat;
-        var after = new Dictionary<string, double>(e.Current, StringComparer.OrdinalIgnoreCase);
-        foreach (var (stat, value) in setup.Stats)
-            if (stat != crop && after.ContainsKey(stat) && double.IsFinite(value))
+        var after = new Dictionary<string, double>(current, StringComparer.OrdinalIgnoreCase);
+        foreach (var (stat, value) in setup ?? new Dictionary<string, double>())
+            if (after.ContainsKey(stat) && double.IsFinite(value))
                 after[stat] = value;
-        if (crop == null || e.Model.Profile.Model.GetString("fortuneStat") is not { } fortune)
-            return after;
-
-        // Crop bindings fold crop bonuses into Farming Fortune. Keep the observed crop total
-        // and use the setup's full universal fortune, including accessories.
-        var raw = e.Model.Profile.Profile.Setups.FirstOrDefault(s => s.Id == setup.Id);
-        if (raw?.Stats.TryGetValue(fortune, out var universal) != true)
-            return null;
-        after[fortune] = universal;
-        // A missing crop total only matters if the purchase could improve yield.
-        return after.ContainsKey(crop) || after[fortune] > e.Current[fortune] ? after : null;
+        return after;
     }
 
     private static Dictionary<string, double> StatDelta(IReadOnlyDictionary<string, double> current, IReadOnlyDictionary<string, double> after)

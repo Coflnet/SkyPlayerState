@@ -433,21 +433,6 @@ public class GearSetupInvestmentSourceCatalogTests
         return result.Options.Should().ContainSingle(o => o.Id.EndsWith(":" + tier)).Which;
     }
 
-    [Test]
-    public async Task FarmingKeepsOtherResolvedStats()
-    {
-        var profile = GearFixtures.Mutable(GearFixtures.Fortune);
-        profile["bindings"]![1]!["statOverrides"]!["endgame"]!["Magic Find"] = 45;
-        const string task = "Carrot Farming";
-        var ctx = Context(Doing(task, new() { ["Farming Fortune"] = 100, ["Carrot Fortune"] = 50, ["Magic Find"] = 5 }), TaskSource(Estimate(task: task)));
-        var source = new GearSetupInvestmentSource(GearFixtures.Catalog(profile.ToJsonString()));
-
-        var endgame = (await source.Evaluate(ctx, default)).Options.Single(o => o.Id.EndsWith(":endgame"));
-
-        endgame.StatDelta.Should().Contain("Farming Fortune", 100);
-        endgame.StatDelta.Should().Contain("Magic Find", 40);
-    }
-
     // Expected totals come from the Birch and Mithril bindings in profiles/foraging.json and profiles/mining-ore.json.
     [Test]
     public async Task BirchEndgame_UsesParkFortune()
@@ -474,7 +459,7 @@ public class GearSetupInvestmentSourceCatalogTests
         });
     }
 
-    private static RecommendationContext WheatPlayer(Dictionary<string, double> live, string tier = "endgame", string missingSlot = "helmet")
+    private static RecommendationContext WheatPlayer(Dictionary<string, double> live, string tier = "endgame", string missingSlot = "talisman")
     {
         GearProfileCatalog.Embedded.TryGet(Wheat, out var bound).Should().BeTrue();
         var setup = GearBindingResolver.Resolve(bound.Profile, bound.Binding).Setups.Single(s => s.Id == tier);
@@ -482,56 +467,52 @@ public class GearSetupInvestmentSourceCatalogTests
         return Player(Wheat, live, owned.Select(i => i.ItemTag).ToArray());
     }
 
-    [TestCase("budget", "MELON_HELMET", "FARMING_TALISMAN", 815)]
-    [TestCase("mid", "SQUASH_HELMET", "SQUASH_RING", 893)]
-    [TestCase("endgame", "HELIANTHUS_HELMET", "HELIANTHUS_RELIC", 1038)]
-    public async Task GearUpgrade_KeepsAccessoryBuyStepAndUniversalTarget(string tier, string helmet, string accessory, int target)
+    [TestCase("budget", 872)]
+    [TestCase("mid", 1030)]
+    [TestCase("endgame", 1235)]
+    [TestCase("endgame", 1037)]
+    [TestCase("endgame", 1038)]
+    [TestCase("endgame", 700)]
+    public async Task FarmingTalisman_AddsThreeRegardlessOfSetupEstimate(string tier, int fortune)
     {
-        var ctx = WheatPlayer(new() { ["Farming Fortune"] = 700, ["Wheat Fortune"] = 300 }, tier);
-        (await ctx.TaskParams()).OwnedItemTags.Remove(accessory);
+        var ctx = WheatPlayer(new() { ["Farming Fortune"] = fortune, ["Wheat Fortune"] = 116 }, tier);
 
-        var advice = (await new StatUpgradeProvider(new()).Evaluate(ctx, default)).Should().ContainSingle().Which;
+        var option = await OptionFor(ctx, tier);
 
-        advice.Steps.Select(s => s.Purchase?.Tag).Should().Equal(helmet, accessory);
-        advice.Value!.CoinsPerHour.Should().BeApproximately(Rate * (target - 700) / 1100, 1);
+        option.Items.Select(i => i.ItemTag).Should().Equal("FARMING_TALISMAN");
+        option.StatDelta.Should().BeEquivalentTo(new Dictionary<string, double> { ["Farming Fortune"] = 3 });
+        option.DeltaCoinsPerHour.Should().BeApproximately(Rate * 3 / (100 + fortune + 116), 1);
     }
 
-    [TestCase("budget", "talisman", "FARMING_TALISMAN")]
-    [TestCase("mid", "accessory", "SQUASH_RING")]
-    [TestCase("endgame", "accessory", "HELIANTHUS_RELIC")]
-    public async Task OnlyAccessoryMissing_OffersPurchase(string tier, string slot, string accessory)
+    [TestCase("mid", "accessory", 893, 116)]
+    [TestCase("mid", "accessory", 700, 116)]
+    [TestCase("endgame", "necklace", 1231, 320)]
+    [TestCase("endgame", "necklace", 1031, 320)]
+    [TestCase("endgame", "accessory", 1000, 320)]
+    [TestCase("endgame", "helmet", 955, 320)]
+    [TestCase("endgame", "pet", 955, 320)]
+    public async Task UnknownReplacement_SkipsEntirePurchase(string tier, string slot, int fortune, int crop)
     {
-        var ctx = WheatPlayer(new() { ["Farming Fortune"] = 700, ["Wheat Fortune"] = 300 }, tier, slot);
+        var ctx = WheatPlayer(new() { ["Farming Fortune"] = fortune, ["Wheat Fortune"] = crop }, tier, slot);
+        if (slot == "pet")
+            ctx.Info.Pets = [];
 
-        var advice = (await new StatUpgradeProvider(new()).Evaluate(ctx, default)).Should().ContainSingle().Which;
+        var source = new GearSetupInvestmentSource();
+        (await source.Evaluate(ctx, default)).Options.Should().BeEmpty();
 
-        advice.Steps.Should().ContainSingle().Which.Purchase!.Tag.Should().Be(accessory);
+        (await ctx.TaskParams()).OwnedItemTags.Remove("FARMING_TALISMAN");
+        (await source.Evaluate(ctx, default)).Options.Should().BeEmpty();
     }
 
     [Test]
-    public async Task OwnedAccessories_DoNotSuppressBlossomNecklaceUpgrade()
+    public void WheatGain_CountsMeasuredToolFortuneOnce()
     {
-        var ctx = WheatPlayer(new() { ["Farming Fortune"] = 1031, ["Wheat Fortune"] = 320 }, missingSlot: "necklace");
+        GearProfileCatalog.Embedded.TryGet(Wheat, out var bound).Should().BeTrue();
+        var model = StatUpgradeModel.For(GearBindingResolver.Resolve(bound.Profile, bound.Binding), RevenueShares.Unknown)!;
+        var current = new Dictionary<string, double> { ["Farming Fortune"] = 1000, ["Wheat Fortune"] = 320 };
+        var after = new Dictionary<string, double>(current) { ["Farming Fortune"] = 1038 };
 
-        var option = await OptionFor(ctx, "endgame");
-
-        option.Items.Select(i => i.ItemTag).Should().Equal("BLOSSOM_NECKLACE");
-        option.StatDelta.Should().BeEquivalentTo(new Dictionary<string, double> { ["Farming Fortune"] = 7 });
-        option.DeltaCoinsPerHour.Should().BeApproximately(Rate * 7 / 1451, 1);
-    }
-
-    [TestCase(320)]
-    [TestCase(100)]
-    public async Task WheatUpgrade_PreservesOwnedToolCropFortune(int crop)
-    {
-        var ctx = WheatPlayer(new() { ["Farming Fortune"] = 955, ["Wheat Fortune"] = crop });
-
-        var option = await OptionFor(ctx, "endgame");
-
-        option.Items.Select(i => i.ItemTag).Should().Equal("HELIANTHUS_HELMET");
-        option.DeltaCoinsPerHour.Should().BeApproximately(Rate * 83 / (1055 + crop), 1);
-        option.StatDelta.Should().Contain("Farming Fortune", 83);
-        option.StatDelta.Should().NotContainKey("Wheat Fortune");
+        model.Gain(Rate, current, after).Should().BeApproximately(26_761, 1);
     }
 
     private static void AddWheatBaseAndGear(RecommendationContext ctx)
@@ -555,7 +536,7 @@ public class GearSetupInvestmentSourceCatalogTests
 
         var option = await OptionFor(ctx, "endgame");
 
-        option.DeltaCoinsPerHour.Should().BeApproximately(Rate * 83 / 1375, 1);
+        option.DeltaCoinsPerHour.Should().BeApproximately(Rate * 3 / 1375, 1);
     }
 
     [TestCase("Wheat Fortune")]
@@ -607,16 +588,6 @@ public class GearSetupInvestmentSourceCatalogTests
     }
 
     [Test]
-    public async Task UnprofitableHelmet_DoesNotPromptForMissingCrop()
-    {
-        var ctx = WheatPlayer(new() { ["Farming Fortune"] = 1038 });
-
-        var advice = await new StatUpgradeProvider(new()).Evaluate(ctx, default);
-
-        advice.Should().BeEmpty();
-    }
-
-    [Test]
     public async Task CompleteBaseAndGear_FillsInWhenTabFortuneAgrees()
     {
         var ctx = WheatPlayer(new() { ["Farming Fortune"] = 955 });
@@ -624,12 +595,12 @@ public class GearSetupInvestmentSourceCatalogTests
 
         var option = await OptionFor(ctx, "endgame");
 
-        option.DeltaCoinsPerHour.Should().BeApproximately(Rate * 83 / 1375, 1);
+        option.DeltaCoinsPerHour.Should().BeApproximately(Rate * 3 / 1375, 1);
         option.DataSeenAt.Should().Be(ctx.Info.BaseStats!.At);
     }
 
     [Test]
-    public async Task OlderCompleteReading_CannotUndercutLiveFortune()
+    public async Task HigherLiveFortune_StillNeedsCropReading()
     {
         var ctx = WheatPlayer(new() { ["Farming Fortune"] = 1050 });
         AddWheatBaseAndGear(ctx);
@@ -637,7 +608,7 @@ public class GearSetupInvestmentSourceCatalogTests
         var result = await new GearSetupInvestmentSource().Evaluate(ctx, default);
 
         result.Options.Should().BeEmpty();
-        result.MissingStats.Should().BeEmpty();
+        result.MissingStats.Should().ContainSingle().Which.Stats.Should().Equal("Wheat Fortune");
     }
 
     [TestCase(900, 320)]
@@ -649,7 +620,7 @@ public class GearSetupInvestmentSourceCatalogTests
 
         var option = await OptionFor(ctx, "endgame");
 
-        option.DeltaCoinsPerHour.Should().BeApproximately(Rate * 83 / 1375, 1);
+        option.DeltaCoinsPerHour.Should().BeApproximately(Rate * 3 / 1375, 1);
     }
 
     [Test]
@@ -664,23 +635,6 @@ public class GearSetupInvestmentSourceCatalogTests
         result.MissingStats.Should().ContainSingle();
     }
 
-    [TestCase(1050, 200, 1040, false)]
-    [TestCase(1050, 200, 955, true)]
-    [TestCase(955, 400, 1040, true)]
-    public async Task OpposingFortunes_OnlyPromptForPotentialHelmetGain(int tab, int crop, int gear, bool prompt)
-    {
-        var ctx = WheatPlayer(new() { ["Farming Fortune"] = tab, ["Wheat Fortune"] = crop });
-        AddWheatBaseAndGear(ctx);
-        ctx.Info.BaseStats!.Stats["Farming Fortune"] = gear - 60; // Hoe lore
-
-        var advice = await new StatUpgradeProvider(new()).Evaluate(ctx, default);
-
-        if (prompt)
-            advice.Should().ContainSingle(r => r.OnClick == StatUpgradeProvider.StatsCommand);
-        else
-            advice.Should().BeEmpty();
-    }
-
     [Test]
     public async Task MatchingCompleteReadings_UseTheMostRecentSource()
     {
@@ -691,51 +645,5 @@ public class GearSetupInvestmentSourceCatalogTests
         var option = await OptionFor(ctx, "endgame");
 
         option.DataSeenAt.Should().Be(Now);
-    }
-
-    [Test]
-    public void FarmingOverrides_OnlyAddDocumentedCropParts()
-    {
-        const string fortune = "Farming Fortune";
-        var profile = GearProfileCatalog.Embedded.Profiles.Single(p => p.Id == "farming");
-        var raw = profile.Setups.ToDictionary(s => s.Id, s => s.Stats[fortune]);
-        raw.Should().BeEquivalentTo(new Dictionary<string, double> { ["budget"] = 815, ["mid"] = 893, ["endgame"] = 1038 });
-        foreach (var binding in profile.Bindings)
-        {
-            var ring = binding.ItemOverrides!.GetValueOrDefault("mid:accessory")?.ItemTag == "SQUASH_RING" ? 20 : 0;
-            var parts = binding.StatOverrides!.ToDictionary(k => k.Key, k => k.Value[fortune] - raw[k.Key]);
-            parts.Should().BeEquivalentTo(new Dictionary<string, double>
-            {
-                ["budget"] = 60, ["mid"] = 120 + ring, ["endgame"] = 200
-            }, binding.Task);
-        }
-    }
-
-    [Test]
-    public async Task MissingRawFortune_SkipsCombinedOverride()
-    {
-        var catalog = GearFixtures.Catalog(GearFixtures.Fortune);
-        catalog.Profiles.Single().Setups.Single(s => s.Id == "endgame").Stats.Remove("Farming Fortune");
-        var ctx = Player("Carrot Farming", new() { ["Farming Fortune"] = 100, ["Carrot Fortune"] = 50 });
-
-        var result = await new GearSetupInvestmentSource(catalog).Evaluate(ctx, default);
-
-        result.Options.Should().Contain(o => o.Id.EndsWith(":mid")).And.NotContain(o => o.Id.EndsWith(":endgame"));
-    }
-
-    [TestCase("helmet")]
-    [TestCase("accessory")]
-    public async Task MissingCrop_RequestsStatsInsteadOfRankingInflatedGain(string missingSlot)
-    {
-        var ctx = WheatPlayer(new() { ["Farming Fortune"] = 700 }, "mid", missingSlot);
-        var source = new GearSetupInvestmentSource();
-
-        var result = await source.Evaluate(ctx, default);
-
-        result.Options.Should().BeEmpty();
-        result.MissingStats.Should().ContainSingle().Which.Stats.Should().Equal("Wheat Fortune");
-        ctx.Info.LiveStats!["Wheat Fortune"] = 300;
-        var option = await OptionFor(ctx, "mid");
-        option.DeltaCoinsPerHour.Should().BeApproximately(Rate * 193 / 1100, 1);
     }
 }
