@@ -156,10 +156,12 @@ public class GearSetupInvestmentSource : IInvestmentSource
         var (gain, clamped) = SetupGain(e, after);
         if (!double.IsFinite(gain) || gain < MinGain)
             return null;
-        // Keep the existing purchase gate. Above the universal setup estimate we cannot price
-        // individual replacements from totals alone, so retain the original estimate there.
-        if (FarmingEstimate(e, setup, missing, after) is { Gain: >= MinGain } farming)
-            (after, gain, clamped) = farming;
+        // Keep the purchase gate above, but never fall back to the bound tool bonus for valuation.
+        if (FarmingEstimate(e, setup, after) is { } farming)
+            (gain, clamped) = farming;
+        var known = gain >= MinGain;
+        if (!known)
+            after = [];
         var prices = missing.Select(i => ItemPrice(i, e.Pricing)).ToList();
         var unknownStats = (setup.Stats?.Keys ?? Enumerable.Empty<string>()).Where(s => e.Model.ModelStats.Contains(s, StringComparer.OrdinalIgnoreCase) && !e.Current.ContainsKey(s)).ToList();
         return new SetupInvestment(new InvestmentOption
@@ -171,16 +173,15 @@ public class GearSetupInvestmentSource : IInvestmentSource
             Items = missing.Select((item, i) => SetupItem(item, prices[i], e.Pricing)).ToList(),
             StatDelta = StatDelta(e.Current, after),
             Cost = InvestmentPricing.Total(prices),
-            DeltaCoinsPerHour = gain,
+            DeltaCoinsPerHour = known ? gain : null,
             ActiveHoursPerWeek = e.ActiveHoursPerWeek,
-            Confidence = Confidence(e, clamped || unknownStats.Count > 0 || e.Pricing.Incomplete),
+            Confidence = Confidence(e, !known || clamped || unknownStats.Count > 0 || e.Pricing.Incomplete),
             Basis = e.Basis,
             DataSeenAt = e.Reading.SeenAt
         }, missing);
     }
 
-    private static (Dictionary<string, double> After, double Gain, bool Clamped)? FarmingEstimate(
-        StatEvaluation e, GearSetup setup, List<GearItem> missing, Dictionary<string, double> after)
+    private static (double Gain, bool Clamped)? FarmingEstimate(StatEvaluation e, GearSetup setup, Dictionary<string, double> after)
     {
         const string fortune = "Farming Fortune";
         var profile = e.Model.Profile.Profile;
@@ -192,13 +193,12 @@ public class GearSetupInvestmentSource : IInvestmentSource
         // Keep the measured crop bonus on both sides and use the unbound universal total.
         // https://hypixelskyblock.minecraft.wiki/w/Crop_Fortune#Mechanics
         var universal = profile.Setups.Single(s => s.Id == setup.Id).Stats[fortune];
-        var ring = missing.Any(i => i.ItemTag == "SQUASH_RING") ? 20 : 0; // https://hypixelskyblock.minecraft.wiki/w/Squash_Ring
+        // The active accessory tier is unknown, so credit no extra crop fortune for a Squash Ring.
         var current = new Dictionary<string, double>(e.Current, e.Current.Comparer) { [fortune] = e.Current[fortune] + measured };
-        var result = new Dictionary<string, double>(after, after.Comparer) { [fortune] = universal + measured + ring };
-        var (gain, clamped) = SetupGain(e with { Current = current }, result);
-        result[fortune] = universal;
-        result[crop.FortuneStat] = measured + ring;
-        return (result, gain, clamped);
+        after[fortune] = universal + measured;
+        var estimate = SetupGain(e with { Current = current }, after);
+        after[fortune] = universal;
+        return estimate;
     }
 
     private static bool OwnsSetupItem(GearItem item, InvestmentPricing pricing, RecommendationContext ctx)
@@ -265,8 +265,8 @@ public class GearSetupInvestmentSource : IInvestmentSource
     {
         var changes = after.Where(a => a.Value != e.Current.GetValueOrDefault(a.Key))
             .Select(a => $"{a.Key} {Number(e.Current[a.Key])} → {Number(a.Value)}");
-        var text = $"Stat model ({e.Model.Kind}) at your {SourceText(e.Reading)}: {string.Join(", ", changes)}. "
-            + $"Gear needed: {string.Join(", ", missing.Select(i => i.Name))}.";
+        var text = after.Count == 0 ? "" : $"Stat model ({e.Model.Kind}) at your {SourceText(e.Reading)}: {string.Join(", ", changes)}. ";
+        text += $"Gear needed: {string.Join(", ", missing.Select(i => i.Name))}.";
         if (e.Pricing.Incomplete)
             text += " Check unopened storage before buying. The estimate includes gear we haven’t seen.";
         if (missing.Any(i => i.PriceFilters is not { Count: > 0 }))

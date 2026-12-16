@@ -88,7 +88,9 @@ public static class InvestmentRecommendations
 
     private static string Summary(InvestmentOption option, Payback payback)
     {
-        var gain = $"+{PassiveBudget.Coins(option.DeltaCoinsPerHour ?? 0)}/h while doing {option.TaskName}.";
+        var gain = option.DeltaCoinsPerHour is { } coins
+            ? $"+{PassiveBudget.Coins(coins)}/h while doing {option.TaskName}."
+            : "Gain unknown.";
         return $"{option.Summary} {gain} {PaybackText(option, payback)}".Trim();
     }
 

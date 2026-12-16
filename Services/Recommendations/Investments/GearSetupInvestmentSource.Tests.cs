@@ -446,6 +446,42 @@ public class FarmingSetupTests
         option.StatDelta.Should().Contain(Farming, crop.HasValue ? 38 : 238);
     }
 
+    [Test]
+    public async Task ReachingUniversalTarget_KeepsPurchaseWithoutGainCliff()
+    {
+        const string relic = "HELIANTHUS_RELIC";
+        var items = Setups(Wheat).Last().Items;
+        var below = await Purchase(Player(Wheat, items, relic, 1037, 320), relic);
+        below.DeltaCoinsPerHour.Should().BeApproximately(Rate / 1457, 1);
+        var atTarget = await Purchase(Player(Wheat, items, relic, 1038, 320), relic);
+        atTarget.DeltaCoinsPerHour.Should().BeNull();
+        atTarget.Cost = 1_000_000;
+        PaybackCalculator.Of(atTarget).Should().Be(Payback.None);
+    }
+
+    [Test]
+    public async Task UnknownGain_RanksAfterKnownAndIsLabelledUnknown()
+    {
+        var ctx = Player(Wheat, Setups(Wheat).SelectMany(s => s.Items), Talisman, 893, 320);
+        var advice = await new StatUpgradeProvider(new GearSetupInvestmentSource()).Evaluate(ctx, default);
+        advice.First().Id.Should().EndWith(":endgame");
+        var mid = RecommendationPlanBuilder.SortInvestments(advice).Last();
+        mid.Id.Should().EndWith(":mid");
+        mid.Value.CoinsPerHour.Should().BeNull();
+        mid.Summary.Should().Contain("Gain unknown").And.NotContain("+0/h");
+    }
+
+    [Test]
+    public async Task SquashRing_DoesNotAssumeAnActiveAccessoryTier()
+    {
+        const string ring = "SQUASH_RING";
+        var ctx = Player(Wheat, Setups(Wheat).Single(s => s.Id == "mid").Items, ring, 893, 320);
+        var option = await Purchase(ctx, ring);
+        option.StatDelta.Should().NotContainKey("Wheat Fortune");
+        option.Summary.Should().NotContain("Wheat Fortune");
+        option.DeltaCoinsPerHour.Should().BeNull();
+    }
+
     [TestCase("budget", 130)]
     [TestCase("mid", 136)]
     [TestCase("endgame", 143)]
@@ -464,8 +500,7 @@ public class FarmingSetupTests
                 var option = await Purchase(ctx, item.ItemTag);
                 option.Id.Should().Be($"upgrade_stat:{crop.Task}:{tier}");
                 option.DeltaCoinsPerHour.Should().BeLessThanOrEqualTo(mainGain + 1e-6);
-                var ring = item.ItemTag == "SQUASH_RING" ? 20 : 0;
-                option.DeltaCoinsPerHour.Should().BeApproximately(Rate * (universal + ring - 700) / 916, 1);
+                option.DeltaCoinsPerHour.Should().BeApproximately(Rate * (universal - 700) / 916, 1);
                 count++;
             }
         }
