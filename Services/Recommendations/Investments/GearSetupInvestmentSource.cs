@@ -27,6 +27,7 @@ public sealed class StatUpgradeResult
 /// <item>each upgrade setup of the task's gear profile the player does not fully own: its stat totals replace the player's for
 /// the stats the player's reading has (assumption: the setup's researched totals are what the player would reach), the cost is
 /// the purchase price of the missing items, with an estimated resale value when all pieces have matching market quotes.
+/// Crop farming uses only known purchase deltas because setup totals include tool levels already measured.
 /// A setup with a missing untradeable piece is skipped;</item>
 /// <item>mining only: the next mining speed breakpoint, "+N speed is worth X/h" (no item, no cost). Mining speed is a step
 /// function, so a setup that adds speed between breakpoints gets exactly nothing for it, never a positive delta.</item>
@@ -98,19 +99,46 @@ public class GearSetupInvestmentSource : IInvestmentSource
         var model = ModelOf(target);
         if (model == null)
             return null;
-        var reading = CurrentStatResolver.Resolve(ctx, target.TaskName, model.PrimaryStats);
+        var primary = model.PrimaryStats;
+        var crop = model.CropStat;
+        var reading = CurrentStatResolver.Resolve(ctx, target.TaskName, primary);
         var current = new Dictionary<string, double>(reading?.Stats ?? new Dictionary<string, double>(), StringComparer.OrdinalIgnoreCase);
-        var missing = model.PrimaryStats.Where(s => !current.ContainsKey(s)).ToList();
-        if (reading == null || missing.Count > 0)
+        var missing = primary.Where(s => !current.ContainsKey(s)).ToList();
+        var evaluation = reading != null && missing.Count == 0 ? new StatEvaluation(target, model, reading, current, pricing) : null;
+        if (evaluation == null && crop == null)
         {
             result.MissingStats.Add(new MissingStats(target.TaskName, missing));
             return null;
         }
-        var evaluation = new StatEvaluation(target, model, reading, current, pricing);
-        var setups = (model.Profile.Setups ?? [])
-            .Where(s => s.MeetsKnownSkillLevels(levels))
-            .Select(s => SetupOption(evaluation, s, ctx)).OfType<SetupInvestment>().ToList();
-        return new TargetOptions(setups, BreakpointOption(evaluation));
+        var setups = new List<SetupInvestment>();
+        foreach (var setup in model.Profile.Setups.Where(s => s.MeetsKnownSkillLevels(levels)))
+        {
+            var items = setup.Items.Where(i => !OwnsSetupItem(i, pricing, ctx)).ToList();
+            if (items.Count == 0 || items.Any(i => !i.Tradeable))
+                continue;
+            // Other farming purchases depend on the active accessory, equipped gear, set bonuses or pet.
+            if (crop != null && items is not [{ ItemTag: "FARMING_TALISMAN" }])
+                continue;
+            if (evaluation == null)
+                return RequestFarmingStats(ctx, result, target.TaskName, missing);
+            if (crop != null && !current.ContainsKey(crop))
+                return RequestFarmingStats(ctx, result, target.TaskName, [crop]);
+            // https://hypixelskyblock.minecraft.wiki/w/Farming_Talisman
+            var after = crop == null ? WithSetupStats(current, setup.Stats)
+                : new Dictionary<string, double>(current, StringComparer.OrdinalIgnoreCase) { ["Farming Fortune"] = current["Farming Fortune"] + 3 };
+            if (SetupOption(evaluation, setup, items, after) is { } option)
+                setups.Add(option);
+        }
+        return evaluation == null ? null : new TargetOptions(setups, BreakpointOption(evaluation));
+    }
+
+    private static TargetOptions? RequestFarmingStats(RecommendationContext ctx, StatUpgradeResult result, string task, IReadOnlyList<string> missing)
+    {
+        // A fresh menu read may omit the crop or disagree with the live tab. Reopening it won't help.
+        var menu = ctx.Info?.BaseStats;
+        if (menu?.ProfileId != ctx.ProfileId || !CurrentStatResolver.IsUsable(ctx, menu.At, CurrentStatResolver.TabMaxAge))
+            result.MissingStats.Add(new MissingStats(task, missing));
+        return null;
     }
 
     private sealed record TargetOptions(List<SetupInvestment> Setups, InvestmentOption? Breakpoint);
@@ -145,19 +173,14 @@ public class GearSetupInvestmentSource : IInvestmentSource
 
     // ── setups ──
 
-    private static SetupInvestment? SetupOption(StatEvaluation e, GearSetup setup, RecommendationContext ctx)
+    private static SetupInvestment? SetupOption(StatEvaluation e, GearSetup setup, List<GearItem> missing, Dictionary<string, double> after)
     {
-        var missing = (setup.Items ?? []).Where(i => !OwnsSetupItem(i, e.Pricing, ctx)).ToList();
-        // nothing to buy is no investment; an untradeable piece (crafted, upgraded) cannot be bought, and leaving it out
-        // while keeping the setup's stats would credit its stats to the pieces that can
-        if (missing.Count == 0 || missing.Any(i => !i.Tradeable))
-            return null;
-        var after = WithSetupStats(e.Current, setup.Stats);
         var (gain, clamped) = SetupGain(e, after);
         if (!double.IsFinite(gain) || gain < MinGain)
             return null;
         var prices = missing.Select(i => ItemPrice(i, e.Pricing)).ToList();
-        var unknownStats = (setup.Stats?.Keys ?? Enumerable.Empty<string>()).Where(s => e.Model.ModelStats.Contains(s, StringComparer.OrdinalIgnoreCase) && !e.Current.ContainsKey(s)).ToList();
+        var modelStats = e.Model.ModelStats;
+        var unknownStats = setup.Stats.Keys.Where(s => modelStats.Contains(s, StringComparer.OrdinalIgnoreCase) && !e.Current.ContainsKey(s)).ToList();
         return new SetupInvestment(new InvestmentOption
         {
             Id = InvestmentIds.Bounded($"{StatUpgradeProvider.Kind}:{e.Target.TaskName}:", setup.Id),
@@ -310,7 +333,12 @@ public class GearSetupInvestmentSource : IInvestmentSource
     }
 
     private static string SourceText(StatReading reading)
-        => reading.Source == CurrentStatResolver.Tab ? "tab list stats" : "stats (Stats & Equipment plus your gear)";
+        => reading.Source switch
+        {
+            CurrentStatResolver.Tab => "tab list stats",
+            CurrentStatResolver.Combined => "tab and gear stats",
+            _ => "stats (Stats & Equipment plus your gear)"
+        };
 
     internal static string Number(double value) => value.ToString("#,0.##", CultureInfo.InvariantCulture);
 }

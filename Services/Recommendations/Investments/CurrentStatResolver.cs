@@ -29,22 +29,56 @@ public static class CurrentStatResolver
 {
     public const string Tab = "tab";
     public const string BaseGear = GearObservationBuilder.StatsBaseGear;
+    internal const string Combined = "tab+gear";
     public static readonly TimeSpan TabMaxAge = TimeSpan.FromMinutes(30);
     public static readonly TimeSpan BaseMaxAge = TimeSpan.FromDays(14);
 
     /// <summary>
-    /// The first usable source that has every stat of <paramref name="required"/> (the tab widget only shows the stats the
-    /// player picked, so a tab reading without one falls back to the base stats); otherwise the first usable one.
+    /// Prefer a reading covering the required stats. For crops, avoid understating measured fortune.
     /// </summary>
     public static StatReading? Resolve(RecommendationContext ctx, string task, IReadOnlyCollection<string>? required = null)
     {
         var tab = FromTab(ctx, task);
-        if (tab != null && Covers(tab, required))
+        var crop = FarmingCrops.ForTask(task);
+        if (crop == null && tab != null && Covers(tab, required))
             return tab;
-        var baseGear = FromBaseAndGear(ctx, task);
+        var baseGear = FromBaseAndGear(ctx, task, crop);
+        if (crop != null && tab != null && baseGear != null)
+            return FarmingReading(tab, baseGear, crop.FortuneStat);
         if (baseGear != null && (tab == null || Covers(baseGear, required)))
             return baseGear;
         return tab ?? baseGear;
+    }
+
+    private static StatReading? FarmingReading(StatReading tab, StatReading gear, string crop)
+    {
+        if (!tab.Stats.TryGetValue("Farming Fortune", out var live))
+            return WithHigherCrop(gear, tab, crop);
+        if (!gear.Stats.TryGetValue("Farming Fortune", out var estimated))
+            return WithHigherCrop(tab, gear, crop);
+        var tabHasCrop = tab.Stats.TryGetValue(crop, out var tabCrop);
+        var gearHasCrop = gear.Stats.TryGetValue(crop, out var gearCrop);
+        if (tabHasCrop && gearHasCrop && tabCrop != gearCrop)
+        {
+            // If each source is higher on a different stat, neither bounds every upgrade.
+            if (live != estimated && (live > estimated) != (tabCrop > gearCrop))
+                return null;
+            return tabCrop > gearCrop ? tab : gear;
+        }
+        if (live != estimated)
+            return live > estimated ? tab : gear;
+        if (tabHasCrop != gearHasCrop)
+            return tabHasCrop ? tab : gear;
+        return tab.SeenAt >= gear.SeenAt ? tab : gear;
+    }
+
+    // A crop-only reading can raise the yield denominator without changing the universal estimate.
+    private static StatReading WithHigherCrop(StatReading primary, StatReading partial, string crop)
+    {
+        if (!partial.Stats.TryGetValue(crop, out var value) || primary.Stats.TryGetValue(crop, out var known) && known >= value)
+            return primary;
+        var stats = new Dictionary<string, double>(primary.Stats, StringComparer.OrdinalIgnoreCase) { [crop] = value };
+        return new(stats, Combined, primary.SeenAt < partial.SeenAt ? primary.SeenAt : partial.SeenAt);
     }
 
     private static bool Covers(StatReading reading, IReadOnlyCollection<string>? required)
@@ -59,7 +93,7 @@ public static class CurrentStatResolver
         return stats.Count == 0 ? null : new StatReading(new Dictionary<string, double>(stats, StringComparer.OrdinalIgnoreCase), Tab, info.LiveStatsAt);
     }
 
-    private static StatReading? FromBaseAndGear(RecommendationContext ctx, string task)
+    private static StatReading? FromBaseAndGear(RecommendationContext ctx, string task, FarmingCrops.Crop? crop)
     {
         var info = ctx.Info;
         var reading = info?.BaseStats;
@@ -70,6 +104,11 @@ public static class CurrentStatResolver
         if (gear == null || !IsComplete(info.CurrentGear!, gear))
             return null;
         var stats = GearBaseStats.Effective(reading, gear, CategoryOf(task), task, out _);
+        // Effective also includes lore-only contributions. Only menu totals have a known base.
+        if (crop != null && !reading.Stats.ContainsKey(crop.FortuneStat))
+            stats.Remove(crop.FortuneStat);
+        if (crop != null && !reading.Stats.ContainsKey("Farming Fortune"))
+            stats.Remove("Farming Fortune");
         var seenAt = reading.At < gear.ArmorAt ? reading.At : gear.ArmorAt;
         return stats.Count == 0 ? null : new StatReading(new Dictionary<string, double>(stats, StringComparer.OrdinalIgnoreCase), BaseGear, seenAt);
     }

@@ -91,6 +91,18 @@ public class StatUpgradeModelTests
     }
 
     [Test]
+    public void FarmingCaps_ApplyToEachStatBeforeAddingCropFortune()
+    {
+        var profile = Profile(GearFixtures.Fortune, "Wheat Farming");
+        var capped = profile.Profile with { StatCaps = new() { ["Farming Fortune"] = 150, ["Wheat Fortune"] = 60 } };
+        var model = StatUpgradeModel.For(profile with { Profile = capped }, RevenueShares.Unknown)!;
+        var current = new Dictionary<string, double> { ["Farming Fortune"] = 100, ["Wheat Fortune"] = 50 };
+        var after = new Dictionary<string, double> { ["Farming Fortune"] = 200, ["Wheat Fortune"] = 75 };
+
+        model.Gain(Rate, current, after).Should().BeApproximately(Rate * 60 / 250, 1);
+    }
+
+    [Test]
     public void FishingModel_NeedsBothStats_AndRespectsTheStatCap()
     {
         var model = StatUpgradeModel.For(Profile(GearFixtures.Fishing, "Water Fishing"), RevenueShares.Unknown)!;
