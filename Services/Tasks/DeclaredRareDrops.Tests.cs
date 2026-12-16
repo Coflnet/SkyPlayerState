@@ -103,6 +103,9 @@ public class DeclaredRareDropsTests
     [TestCase("Crystal Nucleus", "JADERALD")]
     [TestCase("Crystal Nucleus", "PRECIOUS_PEARL")]
     [TestCase("Experimentation Table", "ENCHANTMENT_GROWTH_6")]
+    [TestCase("Experimentation Table", "ENCHANTMENT_GIANT_KILLER_6")]
+    [TestCase("Experimentation Table", "ENCHANTMENT_LIFE_STEAL_4")]
+    [TestCase("Experimentation Table", "ENCHANTMENT_VENOMOUS_6")]
     [TestCase("Garden Visitors", "POTION_harvest_harbinger")]
     // Crimson Fishing lists its lava sea creature shards (FishingEvidence.LavaSeaCreatureShards)
     [TestCase("Crimson Fishing", "SHARD_THUNDER")]
@@ -120,8 +123,9 @@ public class DeclaredRareDropsTests
     // artifacts of the audit: bought, moved or another activity's loot
     [TestCase("Mangrove Foraging", "DIVER_FRAGMENT")]
     [TestCase("Experimentation Table", "ENCHANTMENT_GIANT_KILLER_7")]
-    // Regression: like Giant Killer VII, a ~110M Superpairs RNG meter pick (500k XP), not a per-run reward
     [TestCase("Experimentation Table", "ENCHANTMENT_FIRST_STRIKE_5")]
+    // Critical VII was replaced by Pointy Eye in 0.28.
+    [TestCase("Experimentation Table", "ENCHANTMENT_CRITICAL_7")]
     [TestCase("Garden Visitors", "VISITORS_GRATITUDE")]
     [TestCase("Glacite Mineshafts", "PERSONAL_COMPACTOR_MINING_4000")]
     [TestCase("Crystal Hollows Powder Mining", "JADERALD")]
@@ -170,6 +174,13 @@ public class DeclaredRareDropsTests
             Task(floor).DeclaredDrops().Should().Contain("RECOMBOBULATOR_3000", floor);
     }
 
+    [Test]
+    public void SuperpairsDeclaresThe150kXpBookTier()
+    {
+        var books = Task("Experimentation Table").DeclaredDrops().Where(tag => tag.StartsWith("ENCHANTMENT_"));
+        books.Should().HaveCount(17).And.Contain(["ENCHANTMENT_ARCANE_6", "ENCHANTMENT_SYPHON_4"]);
+    }
+
     /// <summary>The declared loot tables use real item ids (NotEnoughUpdates-REPO next to this repo; ignored without it).</summary>
     [Test]
     public void DeclaredLootTags_ExistAsNotEnoughUpdatesItems()
@@ -186,6 +197,7 @@ public class DeclaredRareDropsTests
                 .SelectMany(DeclaredLoot.Slayer))
             .Concat(DeclaredLoot.KuudraChest).Concat(DeclaredLoot.LavaSeaCreatures).Concat(DeclaredLoot.BayouSeaCreatures)
             .Concat(DeclaredLoot.SpookySeaCreatures)
+            .Concat(Task("Experimentation Table").DeclaredDrops().Where(tag => tag.StartsWith("ENCHANTMENT_")))
             // essence is a virtual item; NEU lists the hunting shards under other ids (production periods carry the SHARD_ tags)
             .Where(tag => tag != "ESSENCE_CRIMSON" && !tag.StartsWith("SHARD_"));
         var missing = tables.Distinct().Where(tag => !NeuFiles(tag).Any(f => File.Exists(Path.Combine(itemsDir, f)))).ToList();

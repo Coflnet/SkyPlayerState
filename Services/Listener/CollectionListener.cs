@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading.RateLimiting;
 using System.Threading.Tasks;
 using Cassandra.Data.Linq;
 using Coflnet.Sky.Bazaar.Client.Api;
@@ -35,6 +36,14 @@ public class CollectionListener : UpdateListener
         "sky_playerstate_task_unclassified_seconds_total", "Seconds of sessions the classifier could not attribute to any task", "island");
     private static readonly Prometheus.Counter PeriodUnclassifiedValueCounter = Prometheus.Metrics.CreateCounter(
         "sky_playerstate_task_unclassified_value_total", "Coin value of sessions the classifier could not attribute to any task", "island");
+    private static readonly Prometheus.Counter UnmatchedSackNameCounter = Prometheus.Metrics.CreateCounter(
+        "sky_playerstate_unmatched_sack_name_total", "Sack item lines skipped because the name had no matching item tag");
+    private const long UnclassifiedLogThreshold = 10_000_000;
+    private readonly FixedWindowRateLimiter unclassifiedLogs = new(new()
+    {
+        PermitLimit = 10, Window = TimeSpan.FromMinutes(1), AutoReplenishment = false
+    });
+
     /// <inheritdoc/>
     public override async Task Process(UpdateArgs args)
     {
@@ -427,15 +436,10 @@ public class CollectionListener : UpdateListener
     /// UpdateArgs/service plumbing StoreLocationProfit needs.
     /// </summary>
     internal static long ComputeProfit(Dictionary<string, int> collected, Dictionary<string, double> cleanPrices)
-    {
-        return (long)collected.Select(c =>
-        {
-            var price = Tasks.PseudoItems.TryGetCoinValue(c.Key, out var pseudoValue)
-                ? pseudoValue
-                : cleanPrices.GetValueOrDefault(c.Key);
-            return price * c.Value;
-        }).Sum();
-    }
+        => (long)collected.Sum(item => ItemValue(item, cleanPrices));
+
+    private static double ItemValue(KeyValuePair<string, int> item, Dictionary<string, double> prices)
+        => item.Value * (Tasks.PseudoItems.TryGetCoinValue(item.Key, out var value) ? value : prices.GetValueOrDefault(item.Key));
 
     /// <summary>
     /// Window after the last transfer view (see <see cref="IsTransferView"/>) in which "[Sacks]" chat
@@ -451,12 +455,14 @@ public class CollectionListener : UpdateListener
     {
         await EnsureNameLookup(args);
         // the ledger counts every real sack change, also the ones a transfer view explains
-        var entries = ParseSackLedgerEntries(uploadedLine);
+        var entries = ParseSackLedgerEntries(uploadedLine, out var unmatchedNames);
         if (SackLedger.Apply(args.currentState, uploadedLine, args.msg.ReceivedAt, entries) == SackLedger.ApplyResult.Redelivery)
         {
             Logger.LogInformation("Ignored redelivered sack notification for {playerId}: {count} items", args.currentState.PlayerId, entries.Count);
             return;
         }
+        if (unmatchedNames > 0)
+            UnmatchedSackNameCounter.Inc(unmatchedNames);
         var lastTransferViewAt = args.currentState.ExtractedInfo.LastTransferViewAt;
         // default(DateTime) means no transfer view was ever seen - never "recent"
         if (lastTransferViewAt != default && args.msg.ReceivedAt - lastTransferViewAt <= SackNotificationTransferWindow)
@@ -470,39 +476,34 @@ public class CollectionListener : UpdateListener
         var craftSkipped = new List<(long Count, string Name)>();
         foreach (var item in lines)
         {
-            // @" \+([\d,]+) ([^(]+) "
             var match = Regex.Match(item, @" ([+-]?[\d,]+) ([^(]+) ");
-            if (match.Success)
-            {
-                var itemName = SackItemName(match.Groups[2].Value);
-                if (int.TryParse(match.Groups[1].Value.Replace(",", ""), out var count))
-                {
-                    var tag = NametoTagLookup.GetValueOrDefault(itemName);
-                    if (tag == null)
-                    {
-                        Logger.LogDebug("Item not found in lookup: {itemName}", itemName);
-                        continue;
-                    }
-                    // supercrafting takes the ingredients from the sacks: a conversion, not a loss
-                    if (count < 0 && recentCraft && craftIngredients!.Contains(tag))
-                    {
-                        craftSkipped.Add((count, itemName));
-                        continue;
-                    }
-                    // a visitor hand-in from the sacks that the accepted offer already charged is not booked again
-                    count = VisitorHandIn.AbsorbSackDecrease(CurrentVisitors(args), tag, count, ReceivedAtGuard.BaseTime(args));
-                    Tasks.ItemCountMath.Add(args.currentState.ItemsCollectedRecently, tag, count);
-                    Logger.LogDebug("Item collected from stash: {itemName} x{count} for player {playerId}", itemName, count, args.currentState.PlayerId);
-                }
-                else
-                {
-                    Logger.LogWarning("Failed to parse item count from chat: {value}", match.Groups[1].Value);
-                }
-            }
-            else
+            if (!match.Success)
             {
                 Logger.LogDebug("Failed to match item from chat: {item}", item);
+                continue;
             }
+            if (!int.TryParse(match.Groups[1].Value.Replace(",", ""), out var count))
+            {
+                Logger.LogWarning("Failed to parse item count from chat: {value}", match.Groups[1].Value);
+                continue;
+            }
+            var itemName = SackItemName(match.Groups[2].Value);
+            var tag = NametoTagLookup.GetValueOrDefault(itemName);
+            if (tag == null)
+            {
+                Logger.LogDebug("Item not found in lookup: {itemName}", itemName);
+                continue;
+            }
+            // supercrafting takes the ingredients from the sacks: a conversion, not a loss
+            if (count < 0 && recentCraft && craftIngredients!.Contains(tag))
+            {
+                craftSkipped.Add((count, itemName));
+                continue;
+            }
+            // a visitor hand-in from the sacks that the accepted offer already charged is not booked again
+            count = VisitorHandIn.AbsorbSackDecrease(CurrentVisitors(args), tag, count, ReceivedAtGuard.BaseTime(args));
+            Tasks.ItemCountMath.Add(args.currentState.ItemsCollectedRecently, tag, count);
+            Logger.LogDebug("Item collected from stash: {itemName} x{count} for player {playerId}", itemName, count, args.currentState.PlayerId);
         }
         if (craftSkipped.Sum(c => Math.Abs(c.Count)) >= IgnoredSackLogMinimumCount)
             Logger.LogInformation("Ignored sack change after craft for {playerId}: {summary}", args.currentState.PlayerId, SummarizeSackChanges(craftSkipped));
@@ -518,8 +519,9 @@ public class CollectionListener : UpdateListener
     }
 
     /// <summary>The (tag, signed count) pairs of a sack notification whose item names are known.</summary>
-    private List<(string Tag, long Count)> ParseSackLedgerEntries(string uploadedLine)
+    private List<(string Tag, long Count)> ParseSackLedgerEntries(string uploadedLine, out int unmatchedNames)
     {
+        unmatchedNames = 0;
         var entries = new List<(string Tag, long Count)>();
         foreach (var line in uploadedLine.Split('\n').Skip(1).Reverse().Skip(2))
         {
@@ -529,6 +531,8 @@ public class CollectionListener : UpdateListener
             var tag = NametoTagLookup?.GetValueOrDefault(SackItemName(match.Groups[2].Value));
             if (tag != null)
                 entries.Add((tag, count));
+            else
+                unmatchedNames++;
         }
         return entries;
     }
@@ -2084,13 +2088,29 @@ public class CollectionListener : UpdateListener
         return cleanPrices;
     }
 
-    private static void CountUnclassified(TrackedProfitService.Period flush, Dictionary<string, double>? prices)
+    private void CountUnclassified(TrackedProfitService.Period flush, Dictionary<string, double>? prices)
     {
         PeriodUnclassifiedCounter.Inc();
-        var island = Tasks.TaskSessionService.IslandOfZone(flush.Location) ?? "unknown";
-        PeriodUnclassifiedSecondsCounter.WithLabels(island).Inc(Math.Max(0, (flush.EndTime - flush.StartTime).TotalSeconds));
-        if (prices != null && flush.ItemsCollected != null)
-            PeriodUnclassifiedValueCounter.WithLabels(island).Inc(Math.Max(0, ComputeProfit(flush.ItemsCollected, prices)));
+        // "Unknown" includes login, stale locations and parse failures after scoreboard glyph changes.
+        var island = flush.Location == UnknownLocation ? "no_location" : Tasks.TaskSessionService.IslandOfZone(flush.Location) ?? "unknown";
+        var seconds = Math.Max(0, (flush.EndTime - flush.StartTime).TotalSeconds);
+        PeriodUnclassifiedSecondsCounter.WithLabels(island).Inc(seconds);
+        if (prices == null || flush.ItemsCollected == null)
+            return;
+        var value = Math.Max(0, ComputeProfit(flush.ItemsCollected, prices));
+        PeriodUnclassifiedValueCounter.WithLabels(island).Inc(value);
+        if (value <= UnclassifiedLogThreshold)
+            return;
+
+        unclassifiedLogs.TryReplenish();
+        using var permit = unclassifiedLogs.AttemptAcquire();
+        if (!permit.IsAcquired)
+            return;
+        var top = flush.ItemsCollected.Select(item => (item.Key, Count: item.Value, Value: ItemValue(item, prices)))
+            .Where(item => item.Value > 0).OrderByDescending(item => item.Value).Take(5)
+            .Select(item => $"{item.Count}x {item.Key} ({item.Value:F0})");
+        Logger.LogInformation("Unclassified session at {location} ({island}) lasted {seconds}s, worth {value} coins. Top items: {items}",
+            flush.Location, island, seconds, value, string.Join(", ", top));
     }
 
     private void LogNucleusRun(UpdateArgs args, TrackedProfitService.Period flush)

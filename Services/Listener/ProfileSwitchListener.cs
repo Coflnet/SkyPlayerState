@@ -145,7 +145,7 @@ public class ProfileSwitchListener : UpdateListener
                 && ParseChatProfileName(m.Content) != null);
             if (recent != null && recent.Time <= state.ExtractedInfo.OnAlphaNetworkSeenAt)
                 return;
-            name = state.Profiles.FirstOrDefault(p => p.Uuid == id)?.Name
+            name = state.Profiles?.FirstOrDefault(p => p.Uuid == id)?.Name
                 ?? (recent == null ? current : ParseChatProfileName(recent.Content));
         }
         if (string.Equals(name, current, StringComparison.OrdinalIgnoreCase))
@@ -155,12 +155,12 @@ public class ProfileSwitchListener : UpdateListener
     private static void ApplyProfileId(StateObject state, Guid id, string? name)
     {
         var info = state.ExtractedInfo;
-        name ??= state.Profiles.FirstOrDefault(p => p.Uuid == id)?.Name;
+        name ??= state.Profiles?.FirstOrDefault(p => p.Uuid == id)?.Name;
         name ??= info.CurrentProfileId == id || info.CurrentProfileId == Guid.Empty ? info.CurrentProfileName : null;
         info.CurrentProfileId = id;
         info.CurrentProfileName = name;
         if (!string.IsNullOrEmpty(name))
-            UpsertProfile(state.Profiles, id, name);
+            UpsertProfile(state.Profiles ??= [], id, name);
     }
 
     /// <summary>Updates the name of a known profile or adds it</summary>
@@ -194,12 +194,12 @@ public class ProfileSwitchListener : UpdateListener
         var info = state.ExtractedInfo;
         if (string.IsNullOrEmpty(reportedName) || info.CurrentProfileId == Guid.Empty || !string.IsNullOrEmpty(info.CurrentProfileName))
             return false;
-        var otherHasName = state.Profiles.Any(p => p.Uuid != info.CurrentProfileId
-            && string.Equals(p.Name, reportedName, StringComparison.OrdinalIgnoreCase));
+        var otherHasName = state.Profiles?.Any(p => p.Uuid != info.CurrentProfileId
+            && string.Equals(p.Name, reportedName, StringComparison.OrdinalIgnoreCase)) == true;
         if (otherHasName)
             return false;
         info.CurrentProfileName = reportedName;
-        UpsertProfile(state.Profiles, info.CurrentProfileId, reportedName);
+        UpsertProfile(state.Profiles ??= [], info.CurrentProfileId, reportedName);
         return true;
     }
 
@@ -207,12 +207,12 @@ public class ProfileSwitchListener : UpdateListener
     /// Decides whether a reported profile name means a switch. Null if nothing changes, otherwise the new
     /// (id, name): the id of the known profile with that name or Guid.Empty when it is unknown.
     /// </summary>
-    public static (Guid id, string name)? DecideSwitch(string? currentName, string? reportedName, IEnumerable<Profile> known)
+    public static (Guid id, string name)? DecideSwitch(string? currentName, string? reportedName, IEnumerable<Profile>? known)
     {
         if (string.IsNullOrEmpty(reportedName)
             || string.Equals(reportedName, currentName, StringComparison.OrdinalIgnoreCase))
             return null;
-        var match = known.FirstOrDefault(p => string.Equals(p.Name, reportedName, StringComparison.OrdinalIgnoreCase));
+        var match = known?.FirstOrDefault(p => string.Equals(p.Name, reportedName, StringComparison.OrdinalIgnoreCase));
         return (match?.Uuid ?? Guid.Empty, reportedName);
     }
 

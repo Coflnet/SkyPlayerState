@@ -9,6 +9,7 @@ using Coflnet.Sky.Items.Client.Api;
 using Coflnet.Sky.PlayerState.Models;
 using Coflnet.Sky.PlayerState.Services;
 using Coflnet.Sky.PlayerState.Tests;
+using MessagePack;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -405,6 +406,64 @@ public class BazaarOrderTests
         Assert.That(tag, Is.Null);
     }
 
+    [TestCase("Vampiric Vitality IV", "ENCHANTMENT_MANA_VAMPIRE", 4)]
+    [TestCase("Strong Vitality IV", "ENCHANTMENT_STRONG_MANA", 4)]
+    [TestCase("Vampiric Vitality III", "ENCHANTMENT_MANA_VAMPIRE", 3)]
+    [TestCase("Strong Vitality III", "ENCHANTMENT_STRONG_MANA", 3)]
+    public async Task VitalityBooksResolveExactTierWhenHigherTierRanksFirst(string name, string tag, int tier)
+    {
+        var args = CreateArgs();
+        // Keep this search independent of the plain-name cache populated by fill tests.
+        name = "§a" + name;
+        itemsApi.Setup(i => i.ItemsSearchTermGetAsync(name, null, 0, default))
+            .ReturnsAsync([new() { Tag = tag + "_5" }, new() { Tag = $"{tag}_{tier}" }]);
+
+        Assert.That(await BazaarOrderListener.GetTagForName(args, name), Is.EqualTo($"{tag}_{tier}"));
+    }
+
+    [TestCase("ampiric Vitality IV", "Vampiric Vitality IV", "ENCHANTMENT_MANA_VAMPIRE_4")]
+    [TestCase("trong Vitality IV", "Strong Vitality IV", "ENCHANTMENT_STRONG_MANA_4")]
+    public async Task RestoredTruncatedOrderDoesNotTakeNewFill(string savedName, string name, string tag)
+    {
+        var september = new DateTime(2026, 9, 2, 12, 0, 0, DateTimeKind.Utc);
+        var persisted = MessagePackSerializer.Serialize<object?[]>([false, null, savedName, 1L, 50_000d, september, Array.Empty<Fill>(), 0L]);
+        var restored = MessagePackSerializer.Deserialize<Offer>(persisted);
+        currentState.BazaarOffers.Add(restored);
+        currentState.BazaarObservedAt = september;
+
+        var args = CreateArgs($"[Bazaar] Buy Order Setup! 1x {name} for 70,000 coins.");
+        var december = args.msg.ReceivedAt = new DateTime(2026, 12, 14, 12, 0, 0, DateTimeKind.Utc);
+        itemsApi.Setup(i => i.ItemsSearchTermGetAsync(name, null, 0, default)).ReturnsAsync([new() { Tag = tag, Text = name }]);
+        await listener.Process(args);
+        var fresh = currentState.BazaarOffers.Single(o => o.Created == december);
+        args.msg.ReceivedAt = december.AddSeconds(5);
+        args.msg.ChatBatch = [$"[Bazaar] Your Buy Order for 1x {name} was filled!"];
+        await listener.Process(args);
+
+        Assert.That((restored.FilledAmount, fresh.FilledAmount), Is.EqualTo((0L, 1L)));
+        orderBookApi.Verify(a => a.AddOrderAsync(It.Is<Coflnet.Sky.Bazaar.Client.Model.OrderEntry>(o =>
+            o.ItemId == tag && o.Filled == 1 && o.Timestamp == december && o.PricePerUnit == 70_000), 0, default), Times.Once);
+    }
+
+    [TestCase("Strong Mana IV", "ENCHANTMENT_STRONG_MANA_4")]
+    [TestCase("Mana Vampire IV", "ENCHANTMENT_MANA_VAMPIRE_4")]
+    public async Task LegacyBuyCancellationUsesCachedTagDuringSearchOutage(string name, string tag)
+    {
+        var args = CreateArgs($"[Bazaar] Buy Order Setup! 1x {name} for 50,000 coins.");
+        itemsApi.Setup(i => i.ItemsSearchTermGetAsync(name, null, 0, default)).ReturnsAsync([new() { Tag = tag, Text = name }]);
+        await listener.Process(args);
+        var created = currentState.BazaarOffers.Single().Created;
+        orderBookApi.Verify(a => a.AddOrderAsync(It.Is<Coflnet.Sky.Bazaar.Client.Model.OrderEntry>(o =>
+            o.ItemId == tag && o.Timestamp == created), 0, default), Times.Once);
+
+        itemsApi.Setup(i => i.ItemsSearchTermGetAsync(It.IsAny<string>(), null, 0, default)).ReturnsAsync([]);
+        args.msg.ChatBatch = ["[Bazaar] Cancelled! Refunded 50,000 coins from cancelling Buy Order!"];
+        await listener.Process(args);
+
+        Assert.That(currentState.BazaarOffers, Is.Empty);
+        orderBookApi.Verify(a => a.RemoveOrderAsync(tag, "5", created, 0, default), Times.Once);
+    }
+
     [TestCase("Turbo-Cacti I", "ENCHANTMENT_TURBO_CACTUS_1")]
     [TestCase("Turbo-Cocoa I", "ENCHANTMENT_TURBO_COCO_1")]
     [TestCase("Turbo-Mushrooms V", "ENCHANTMENT_TURBO_MUSHROOMS_5")]
@@ -759,6 +818,28 @@ public class BazaarOrderTests
         Mock.Get(args.GetService<BazaarOrderSync>()).Verify(s => s.Claim(args,
             It.Is<Offer>(o => o.IsSell && o.Created == created.AddSeconds(1)), true), Times.Once);
         Assert.That(currentState.BazaarOffers.Single().IsSell, Is.False);
+    }
+
+    [TestCase("Titanic Experience Bottle", "TITANIC_EXP_BOTTLE", null)]
+    [TestCase("Enchanted Rotten Flesh", "ROTTEN_FLESH", "ENCHANTED_ROTTEN_FLESH")]
+    [TestCase("Diamond", "DIAMOND", null, true)]
+    public async Task CancellationRemovesTheRegisteredTag(string name, string tag, string? searchTag, bool searchThrows = false)
+    {
+        var args = CreateArgs($"[Bazaar] Cancelled! Refunded 64x {name} from cancelling Sell Offer!");
+        var created = args.msg.ReceivedAt.AddMinutes(-1);
+        currentState.BazaarOffers.Add(new() { ItemName = name, ItemTag = tag, Amount = 64, IsSell = true, Created = created });
+        var search = itemsApi.Setup(i => i.ItemsSearchTermGetAsync(name, null, 0, default));
+        if (searchThrows)
+            search.ThrowsAsync(new System.Net.Http.HttpRequestException());
+        else if (searchTag == null)
+            search.ReturnsAsync([]);
+        else
+            search.ReturnsAsync([new() { Tag = searchTag, Text = name }]);
+
+        await listener.Process(args);
+
+        Assert.That(currentState.BazaarOffers, Is.Empty);
+        orderBookApi.Verify(a => a.RemoveOrderAsync(tag, "5", created, 0, default), Times.Once);
     }
 
     [Test]

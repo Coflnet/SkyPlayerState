@@ -365,7 +365,7 @@ public class BazaarOrderListener : UpdateListener
 
                     // Remove the buy order and add a sell order (the flip creates a sell order)
                     args.currentState.BazaarOffers.Remove(buyOrder);
-                    
+
                     // Cancel the expiry notification for this buy order
                     await CancelOrderNotification(args, buyOrder);
 
@@ -399,7 +399,7 @@ public class BazaarOrderListener : UpdateListener
                     // 3. In-memory cache (legacy fallback for recently filled orders)
                     long? totalBuyPriceInTenths = null;
                     var playerUuid = args.currentState.McInfo?.Uuid ?? Guid.Empty;
-                    
+
                     // Strategy 1: Check vanishing orders cache
                     var switched = ReceivedAtGuard.LastProfileSwitch(args.currentState);
                     if (BazaarListener.TryGetVanishingOrder(args.currentState, itemName, amount, switched, out var vanishingPrice))
@@ -407,7 +407,7 @@ public class BazaarOrderListener : UpdateListener
                         totalBuyPriceInTenths = vanishingPrice;
                         args.GetService<ILogger<BazaarOrderListener>>().LogInformation("Found vanishing buy order for flip: {amount}x {item} (buy price: {buyPrice} coins)", amount, itemName, vanishingPrice / 10.0);
                     }
-                    
+
                     // Strategy 2: Search through recent chest views for previous bazaar order state
                     if (totalBuyPriceInTenths == null)
                     {
@@ -415,13 +415,13 @@ public class BazaarOrderListener : UpdateListener
                             .Where(v => v.OpenedAt >= switched && (v.Name == "Your Bazaar Orders" || v.Name == "Co-op Bazaar Orders"))
                             .Take(3)
                             .ToList();
-                        
+
                         foreach (var view in recentBazaarViews)
                         {
                             // Parse offers from the chest view
                             var offersInView = view.Items.Take(45)
-                                .Where(item => item?.Description != null && 
-                                             item.ItemName != null && 
+                                .Where(item => item?.Description != null &&
+                                             item.ItemName != null &&
                                              item.Description.Contains("§7Price per unit: §6") &&
                                              !item.ItemName.Contains("Go Back"))
                                 .Select(item => {
@@ -433,11 +433,11 @@ public class BazaarOrderListener : UpdateListener
                                 })
                                 .Where(o => o != null)
                                 .ToList();
-                            
+
                             // Look for the buy order in this view
                             var foundBuyOrder = offersInView
                                 .FirstOrDefault(o => o!.ItemName == itemName && o.Amount == amount && !o.IsSell);
-                            
+
                             if (foundBuyOrder != null)
                             {
                                 totalBuyPriceInTenths = CalculateTotalBuyPrice(foundBuyOrder);
@@ -446,7 +446,7 @@ public class BazaarOrderListener : UpdateListener
                             }
                         }
                     }
-                    
+
                     // Strategy 3: Fallback to in-memory cache for recently filled buy orders
                     if (totalBuyPriceInTenths == null)
                     {
@@ -454,13 +454,13 @@ public class BazaarOrderListener : UpdateListener
                         if (_recentFlips.TryGetValue(cacheKey, out var cachedData))
                         {
                             var (cachedBuyPrice, fillTime) = cachedData;
-                            
+
                             // Verify the cached data isn't too old (max 60 seconds)
                             if (fillTime >= switched && (args.msg.ReceivedAt - fillTime).TotalSeconds <= 60)
                             {
                                 totalBuyPriceInTenths = cachedBuyPrice;
                                 args.GetService<ILogger<BazaarOrderListener>>().LogInformation("Found cached buy order for flip: {amount}x {item} (buy price: {buyPrice} coins, filled {secondsAgo}s ago)", amount, itemName, cachedBuyPrice / 10.0, (args.msg.ReceivedAt - fillTime).TotalSeconds);
-                                
+
                                 // Clean up cache entry (already used)
                                 _recentFlips.TryRemove(cacheKey, out _);
                             }
@@ -470,12 +470,12 @@ public class BazaarOrderListener : UpdateListener
                             }
                         }
                     }
-                    
+
                     if (totalBuyPriceInTenths != null)
                     {
                         // Record the virtual buy order using the recovered buy price
                         await RecordOrderFlipForProfit(args, itemName, amount, totalBuyPriceInTenths.Value, expectedProfit);
-                        
+
                         // Cancel the expiry notification for this buy order (create a temporary offer for the notification key)
                         var buyOrderForNotification = new Offer
                         {
@@ -501,7 +501,7 @@ public class BazaarOrderListener : UpdateListener
 
                         await AddOrderToOrderBook(args, itemName, amount, totalSellPriceInTenths, true);
                         await BazaarOrderLifecycle.EmitResolved(args, sellOrder, BazaarOrderLifecycleEvent.SourceFlipDetected, BazaarOrderLifecycleEvent.StateOpen);
-                        
+
                         args.GetService<ILogger<BazaarOrderListener>>()
                             .LogInformation("Recovered and processed flipped order for {user}: {amount}x {item} bought at {buyPrice} coins for expected profit {expectedProfit} coins",
                                 args.currentState.McInfo?.Name ?? args.currentState.PlayerId, amount, itemName, totalBuyPriceInTenths.Value / 10.0, expectedProfit / 10.0);
@@ -893,6 +893,8 @@ public class BazaarOrderListener : UpdateListener
     {
         ["Turbo-Cacti"] = "TURBO_CACTUS",
         ["Turbo-Cocoa"] = "TURBO_COCO",
+        ["Vampiric Vitality"] = "MANA_VAMPIRE",
+        ["Strong Vitality"] = "STRONG_MANA",
     };
 
     /// <summary>Bazaar product ids of hyphenated enchanted books, verified against api.hypixel.net/v2/skyblock/bazaar.</summary>

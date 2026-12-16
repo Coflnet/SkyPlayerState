@@ -73,6 +73,28 @@ public class BazaarProfitTests
     }
 
     [Test]
+    public async Task TaggedBuyAfterSearchMissSupportsSaleDuringOutage()
+    {
+        _itemsApi.Setup(i => i.ItemsSearchTermGetAsync("Wheat", null, 0, default)).ReturnsAsync([]);
+        await _listener.Process(CreateArgs("[Bazaar] Buy Order Setup! 64x Wheat for 320 coins."));
+        _currentState.BazaarOffers.Single().ItemTag = "WHEAT";
+        _itemsApi.Setup(i => i.ItemsSearchTermGetAsync("Wheat", null, 0, default)).ReturnsAsync([new() { Tag = "WHEAT" }]);
+        var buy = CreateArgs("[Bazaar] Claimed 64x Wheat worth 320 coins bought for 5 each!");
+        await _listener.Process(buy);
+
+        _itemsApi.Setup(i => i.ItemsSearchTermGetAsync("Wheat", null, 0, default)).ReturnsAsync([]);
+        var sell = CreateArgs("[Bazaar] Sell Offer Setup! 64x Wheat for 379.7 coins.",
+            "[Bazaar] Your Sell Offer for 64x Wheat was filled!",
+            "[Bazaar] Claimed 379.7 coins from selling 64x Wheat at 6 each!");
+        await _listener.Process(sell);
+
+        _profitTracker.Verify(p => p.RecordBuyOrder(_currentState.McInfo.Uuid, "WHEAT", 64, 3200, buy.msg.ReceivedAt), Times.Once);
+        _orderBookApi.Verify(a => a.AddOrderAsync(It.Is<Coflnet.Sky.Bazaar.Client.Model.OrderEntry>(o =>
+            o.IsSell && o.ItemId == "WHEAT" && o.Amount == 64), 0, default), Times.Exactly(2));
+        _profitTracker.Verify(p => p.RecordSellOrder(_currentState.McInfo.Uuid, "WHEAT", "Wheat", 64, 3797, sell.msg.ReceivedAt), Times.Once);
+    }
+
+    [Test]
     public async Task ClaimBuyOrderRecordsForProfitTracking()
     {
         // Setup an existing buy order - match the PricePerUnit exactly as parsed

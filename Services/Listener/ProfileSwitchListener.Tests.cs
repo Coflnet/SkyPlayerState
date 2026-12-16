@@ -151,11 +151,13 @@ public class ProfileSwitchListenerTests
         state.ExtractedInfo.CurrentProfileName.Should().Be("Kiwi");
     }
 
-    [TestCase(-1)]
-    [TestCase(1)]
-    public async Task TabAndSeparateIdKeepTheNewProfilesOrder(int offset)
+    [TestCase(-1, false)]
+    [TestCase(1, false)]
+    [TestCase(-1, true)]
+    [TestCase(1, true)]
+    public async Task TabAndSeparateIdKeepTheNewProfilesOrder(int offset, bool missingProfiles)
     {
-        var state = new StateObject();
+        var state = new StateObject { Profiles = missingProfiles ? null! : [] };
         var now = DateTime.UtcNow.AddSeconds(-2);
         var listener = new ProfileSwitchListener();
         await listener.Process(new MockedUpdateArgs { currentState = state,
@@ -168,16 +170,20 @@ public class ProfileSwitchListenerTests
                 ChatBatch = ["Profile ID: " + IdText] } });
         state.ExtractedInfo.CurrentProfileId.Should().Be(Id);
         state.ExtractedInfo.CurrentProfileName.Should().Be("Kiwi");
+        state.Profiles.Should().ContainSingle(p => p.Uuid == Id && p.Name == "Kiwi");
         state.BazaarOffers.Should().ContainSingle(o => o.ClaimedAmount == 5);
         Coflnet.Sky.PlayerState.Tasks.PlayerTaskContext.PurseOf(state).Should().Be(0);
     }
 
-    [Test]
-    public async Task TabNameIsAdoptedWhenOnlyTheIdIsKnown()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task TabNameIsAdoptedWhenOnlyTheIdIsKnown(bool missingProfiles)
     {
         // regression: an id line without a preceding name line, then the tab name must not reset the known id
         var state = new StateObject();
         ProfileSwitchListener.ApplyChat(state, new[] { "Profile ID: " + IdText });
+        if (missingProfiles)
+            state.Profiles = null!;
         var args = new MockedUpdateArgs
         {
             currentState = state,

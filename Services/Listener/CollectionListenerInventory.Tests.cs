@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
@@ -202,6 +205,60 @@ public class CollectionListenerInventoryTests
             public static readonly NoopScope Instance = new();
             public void Dispose() { }
         }
+    }
+
+    [Test]
+    public async Task MissingLocationIsSeparateFromUnmappedZones()
+    {
+        var listener = new CollectionListener();
+        const string noLocationSeconds = "sky_playerstate_task_unclassified_seconds_total{island=\"no_location\"}";
+        const string noLocationValue = "sky_playerstate_task_unclassified_value_total{island=\"no_location\"}";
+        const string unknownValue = "sky_playerstate_task_unclassified_value_total{island=\"unknown\"}";
+        var seconds = await Metric(noLocationSeconds) ?? 0;
+        var missing = await Metric(noLocationValue) ?? 0;
+        var unknown = await Metric(unknownValue) ?? 0;
+        var flush = new TrackedProfitService.Period
+        {
+            Location = CollectionListener.UnknownLocation, StartTime = Now, EndTime = Now.AddSeconds(12),
+            ItemsCollected = new() { ["ITEM"] = 2 }
+        };
+        await listener.FoldFlush(new MockedUpdateArgs(), flush, new() { ["ITEM"] = 100 });
+        flush.Location.Should().Be("Unknown");
+        flush.Location = "Unmapped zone";
+        await listener.FoldFlush(new MockedUpdateArgs(), flush, new() { ["ITEM"] = 30 });
+
+        (await Metric(noLocationSeconds)).Should().Be(seconds + 12);
+        (await Metric(noLocationValue)).Should().Be(missing + 200);
+        (await Metric(unknownValue)).Should().Be(unknown + 60);
+    }
+
+    [Test]
+    public async Task UnclassifiedLogLimitsVolumeAndRanksFiveGainsByTotalValue()
+    {
+        var listener = new CollectionListener();
+        var logger = new CapturingLogger();
+        listener.SetLogger(logger);
+        var flush = new TrackedProfitService.Period
+        {
+            Location = "Unmapped zone", StartTime = Now, EndTime = Now.AddSeconds(42),
+            ItemsCollected = new() { ["STACK"] = 10, ["SIXTH"] = 1, ["B"] = 1, ["C"] = 1, ["D"] = 1, ["E"] = 1,
+                [Tasks.PseudoItems.AUCTION_PURCHASE] = 100_000_000 }
+        };
+        var prices = new Dictionary<string, double> { ["SIXTH"] = 1, ["B"] = 2_000_000, ["C"] = 4, ["D"] = 3, ["E"] = 2,
+            [Tasks.PseudoItems.AUCTION_PURCHASE] = 1 };
+        var args = new MockedUpdateArgs();
+        await listener.FoldFlush(args, flush, prices);
+        logger.Entries.Should().BeEmpty();
+
+        prices["STACK"] = 1_000_000;
+        await listener.FoldFlush(args, flush, prices);
+        var entry = logger.Entries.Single();
+        entry.Level.Should().Be(LogLevel.Information);
+        entry.Message.Should().Contain("Unmapped zone").And.Contain("42s").And.Contain("12000010")
+            .And.Contain("10x STACK (10000000), 1x B (2000000), 1x C (4), 1x D (3), 1x E (2)").And.NotContain("SIXTH");
+        for (var i = 0; i < 10; i++)
+            await listener.FoldFlush(args, flush, prices);
+        logger.Entries.Should().HaveCount(10);
     }
 
     [Test]
@@ -1098,6 +1155,25 @@ public class CollectionListenerInventoryTests
         await SackNotification(state, Now.AddMinutes(2));
 
         state.ItemsCollectedRecently.GetValueOrDefault("ENCHANTED_WHEAT").Should().Be(70000);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task UnmatchedSackNameCountsOnlyDroppedLinesOnce(bool afterTransferView)
+    {
+        const string metric = "sky_playerstate_unmatched_sack_name_total";
+        const string line = "Added items:\n +20 Missing (Sack)\n +1 Compost (Sack)\nfiller\nfiller";
+        var state = new StateObject { PlayerId = "p1" };
+        if (afterTransferView)
+            await ProcessView(state, View("Wheat Sack", new(), StackableItem("ENCHANTED_WHEAT", 10)), Now);
+
+        var before = await Metric(metric) ?? 0;
+        await SackNotification(state, Now.AddSeconds(5), line);
+        (await Metric(metric)).Should().Be(before + 1);
+
+        await SackNotification(state, Now.AddSeconds(6), line);
+        (await Metric(metric)).Should().Be(before + 1);
+        state.ExtractedInfo.SackCounts["COMPOST"].Should().Be(1);
     }
 
     [Test]
@@ -2064,6 +2140,35 @@ public class CollectionListenerInventoryTests
         cache.Get("R").Should().BeEmpty();
         await cache.LoadInternal();
         calls.Should().BeGreaterThan(0);
+    }
+
+    [Test, NonParallelizable]
+    public async Task CacheGaugeCountsUsableVariantsAfterLoads()
+    {
+        IEnumerable<Recipe>? loaded = null;
+        var cache = new CraftRecipeCache(() => Task.FromResult(loaded ?? throw new InvalidOperationException("cassandra down")));
+
+        await cache.LoadInternal();
+        const string metric = "sky_playerstate_craft_recipe_cache_size";
+        (await Metric(metric)).Should().Be(0);
+
+        var now = DateTime.UtcNow;
+        var recipe = MakeRecipe("R", 1, now, ("A", 1));
+        loaded = [recipe, recipe, MakeRecipe("R", 1, now, ("B", 1)), MakeRecipe("INVALID", 1, now)];
+        await cache.LoadInternal();
+        (await Metric(metric)).Should().Be(2);
+
+        loaded = null;
+        await cache.LoadInternal();
+        (await Metric(metric)).Should().Be(2);
+    }
+
+    private static async Task<double?> Metric(string name)
+    {
+        using var stream = new MemoryStream();
+        await Prometheus.Metrics.DefaultRegistry.CollectAndExportAsTextAsync(stream);
+        var line = Encoding.UTF8.GetString(stream.ToArray()).Split('\n').FirstOrDefault(l => l.StartsWith(name + " ", StringComparison.Ordinal));
+        return line == null ? null : double.Parse(line[(name.Length + 1)..], CultureInfo.InvariantCulture);
     }
 
     [Test]
