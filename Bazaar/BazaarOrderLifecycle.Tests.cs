@@ -150,12 +150,13 @@ public class BazaarOrderLifecycleTests
             + (filled > 0 ? $"§8- §a{filled}§7x §fOther §8now\n" : "")
     };
 
-    private async Task ProcessMenu(DateTime at, params Models.Item[] items)
+    private async Task<MockedUpdateArgs> ProcessMenu(DateTime at, params Models.Item[] items)
     {
         var args = Args("1", at);
         args.AddService<ILogger<BazaarListener>>(NullLogger<BazaarListener>.Instance);
         args.msg.Chest = new() { Name = "Your Bazaar Orders", Items = items.ToList() };
         await new BazaarListener().Process(args);
+        return args;
     }
 
     [Test]
@@ -183,6 +184,36 @@ public class BazaarOrderLifecycleTests
         var args = Args("1", at);
         BazaarOrderLifecycleEvent.TryCreate(args, offer, "chat-claim", "Claimed")!.EventId
             .Should().NotBe(BazaarOrderLifecycleEvent.TryCreate(args, offer, "chat-claim", "Closed")!.EventId);
+    }
+
+    [Test]
+    public async Task LootingOrdersResolveWithoutSearch(
+        [Values("Looting VI", "Looting VII")] string name,
+        [Values("chat-setup", "chat-filled", "chat-claim", "chat-cancelled", "gui-view")] string source)
+    {
+        var at = DateTime.UtcNow;
+        MockedUpdateArgs args;
+        if (source == "gui-view")
+            args = await ProcessMenu(at, MenuItem(name, 0));
+        else
+        {
+            args = Args("5", at);
+            if (source != "chat-setup")
+                state.BazaarOffers.Add(new Offer { ItemName = name, Amount = 64, PricePerUnit = 5, Created = at.AddMinutes(-1),
+                    FilledAmount = source == "chat-claim" ? 64 : 0, IsSell = source == "chat-cancelled" });
+            args.msg.ChatBatch = [source switch
+            {
+                "chat-setup" => $"[Bazaar] Buy Order Setup! 64x {name} for 320 coins.",
+                "chat-filled" => $"[Bazaar] Your Buy Order for 64x {name} was filled!",
+                "chat-claim" => $"[Bazaar] Claimed 64x {name} worth 320 coins bought for 5 each!",
+                _ => $"[Bazaar] Cancelled! Refunded 64x {name} from cancelling Sell Offer!"
+            }];
+            await listener.Process(args);
+        }
+
+        var tag = name == "Looting VI" ? "ENCHANTMENT_LOOTING_NEW_6" : "ENCHANTMENT_LOOTING_NEW_7";
+        producer.Events.Select(e => (e.Source, e.ItemTag)).Should().Equal((source, tag));
+        Mock.Get(args.GetService<IItemsApi>()).Verify(i => i.ItemsSearchTermGetAsync(It.IsAny<string>(), null, 0, default), Times.Never);
     }
 
     [Test]
