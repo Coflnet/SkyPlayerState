@@ -10,6 +10,7 @@ using GearResaleItem = Coflnet.Sky.Api.Client.Model.GearResaleItem;
 using GearResaleQuote = Coflnet.Sky.Api.Client.Model.GearResaleQuote;
 using Coflnet.Sky.PlayerState.Models;
 using Coflnet.Sky.PlayerState.Services;
+using Coflnet.Sky.PlayerState.Services.Gear;
 using Coflnet.Sky.PlayerState.Tasks;
 using Coflnet.Sky.PlayerState.Tasks.Gear;
 using Moq;
@@ -394,4 +395,115 @@ public class GearSetupInvestmentSourceTests
         items.Single(i => i.Id.EndsWith(":mid")).Affordable.Should().BeFalse();
         items.Single(i => i.Id.EndsWith(":breakpoint")).Affordable.Should().BeNull("no cost is known");
     }
+}
+
+public class FarmingSetupTests
+{
+    private const string Wheat = "Wheat Farming";
+    private const string Farming = "Farming Fortune";
+    private const string Talisman = "FARMING_TALISMAN";
+    private const double Rate = 1_000_000;
+
+    private static IReadOnlyList<GearSetup> Setups(string task)
+    {
+        GearProfileCatalog.Embedded.TryGet(task, out var bound).Should().BeTrue();
+        return GearBindingResolver.Resolve(bound.Profile, bound.Binding).Setups;
+    }
+
+    private static RecommendationContext Player(string task, IEnumerable<GearItem> items, string missing, int universal, int? crop)
+    {
+        var estimate = Estimate(Rate, task: task);
+        estimate.Drops = [new TaskDropRate { ItemTag = "BULK", ContributionPerHour = Rate }];
+        var tasks = TaskSource(estimate);
+        tasks.Params.OwnedItemTags = items.Select(i => i.ItemTag).Except([missing]).ToHashSet();
+        var stats = new Dictionary<string, double> { [Farming] = universal };
+        if (crop.HasValue)
+            stats[FarmingCrops.ForTask(task)!.FortuneStat] = crop.Value;
+        var ctx = Context(Doing(task, stats), tasks);
+        ctx.Info.CurrentProfileId = Guid.NewGuid();
+        ctx.State.DataReceivedAt[ReceivedAtGuard.ProfilePets] = Now;
+        ctx.State.DataReceivedAt[ReceivedAtGuard.LivePet] = Now;
+        ctx.Info.Pets = missing == "PET_ELEPHANT" ? [] : [new() { Type = "ELEPHANT", Tier = "MYTHIC", Level = 100, LastUpdated = Now }];
+        return ctx;
+    }
+
+    private static async Task<InvestmentOption> Purchase(RecommendationContext ctx, string tag)
+    {
+        var option = (await new GearSetupInvestmentSource().Find(ctx, default)).Should().ContainSingle().Which;
+        option.Items.Select(i => i.ItemTag).Should().Equal(tag);
+        return option;
+    }
+
+    [TestCase(320, 26761)]
+    [TestCase(100, 31667)]
+    [TestCase(null, 216364)]
+    public async Task WheatSickle_UsesMeasuredCropFortuneWhenAvailable(int? crop, int expected)
+    {
+        const string relic = "HELIANTHUS_RELIC";
+        var ctx = Player(Wheat, Setups(Wheat).Single(s => s.Id == "endgame").Items, relic, 1000, crop);
+        var option = await Purchase(ctx, relic);
+        option.DeltaCoinsPerHour.Should().BeApproximately(expected, 1);
+        option.StatDelta.Should().Contain(Farming, crop.HasValue ? 38 : 238);
+    }
+
+    [TestCase("budget", 130)]
+    [TestCase("mid", 136)]
+    [TestCase("endgame", 143)]
+    public async Task SingleMissingItem_PreservesMainPurchasesWithoutIncreasingGain(string tier, int expected)
+    {
+        var count = 0;
+        foreach (var crop in FarmingCrops.All)
+        {
+            var setup = Setups(crop.Task).Single(s => s.Id == tier);
+            // Main uses the binding's combined total against universal fortune alone.
+            var universal = tier switch { "budget" => 815, "mid" => 893, _ => 1038 };
+            var mainGain = Rate * (setup.Stats[Farming] - 700) / 800;
+            foreach (var item in setup.Items.Where(i => i.Tradeable))
+            {
+                var ctx = Player(crop.Task, setup.Items, item.ItemTag, 700, 116);
+                var option = await Purchase(ctx, item.ItemTag);
+                option.Id.Should().Be($"upgrade_stat:{crop.Task}:{tier}");
+                option.DeltaCoinsPerHour.Should().BeLessThanOrEqualTo(mainGain + 1e-6);
+                var ring = item.ItemTag == "SQUASH_RING" ? 20 : 0;
+                option.DeltaCoinsPerHour.Should().BeApproximately(Rate * (universal + ring - 700) / 916, 1);
+                count++;
+            }
+        }
+        count.Should().Be(expected);
+    }
+
+    [Test]
+    public async Task BudgetAboveTarget_DoesNotRebuyBagTalisman()
+    {
+        // Main does not see the bag in OwnedItemTags. Only the Budget tool is owned.
+        var ctx = Player(Wheat, Setups(Wheat).First().Items, Talisman, 950, 116);
+        ctx.State.DataReceivedAt[ReceivedAtGuard.AccessoryBagPrefix + 1] = Now;
+        (await new GearSetupInvestmentSource().Find(ctx, default)).Should().BeEmpty();
+    }
+
+    [Test]
+    public async Task EmptyPetSlot_StillRecommendsElephant()
+    {
+        const string elephant = "PET_ELEPHANT";
+        await Purchase(Player(Wheat, Setups(Wheat).First().Items, elephant, 700, 116), elephant);
+    }
+
+    [Test]
+    public async Task EqualFortuneTotals_KeepAdvice()
+    {
+        var ctx = Player(Wheat, Setups(Wheat).Last().Items, Talisman, 975, 300);
+        ctx.Info.BaseStats = new()
+        {
+            ProfileId = ctx.ProfileId, At = Now.AddDays(-1),
+            Stats = new() { [Farming] = 895, ["Wheat Fortune"] = 320 }
+        };
+        var gear = ctx.Info.CurrentGear = Armor(OldArmor);
+        gear.ToolCandidates = OptimalTool.Candidates(GearTestItems.BareInventory(hotbar: [GearTestItems.Hoe()]));
+        gear.ToolAt = Now;
+        await Purchase(ctx, Talisman);
+    }
+
+    [Test]
+    public async Task AllTiersMissingTalisman_RecommendItOnce()
+        => await Purchase(Player(Wheat, Setups(Wheat).SelectMany(s => s.Items), Talisman, 1100, 116), Talisman);
 }

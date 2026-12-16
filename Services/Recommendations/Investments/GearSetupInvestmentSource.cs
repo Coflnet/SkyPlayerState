@@ -156,6 +156,10 @@ public class GearSetupInvestmentSource : IInvestmentSource
         var (gain, clamped) = SetupGain(e, after);
         if (!double.IsFinite(gain) || gain < MinGain)
             return null;
+        // Keep the existing purchase gate. Above the universal setup estimate we cannot price
+        // individual replacements from totals alone, so retain the original estimate there.
+        if (FarmingEstimate(e, setup, missing, after) is { Gain: >= MinGain } farming)
+            (after, gain, clamped) = farming;
         var prices = missing.Select(i => ItemPrice(i, e.Pricing)).ToList();
         var unknownStats = (setup.Stats?.Keys ?? Enumerable.Empty<string>()).Where(s => e.Model.ModelStats.Contains(s, StringComparer.OrdinalIgnoreCase) && !e.Current.ContainsKey(s)).ToList();
         return new SetupInvestment(new InvestmentOption
@@ -173,6 +177,28 @@ public class GearSetupInvestmentSource : IInvestmentSource
             Basis = e.Basis,
             DataSeenAt = e.Reading.SeenAt
         }, missing);
+    }
+
+    private static (Dictionary<string, double> After, double Gain, bool Clamped)? FarmingEstimate(
+        StatEvaluation e, GearSetup setup, List<GearItem> missing, Dictionary<string, double> after)
+    {
+        const string fortune = "Farming Fortune";
+        var profile = e.Model.Profile.Profile;
+        if (profile.Id != "farming" || FarmingCrops.ForTask(e.Target.TaskName) is not { } crop
+            || !e.Current.TryGetValue(crop.FortuneStat, out var measured))
+            return null;
+
+        // farming.json bindings include assumed levels of the untradeable tool already owned.
+        // Keep the measured crop bonus on both sides and use the unbound universal total.
+        // https://hypixelskyblock.minecraft.wiki/w/Crop_Fortune#Mechanics
+        var universal = profile.Setups.Single(s => s.Id == setup.Id).Stats[fortune];
+        var ring = missing.Any(i => i.ItemTag == "SQUASH_RING") ? 20 : 0; // https://hypixelskyblock.minecraft.wiki/w/Squash_Ring
+        var current = new Dictionary<string, double>(e.Current, e.Current.Comparer) { [fortune] = e.Current[fortune] + measured };
+        var result = new Dictionary<string, double>(after, after.Comparer) { [fortune] = universal + measured + ring };
+        var (gain, clamped) = SetupGain(e with { Current = current }, result);
+        result[fortune] = universal;
+        result[crop.FortuneStat] = measured + ring;
+        return (result, gain, clamped);
     }
 
     private static bool OwnsSetupItem(GearItem item, InvestmentPricing pricing, RecommendationContext ctx)
