@@ -107,9 +107,19 @@ public class GearSetupInvestmentSource : IInvestmentSource
             return null;
         }
         var evaluation = new StatEvaluation(target, model, reading, current, pricing);
-        var setups = (model.Profile.Setups ?? [])
-            .Where(s => s.MeetsKnownSkillLevels(levels))
-            .Select(s => SetupOption(evaluation, s, ctx)).OfType<SetupInvestment>().ToList();
+        // One observation per distinct farming target in a full plan build. Cache hits and focus refreshes
+        // reuse the plan without running this task-list provider. A rebuild is a new evaluation.
+        if (evaluation.Crop is { } crop)
+            RecommendationTelemetry.ObserveFarmingReading(crop, current);
+        var setups = new List<SetupInvestment>();
+        foreach (var setup in model.Profile.Setups ?? [])
+        {
+            var investment = setup.MeetsKnownSkillLevels(levels) ? SetupOption(evaluation, setup, ctx) : null;
+            if (evaluation.Crop != null)
+                RecommendationTelemetry.ObserveFarmingSetup(setup.Tier, investment?.Option, target.Rate);
+            if (investment != null)
+                setups.Add(investment);
+        }
         return new TargetOptions(setups, BreakpointOption(evaluation));
     }
 
@@ -139,6 +149,7 @@ public class GearSetupInvestmentSource : IInvestmentSource
     private sealed record StatEvaluation(UpgradeTarget Target, StatUpgradeModel Model, StatReading Reading, Dictionary<string, double> Current,
         InvestmentPricing Pricing)
     {
+        public FarmingCrops.Crop? Crop { get; } = Model.Profile.Profile.Id == "farming" ? FarmingCrops.ForTask(Target.TaskName) : null;
         public string Basis => "model:" + Model.Kind;
         public double? ActiveHoursPerWeek => ActiveHours.PerWeek(Target.Estimate);
     }
@@ -185,8 +196,7 @@ public class GearSetupInvestmentSource : IInvestmentSource
     {
         const string fortune = "Farming Fortune";
         var profile = e.Model.Profile.Profile;
-        if (profile.Id != "farming" || FarmingCrops.ForTask(e.Target.TaskName) is not { } crop
-            || !e.Current.TryGetValue(crop.FortuneStat, out var measured))
+        if (e.Crop is not { } crop || !e.Current.TryGetValue(crop.FortuneStat, out var measured))
             return null;
 
         // farming.json bindings include assumed levels of the untradeable tool already owned.

@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,7 +18,9 @@ using Coflnet.Sky.PlayerState.Tasks;
 using Coflnet.Sky.PlayerState.Tasks.Gear;
 using Moq;
 using NUnit.Framework;
+using Prometheus;
 using static Coflnet.Sky.PlayerState.Recommendations.InvestmentFixtures;
+using static Coflnet.Sky.PlayerState.Recommendations.RecommendationTelemetry;
 
 namespace Coflnet.Sky.PlayerState.Recommendations;
 
@@ -432,6 +437,81 @@ public class FarmingSetupTests
         var option = (await new GearSetupInvestmentSource().Find(ctx, default)).Should().ContainSingle().Which;
         option.Items.Select(i => i.ItemTag).Should().Equal(tag);
         return option;
+    }
+
+    [Test]
+    public async Task FarmingMetrics_PublishZeroCountersBeforeObservations()
+    {
+        var registry = Metrics.NewCustomRegistry();
+        CreateFarmingCounters(Metrics.WithCustomRegistry(registry));
+
+        var samples = await FarmingSamples(registry);
+        foreach (var reading in new[] { "present", "missing" })
+            samples.Should().Contain($"evaluations_total{{crop_reading=\"{reading}\"}} 0.0");
+        foreach (var tier in GearTiers.Upgrades)
+            foreach (var outcome in new[] { "skipped", "unknown_gain", "known_gain" })
+                samples.Should().Contain($"setups_total{{tier=\"{tier}\",outcome=\"{outcome}\"}} 0.0");
+    }
+
+    [Test]
+    [NonParallelizable]
+    public async Task FarmingMetrics_OpenMetricsOmitsExemplarsDuringTrace()
+    {
+        using var activity = new Activity("farming").SetIdFormat(ActivityIdFormat.W3C).Start();
+        const string relic = "HELIANTHUS_RELIC";
+        await Purchase(Player(Wheat, Setups(Wheat).Last().Items, relic, 1000, 320), relic);
+
+        var samples = await FarmingSamples(Metrics.DefaultRegistry);
+        foreach (var name in new[] { "fortune_bucket", "crop_fortune_bucket", "evaluations_total", "setups_total",
+            "gain_coins_per_hour_bucket", "gain_ratio_bucket" })
+            samples.Should().Contain(line => line.StartsWith(name));
+        samples.Should().OnlyContain(line => !line.Contains(" # ") && !line.Contains("trace_id") && !line.Contains("span_id"));
+    }
+
+    private static async Task<string[]> FarmingSamples(CollectorRegistry registry)
+    {
+        const string prefix = "sky_playerstate_advisor_farming_";
+        using var stream = new MemoryStream();
+        await registry.CollectAndExportAsTextAsync(stream, ExpositionFormat.OpenMetricsText);
+        return Encoding.UTF8.GetString(stream.ToArray()).Split('\n')
+            .Where(line => line.StartsWith(prefix)).Select(line => line[prefix.Length..]).ToArray();
+    }
+
+    [TestCase(1000, 320, "present", "known_gain")]
+    [TestCase(1000, 0, "present", "known_gain")]
+    [TestCase(1000, null, "missing", "known_gain")]
+    [TestCase(1038, 320, "present", "unknown_gain")]
+    [NonParallelizable]
+    public async Task FarmingMetrics_CountOneReadingAndEachSetup(int universal, int? crop, string availability, string outcome)
+    {
+        const string relic = "HELIANTHUS_RELIC";
+        var ctx = Player(Wheat, Setups(Wheat).Last().Items, relic, universal, crop);
+        var evaluations = FarmingEvaluations.WithLabels(availability);
+        var measured = CropFortune.WithLabels(Wheat);
+        var endgame = FarmingSetups.WithLabels("endgame", outcome);
+        var skipped = FarmingSetups.WithLabels("budget", "skipped");
+        var counts = (Evaluations: evaluations.Value, Endgame: endgame.Value, Skipped: skipped.Value);
+        var fortune = (FarmingFortune.Count, FarmingFortune.Sum);
+        var reading = (measured.Count, measured.Sum);
+        var coins = (FarmingGain.Count, FarmingGain.Sum);
+        var ratio = (FarmingGainRatio.Count, FarmingGainRatio.Sum);
+
+        var option = await Purchase(ctx, relic);
+
+        evaluations.Value.Should().Be(counts.Evaluations + 1);
+        FarmingFortune.Count.Should().Be(fortune.Count + 1);
+        FarmingFortune.Sum.Should().Be(fortune.Sum + universal);
+        measured.Count.Should().Be(reading.Count + (crop.HasValue ? 1 : 0));
+        measured.Sum.Should().Be(reading.Sum + (crop ?? 0));
+        endgame.Value.Should().Be(counts.Endgame + 1);
+        skipped.Value.Should().Be(counts.Skipped + 1);
+
+        var known = outcome == "known_gain" ? 1 : 0;
+        var gain = option.DeltaCoinsPerHour ?? 0;
+        FarmingGain.Count.Should().Be(coins.Count + known);
+        FarmingGain.Sum.Should().BeApproximately(coins.Sum + gain, 0.001);
+        FarmingGainRatio.Count.Should().Be(ratio.Count + known);
+        FarmingGainRatio.Sum.Should().BeApproximately(ratio.Sum + gain / Rate, 1e-8);
     }
 
     [TestCase(320, 26761)]
