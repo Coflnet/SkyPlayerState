@@ -7,6 +7,7 @@ using Coflnet.Sky.Core;
 using Coflnet.Sky.PlayerName.Client.Api;
 using Coflnet.Sky.PlayerState.Models;
 using Coflnet.Sky.PlayerState.Tests;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -248,6 +249,79 @@ public class TradeDetectTests
             It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
         logger.Verify(l => l.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), It.IsAny<Exception>(),
             It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Never);
+    }
+
+    [NonParallelizable] // swaps the static database connection factory
+    [TestCase(1, 2, true, TestName = "ItemIdLookupRecoversOnFirstRetryAndRecordsOnce")]
+    [TestCase(2, 3, true, TestName = "ItemIdLookupRecoversOnLastRetryAndRecordsOnce")]
+    [TestCase(3, 3, false, TestName = "ItemIdLookupOutagePastRetryWindowSkipsOnlyAffectedTransactions")]
+    public async Task FailingItemIdLookupDoesNotFailTheUpdate(int failures, int expectedLookups, bool beefResolved)
+    {
+        const int beefId = 1234;
+        const int knownItemId = 2345;
+        var service = new TradeDetect(NullLogger<TradeDetect>.Instance);
+        var args = GetUpdateArgs(ChatUpdate);
+        var playerUuid = args.currentState.McInfo.Uuid = Guid.NewGuid();
+        var otherUuid = Guid.NewGuid();
+        var transactionService = new Mock<ITransactionService>();
+        var nameService = new Mock<IPlayerNameApi>();
+        var tradeService = new Mock<ITradeService>();
+        var itemsApi = new Mock<Coflnet.Sky.Items.Client.Api.IItemsApi>();
+        var calls = 0;
+        itemsApi.Setup(a => a.ItemsSearchTermIdGetAsync("RAW_BEEF", It.IsAny<int>(), default))
+            .Returns(() => ++calls <= failures ? throw new InvalidOperationException("database unavailable") : Task.FromResult(beefId));
+        var itemDetails = new ItemDetails(itemsApi.Object);
+        itemDetails.TagLookup["OTHER_ITEM"] = knownItemId;
+        var recorded = new List<Transaction>();
+        var produced = new List<TradeModel>();
+        transactionService.Setup(t => t.AddTransactions(It.IsAny<IEnumerable<Transaction>>()))
+            .Callback<IEnumerable<Transaction>>(recorded.AddRange).Returns(Task.CompletedTask);
+        nameService.Setup(s => s.PlayerNameUuidNameGetAsync(It.IsAny<string>(), 0, default)).ReturnsAsync(otherUuid.ToString());
+        tradeService.Setup(s => s.ProduceTrade(Capture.In(produced))).Returns(Task.CompletedTask);
+        args.AddService(transactionService.Object);
+        args.AddService(nameService.Object);
+        args.AddService(tradeService.Object);
+        args.AddService(itemDetails);
+        args.AddService<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?> { ["UPDATE_RETRY_DELAYS_MS"] = "0,0" }).Build());
+        var inventory = JsonConvert.DeserializeObject<UpdateMessage>(Inventory)!.Chest!;
+        inventory.Items[1] = new Models.Item { ItemName = "Other item", Tag = "OTHER_ITEM", Count = 2 };
+        args.currentState.RecentViews.Enqueue(inventory);
+
+        // the lookup falls back to the database when the items api fails: fail that without any connection
+        var originalFactory = HypixelContext.ConnectionFactory;
+        var databaseFallbacks = 0;
+        HypixelContext.ConnectionFactory = _ =>
+        {
+            databaseFallbacks++;
+            throw new InvalidOperationException("database unavailable");
+        };
+        try
+        {
+            await service.Process(args);
+        }
+        finally
+        {
+            HypixelContext.ConnectionFactory = originalFactory;
+        }
+
+        Assert.That(calls, Is.EqualTo(expectedLookups), "lookups are bounded by the retry schedule");
+        Assert.That(databaseFallbacks, Is.EqualTo(failures));
+        var expected = new List<(Guid, long, Transaction.TransactionType, long)>
+        {
+            (playerUuid, knownItemId, Transaction.TransactionType.TradeGive, 2),
+            (otherUuid, knownItemId, Transaction.TransactionType.TradeReceive, 2),
+            (playerUuid, TradeDetect.IdForCoins, Transaction.TransactionType.TradeReceive, 20_000),
+            (otherUuid, TradeDetect.IdForCoins, Transaction.TransactionType.TradeGive, 20_000)
+        };
+        if (beefResolved)
+        {
+            expected.Add((playerUuid, beefId, Transaction.TransactionType.TradeGive, 13));
+            expected.Add((otherUuid, beefId, Transaction.TransactionType.TradeReceive, 13));
+        }
+        Assert.That(recorded.Select(t => (t.PlayerUuid, t.ItemId, t.Type, t.Amount)), Is.EquivalentTo(expected));
+        transactionService.Verify(t => t.AddTransactions(It.IsAny<IEnumerable<Transaction>>()), Times.Once);
+        Assert.That(produced.Single().Spent.Select(i => i.Tag), Is.EqualTo(new[] { "RAW_BEEF", "OTHER_ITEM" }));
     }
 
     private MockedUpdateArgs GetUpdateArgs(string json)

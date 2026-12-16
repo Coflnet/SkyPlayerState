@@ -3,6 +3,7 @@ using Coflnet.Sky.PlayerState.Models;
 using System.Linq;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Coflnet.Sky.PlayerName.Client.Api;
 
@@ -77,16 +78,19 @@ public class TradeDetect : UpdateListener
             Logger.LogDebug("got {itemName}", item.ItemName);
         }
         var timestamp = DateTime.UtcNow;
+        // resolved before anything is recorded and retried here: a failure escaping this handler would make
+        // the update retry re-run every earlier handler of this message
+        var itemIds = await ResolveItemIds(args, spent.Concat(received));
         var transactions = new List<Transaction>();
         var playerUuid = args.currentState.McInfo.Uuid;
-        transactions.AddRange(CreateSideTransactions(playerUuid, spent, timestamp, Transaction.TransactionType.TradeGive, logItems: true));
-        transactions.AddRange(CreateSideTransactions(playerUuid, received, timestamp, Transaction.TransactionType.TradeReceive, logItems: true));
+        transactions.AddRange(CreateSideTransactions(playerUuid, spent, itemIds, timestamp, Transaction.TransactionType.TradeGive, logItems: true));
+        transactions.AddRange(CreateSideTransactions(playerUuid, received, itemIds, timestamp, Transaction.TransactionType.TradeReceive, logItems: true));
 
         // other player
         try
         {
             var playerName = ResolveOtherSideName(args, tradeView);
-            await AddOtherSideOfTrade(args, spent, received, timestamp, transactions, playerName);
+            await AddOtherSideOfTrade(args, spent, received, itemIds, timestamp, transactions, playerName);
         }
         catch (Exception e)
         {
@@ -284,7 +288,7 @@ public class TradeDetect : UpdateListener
         service.StoreUuidToItemMapping(itemUuidAndItemId);
     }
 
-    private async Task AddOtherSideOfTrade(UpdateArgs args, List<Item> spent, List<Item> received, DateTime timestamp, List<Transaction> transactions, string playerName)
+    private async Task AddOtherSideOfTrade(UpdateArgs args, List<Item> spent, List<Item> received, IReadOnlyDictionary<Item, int> itemIds, DateTime timestamp, List<Transaction> transactions, string playerName)
     {
         var nameService = args.GetService<IPlayerNameApi>();
         var uuidString = await nameService.PlayerNameUuidNameGetAsync(playerName);
@@ -295,17 +299,17 @@ public class TradeDetect : UpdateListener
             return;
         }
         logger.LogInformation("other side of trade is {playerName} {uuid}", playerName, uuid);
-        transactions.AddRange(CreateSideTransactions(uuid, spent, timestamp, Transaction.TransactionType.TradeReceive));
-        transactions.AddRange(CreateSideTransactions(uuid, received, timestamp, Transaction.TransactionType.TradeGive));
+        transactions.AddRange(CreateSideTransactions(uuid, spent, itemIds, timestamp, Transaction.TransactionType.TradeReceive));
+        transactions.AddRange(CreateSideTransactions(uuid, received, itemIds, timestamp, Transaction.TransactionType.TradeGive));
     }
 
-    private IEnumerable<Transaction> CreateSideTransactions(Guid playerUuid, List<Item> side, DateTime timestamp,
-        Transaction.TransactionType type, bool logItems = false)
+    private IEnumerable<Transaction> CreateSideTransactions(Guid playerUuid, List<Item> side,
+        IReadOnlyDictionary<Item, int> itemIds, DateTime timestamp, Transaction.TransactionType type, bool logItems = false)
     {
         var coinsAdded = false;
         foreach (var item in side)
         {
-            var itemId = item.Id ?? GetIdForItem(item);
+            var itemId = item.Id ?? itemIds.GetValueOrDefault(item);
             long amount = item.Count ?? -1;
             if (itemId == IdForCoins)
             {
@@ -330,6 +334,55 @@ public class TradeDetect : UpdateListener
                 Amount = amount
             };
         }
+    }
+
+    /// <summary>
+    /// Looks up the ids of all items without one, retrying failed lookups on the update retry schedule.
+    /// Items still unresolved afterwards are absent from the result, so only their transactions are skipped.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<Item, int>> ResolveItemIds(UpdateArgs args, IEnumerable<Item> items)
+    {
+        var ids = new Dictionary<Item, int>(ReferenceEqualityComparer.Instance);
+        var pending = items.Where(i => i.Id == null).ToList();
+        var lastErrors = new Dictionary<Item, Exception>(ReferenceEqualityComparer.Instance);
+        TryResolvePending(pending, ids, lastErrors);
+        if (pending.Count > 0)
+        {
+            var configured = args.GetService<IConfiguration>()["UPDATE_RETRY_DELAYS_MS"];
+            foreach (var delay in PlayerStateBackgroundService.ParseRetryDelays(configured, logger))
+            {
+                if (pending.Count == 0)
+                    break;
+                await Task.Delay(delay);
+                TryResolvePending(pending, ids, lastErrors);
+            }
+        }
+        foreach (var item in pending)
+            logger.LogError(lastErrors[item], "Skipping trade transaction of {playerId}, item id lookup failed for {tag}", args.currentState.PlayerId, item.Tag);
+        return ids;
+    }
+
+    /// <summary>Removes every item whose lookup succeeded or can never succeed from <paramref name="pending"/>.</summary>
+    private void TryResolvePending(List<Item> pending, Dictionary<Item, int> ids, Dictionary<Item, Exception> lastErrors)
+    {
+        pending.RemoveAll(item =>
+        {
+            try
+            {
+                ids[item] = GetIdForItem(item);
+                return true;
+            }
+            catch (Core.CoflnetException e)
+            {
+                logger.LogWarning(e, "Skipping trade transaction, item {tag} is unknown", item.Tag);
+                return true;
+            }
+            catch (Exception e)
+            {
+                lastErrors[item] = e;
+                return false;
+            }
+        });
     }
 
     private int GetIdForItem(Item item)
