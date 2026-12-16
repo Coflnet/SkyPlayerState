@@ -836,6 +836,8 @@ public class BazaarOrderListener : UpdateListener
         var plainName = Regex.Replace(itemName, "§.", "");
         if (plainName.EndsWith(" Shard") && Coflnet.Sky.Core.Constants.ShardNames.TryGetValue(plainName[..^6], out var shard))
             return "SHARD_" + shard.ToUpperInvariant();
+        if (VerifiedEnchantNames.TryGetValue(plainName, out var enchantTag))
+            return enchantTag;
         // Check cache first - valid for 2 hours
         if (_itemTagCache.TryGetValue(itemName, out var cached))
         {
@@ -887,6 +889,13 @@ public class BazaarOrderListener : UpdateListener
 
         return tag;
     }
+
+    // https://hypixelskyblock.minecraft.wiki/w/Looting
+    private static readonly Dictionary<string, string> VerifiedEnchantNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Looting VI"] = "ENCHANTMENT_LOOTING_NEW_6",
+        ["Looting VII"] = "ENCHANTMENT_LOOTING_NEW_7",
+    };
 
     /// <summary>Display-name words whose product id differs from the plain uppercased name.</summary>
     private static readonly Dictionary<string, string> EnchantNameOverrides = new(StringComparer.OrdinalIgnoreCase)
