@@ -24,6 +24,12 @@ public class UpdateArgs : IDisposable
     /// <param name="text"></param>
     /// <param name="clickAction"></param>
     public virtual void SendMessage(string text, string? clickAction = null, string? source = null)
+        => SendMessage(text, clickAction, source, null);
+
+    /// <summary>
+    /// Send message to user with custom <paramref name="data"/>, e.g. <c>{ "hover": "..." }</c> to replace the in-game hover text
+    /// </summary>
+    public virtual void SendMessage(string text, string? clickAction, string? source, object? data)
     {
         stateService.TryExecuteInScope(async provider =>
         {
@@ -32,7 +38,7 @@ public class UpdateArgs : IDisposable
             await messageService.MessageSendUserIdPostAsync(currentState.McInfo.Uuid.ToString("N"), new()
             {
                 Message = text,
-                Data = msg,
+                Data = data,
                 SourceType = source ?? "StateEvents",
                 Link = clickAction!
             });
