@@ -5,7 +5,7 @@ namespace Coflnet.Sky.PlayerState.Recommendations.Push;
 
 /// <summary>
 /// Hand-written mirror of SkyBackendForFrontend <c>Services/ModUserChannel.cs</c> (the per-user mod channel on the
-/// events Redis), which SkyUserState cannot reference. Only the "focus changed" message is sent from here, and it
+/// events Redis), which SkyUserState cannot reference. The "focus changed" message
 /// carries nothing but the revision: the mod service then reads the snapshot through the focus GET. Pinned by
 /// <c>ModUserChannelContract.Tests.cs</c> here and by <c>ModUserChannel.Tests.cs</c> in SkyBackendForFrontend; change
 /// both together.

@@ -250,6 +250,126 @@ public class TradeDetectTests
             It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Never);
     }
 
+    [TestCase("97M", 97_000_001L)]
+    [TestCase("99,000,002", 99_000_002L)]
+    public async Task LogsConfirmedBundleWithExactPaidCoins(string payment, long expectedPaid)
+    {
+        var (args, inventory) = CreateLowballPurchase();
+        inventory.Name = "You                  Vakar";
+        args.currentState.LastTab = ["§b[MVP§c+§b] VakarisRu"];
+        args.msg.ChatBatch = [
+            "Trade completed with SomebodyElse!", " - 1 coins", " + 1x Stone",
+            "§6Trade completed with §b[MVP§c+§b] VakarisRu!", $" - §6{payment} coins", " + §f1x Diamond", " + 13x Raw Beef"
+        ];
+        var logger = new Mock<ILogger<TradeDetect>>();
+
+        await new TradeDetect(logger.Object).Process(args);
+
+        var purchase = PurchaseLogs(logger).Single();
+        Assert.That(purchase["Snapshot"], Is.EqualTo("3105D7A8E2C2ABC7EA5B8923"));
+        Assert.That(purchase["PaidCoins"], Is.EqualTo(expectedPaid));
+        Assert.That(purchase["Items"], Is.EqualTo("""[{"Slot":5,"Tag":"RAW_BEEF","Count":13},{"Slot":15,"Tag":"DIAMOND","Count":1}]"""));
+    }
+
+    [Test]
+    public async Task SinglePurchaseLinksTheQuoteAndOnlyRecentOffersFromTheSamePartner()
+    {
+        var (args, view) = CreateLowballPurchase();
+        view.Items[15] = new Models.Item();
+        args.msg.UserId = "buyer";
+        var uuid = args.currentState.McInfo.Uuid = Guid.NewGuid();
+        args.msg.ChatBatch = ["Trade completed with VakarisRu!", " - 97M coins", " + 13x Raw Beef"];
+        args.currentState.ChatHistory.Enqueue(new() { Content = "From VakarisRu: 88m", Time = args.msg.ReceivedAt.AddMinutes(-3) });
+        foreach (var line in new[] { "From VakarisRu: 89m", "Trade completed with Other!", "From Other: 43m",
+            "From [VIP] VakarisRu: 100m", "To VakarisRu: 95.5m?", "From VakarisRu: ignore this", "[34] VakarisRu: 97M" })
+            args.currentState.ChatHistory.Enqueue(new() { Content = line, Time = args.msg.ReceivedAt.AddSeconds(-1) });
+        await new ChatHistoryUpdate().Process(args);
+        var publisher = new Mock<Recommendations.Push.IModUserPublisher>();
+        publisher.SetupGet(p => p.Enabled).Returns(true);
+        var logger = new Mock<ILogger<TradeDetect>>();
+
+        await new TradeDetect(logger.Object, publisher.Object).Process(args);
+
+        Assert.That(PurchaseLogs(logger).Single()["Offers"], Is.EqualTo(
+            """[{"Side":"seller","Coins":100000000},{"Side":"buyer","Coins":95500000},{"Side":"seller","Coins":97000000}]"""));
+        publisher.Verify(p => p.RequestLowballFeedback("buyer", uuid, "3105D7A8E2C2ABC7EA5B8923", "5", 97_000_001, "Raw Beef"), Times.Once);
+    }
+
+    [TestCase("WrongPlayer", 13, "97M", true, 2, false, "Ekwav")]
+    [TestCase(null, 13, "97M", true, 2, false, "Ekwav")]
+    [TestCase("VakarisRu", 12, "97M", true, 2, false, "Ekwav")]
+    [TestCase("VakarisRu", 13, "98M", true, 2, false, "Ekwav")]
+    [TestCase("VakarisRu", 13, "97M", false, 2, false, "Ekwav")]
+    [TestCase("VakarisRu", 13, "97M", true, 60, false, "Ekwav")]
+    [TestCase("VakarisRu", 13, "97M", true, -1, false, "Ekwav")]
+    [TestCase("VakarisRu", 13, "97M", true, 2, true, "Ekwav")]
+    [TestCase("VakarisRu", 13, "97M", true, 2, false, "Core")]
+    public async Task SkipsPurchasesWithInsufficientEvidenceOrTrackingDisabled(string? partner, int beefCount, string payment,
+        bool exactLore, int ageSeconds, bool disableTracking, string playerId)
+    {
+        var (args, inventory) = CreateLowballPurchase();
+        args.msg.ChatBatch = ["Trade completed with VakarisRu!", " + 3x Stone",
+            partner == null ? "This was unrelated chat" : $"Trade completed with {partner}!",
+            $" - {payment} coins", $" + {beefCount}x Raw Beef", " + 1x Diamond"];
+        args.msg.PlayerId = playerId;
+        args.msg.ReceivedAt = inventory.OpenedAt.AddSeconds(ageSeconds);
+        args.currentState.Settings = new StateSettings { DisableTradeTracking = disableTracking };
+        if (!exactLore)
+            inventory.Items[1].Description = null;
+        var logger = new Mock<ILogger<TradeDetect>>();
+
+        await new TradeDetect(logger.Object).Process(args);
+
+        Assert.That(PurchaseLogs(logger), Is.Empty);
+    }
+
+    [TestCase(" - 1x Diamond", false)]
+    [TestCase(" + 1 coins", false)]
+    [TestCase(null, true)]
+    public async Task SkipsBarterAndCoinChange(string? extraLine, bool windowBarter)
+    {
+        var (args, inventory) = CreateLowballPurchase();
+        args.msg.ChatBatch = ["Trade completed with VakarisRu!", " - 97M coins", " + 13x Raw Beef", " + 1x Diamond"];
+        if (extraLine != null)
+            args.msg.ChatBatch.Add(extraLine);
+        if (windowBarter)
+            inventory.Items[2] = inventory.Items[15];
+        var logger = new Mock<ILogger<TradeDetect>>();
+
+        await new TradeDetect(logger.Object).Process(args);
+
+        Assert.That(PurchaseLogs(logger), Is.Empty);
+    }
+
+    private (MockedUpdateArgs Args, ChestView Inventory) CreateLowballPurchase()
+    {
+        var args = GetUpdateArgs(ChatUpdate);
+        var inventory = new ChestView
+        {
+            Name = "You                  VakarisRu",
+            OpenedAt = JsonConvert.DeserializeObject<UpdateMessage>(Inventory)!.ReceivedAt,
+            Items = Enumerable.Range(0, 18).Select(_ => new Models.Item()).ToList()
+        };
+        inventory.Items[0] = new Models.Item { ItemName = "§664M coins", Count = 2 };
+        inventory.Items[1] = new Models.Item { ItemName = "§633M coins", Count = 1,
+            Description = "§7Lump-sum amount\n\n§6Total Coins Offered:\n§797M\n§8(97,000,001)" };
+        inventory.Items[5] = new Models.Item { ItemName = "§fRaw Beef", Tag = "RAW_BEEF", Count = 13, Id = 13 };
+        inventory.Items[15] = new Models.Item { ItemName = "§fDiamond", Tag = "DIAMOND", Count = 1, Id = 15 };
+        args.currentState.RecentViews.Enqueue(inventory);
+        args.AddService(new Mock<ITransactionService>().Object);
+        args.AddService(new Mock<ITradeService>().Object);
+        args.AddService(new Mock<IPlayerNameApi>().Object);
+        args.AddService(new ItemDetails(null));
+        return (args, inventory);
+    }
+
+    private static IEnumerable<Dictionary<string, object?>> PurchaseLogs(Mock<ILogger<TradeDetect>> logger)
+    {
+        return logger.Invocations.Where(call => call.Method.Name == "Log" && call.Arguments[0] is LogLevel.Information)
+            .Select(call => ((IEnumerable<KeyValuePair<string, object?>>)call.Arguments[2]!).ToDictionary())
+            .Where(state => Equals(state["{OriginalFormat}"], "LowballPurchase {Snapshot} {PaidCoins} {Items} {Offers}"));
+    }
+
     private MockedUpdateArgs GetUpdateArgs(string json)
     {
         var msg = JsonConvert.DeserializeObject<UpdateMessage>(json)!;

@@ -13,7 +13,7 @@ using static Coflnet.Sky.PlayerState.Recommendations.RecommendationFixtures;
 namespace Coflnet.Sky.PlayerState.Recommendations.Push;
 
 /// <summary>Records what would be published; answers with a configurable subscriber count.</summary>
-internal sealed class RecordingPublisher(bool enabled = true) : IFocusPublisher
+internal sealed class RecordingPublisher(bool enabled = true) : IModUserPublisher
 {
     public ConcurrentQueue<(string UserId, Guid Uuid, long Revision)> Published { get; } = new();
     public long? Receivers { get; set; } = 1;
@@ -79,7 +79,7 @@ public class FocusPushServiceTests
         push = Create(publisher);
     }
 
-    private FocusPushService Create(IFocusPublisher with, Microsoft.Extensions.Logging.ILogger<FocusPushService> log = null)
+    private FocusPushService Create(IModUserPublisher with, Microsoft.Extensions.Logging.ILogger<FocusPushService> log = null)
         => new(focus, sessions, with, time, log ?? NullLogger<FocusPushService>.Instance)
     {
         DebounceDelay = TimeSpan.FromMilliseconds(20)

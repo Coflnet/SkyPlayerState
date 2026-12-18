@@ -7,8 +7,8 @@ using StackExchange.Redis;
 
 namespace Coflnet.Sky.PlayerState.Recommendations.Push;
 
-/// <summary>Sends "focus changed" to the per-user mod channel.</summary>
-public interface IFocusPublisher
+/// <summary>Pushes advisor updates and lowball feedback requests to the per-user mod channel.</summary>
+public interface IModUserPublisher
 {
     /// <summary>False when the events Redis is not configured: then nothing is pushed.</summary>
     bool Enabled { get; }
@@ -17,10 +17,12 @@ public interface IFocusPublisher
     /// not sent (events Redis unreachable, slow, or skipped after a recent failure).
     /// </summary>
     Task<long?> PublishFocusChanged(string userId, Guid minecraftUuid, long revision);
+    Task<long?> RequestLowballFeedback(string userId, Guid minecraftUuid, string snapshot, string slots, long paidCoins, string item)
+        => Task.FromResult<long?>(0L);
 }
 
 /// <summary>Used when <c>EVENTS_REDIS_HOST</c> is not set.</summary>
-public sealed class DisabledFocusPublisher : IFocusPublisher
+public sealed class DisabledFocusPublisher : IModUserPublisher
 {
     public bool Enabled => false;
     public Task<long?> PublishFocusChanged(string userId, Guid minecraftUuid, long revision) => Task.FromResult<long?>(0L);
@@ -33,7 +35,7 @@ public sealed class DisabledFocusPublisher : IFocusPublisher
 /// retried later instead of being remembered. After a failure a circuit breaker skips publishes for
 /// <see cref="FirstPause"/>, doubling up to <see cref="MaxPause"/>, and logs once per pause, not per failure.
 /// </summary>
-public sealed class RedisFocusPublisher : IFocusPublisher
+public sealed class RedisFocusPublisher : IModUserPublisher
 {
     public const string HostKey = "EVENTS_REDIS_HOST";
     public static readonly TimeSpan FirstPause = TimeSpan.FromSeconds(30);
@@ -64,13 +66,31 @@ public sealed class RedisFocusPublisher : IFocusPublisher
     /// <summary>Budget of one publish including a (re)connect.</summary>
     public TimeSpan PublishTimeout { get; set; } = TimeSpan.FromSeconds(1);
 
-    public async Task<long?> PublishFocusChanged(string userId, Guid minecraftUuid, long revision)
+    public Task<long?> PublishFocusChanged(string userId, Guid minecraftUuid, long revision)
+        => Publish(userId, _ => Task.FromResult<string?>(ModUserChannelContract.FocusChanged(revision, minecraftUuid)));
+
+    public Task<long?> RequestLowballFeedback(string userId, Guid minecraftUuid, string snapshot, string slots, long paidCoins, string item)
+        => Publish(userId, async redis =>
+        {
+            // SkyApi caches only the amount, scoped to this user's exact priced slots in this view.
+            var quote = await redis.GetDatabase().StringGetDeleteAsync($"lowball:v1:{userId}:{snapshot}:{slots}");
+            if (!quote.TryParse(out long recommendedCoins) || recommendedCoins <= 0
+                || Math.Abs(paidCoins - recommendedCoins) < recommendedCoins * 0.05m)
+                return null;
+            return System.Text.Json.JsonSerializer.Serialize(new
+            {
+                kind = "lowballFeedback", minecraftUuid = minecraftUuid.ToString("N"),
+                display = new { snapshot, recommendedCoins, paidCoins, item }
+            });
+        });
+
+    private async Task<long?> Publish(string userId, Func<IConnectionMultiplexer, Task<string?>> message)
     {
         if (IsPaused())
             return null;
         try
         {
-            var receivers = await Publish(userId, minecraftUuid, revision).WaitAsync(PublishTimeout);
+            var receivers = await Send(userId, message).WaitAsync(PublishTimeout);
             Succeeded();
             return receivers;
         }
@@ -81,11 +101,14 @@ public sealed class RedisFocusPublisher : IFocusPublisher
         }
     }
 
-    private async Task<long> Publish(string userId, Guid minecraftUuid, long revision)
+    private async Task<long> Send(string userId, Func<IConnectionMultiplexer, Task<string?>> message)
     {
         var redis = await Connection();
+        var payload = await message(redis);
+        if (payload == null)
+            return 0;
         var channel = RedisChannel.Literal(ModUserChannelContract.Channel(userId));
-        return await redis.GetSubscriber().PublishAsync(channel, ModUserChannelContract.FocusChanged(revision, minecraftUuid));
+        return await redis.GetSubscriber().PublishAsync(channel, payload);
     }
 
     /// <summary>One connect shared by concurrent publishes; a failed one is dropped so a later publish tries again.</summary>
@@ -122,13 +145,13 @@ public sealed class RedisFocusPublisher : IFocusPublisher
             pausedUntil = Now + pause;
             wait = pause;
         }
-        logger.LogWarning(e, "focus push to the events Redis failed, pausing pushes for {Pause}", wait);
+        logger.LogWarning(e, "Mod push to the events Redis failed, pausing pushes for {Pause}", wait);
     }
 
     private DateTime Now => time.GetUtcNow().UtcDateTime;
 
     /// <summary>The configured publisher: Redis when <see cref="HostKey"/> is set, otherwise the disabled one.</summary>
-    public static IFocusPublisher FromConfiguration(IConfiguration config, TimeProvider time, ILogger<RedisFocusPublisher> logger)
+    public static IModUserPublisher FromConfiguration(IConfiguration config, TimeProvider time, ILogger<RedisFocusPublisher> logger)
     {
         var host = config[HostKey];
         return string.IsNullOrWhiteSpace(host) ? new DisabledFocusPublisher() : new RedisFocusPublisher(host, time, logger);

@@ -58,6 +58,31 @@ public class RedisFocusPublisherTests
 
     private Task<long?> Publish(RedisFocusPublisher publisher) => publisher.PublishFocusChanged("user-1", Uuid, 3);
 
+    [TestCase(1000L, 1049L, false)]
+    [TestCase(1000L, 1050L, true)]
+    [TestCase(1000L, 950L, true)]
+    [TestCase(1000L, 1000L, false)]
+    [TestCase(null, 950L, false)]
+    public async Task LowballPromptRequiresAMatchingQuoteAndMeaningfulDeviation(long? quote, long paid, bool prompt)
+    {
+        var db = new Mock<IDatabase>();
+        db.Setup(d => d.StringGetDeleteAsync("lowball:v1:buyer:3105D7A8E2C2ABC7EA5B8923:5", CommandFlags.None))
+            .ReturnsAsync((RedisValue)quote);
+        var redis = new Mock<IConnectionMultiplexer>();
+        var subscriber = new Mock<ISubscriber>();
+        redis.Setup(r => r.GetSubscriber(null)).Returns(subscriber.Object);
+        redis.Setup(r => r.GetDatabase(-1, null)).Returns(db.Object);
+        var publisher = Create(() => Task.FromResult(redis.Object));
+
+        await publisher.RequestLowballFeedback("buyer", Uuid, "3105D7A8E2C2ABC7EA5B8923", "5", paid, "Shadow Fury");
+
+        db.VerifyAll();
+        var expected = $$$"""{"kind":"lowballFeedback","minecraftUuid":"0123456789abcdef0123456789abcdef","display":{"snapshot":"3105D7A8E2C2ABC7EA5B8923","recommendedCoins":1000,"paidCoins":{{{paid}}},"item":"Shadow Fury"}}""";
+        subscriber.Verify(s => s.PublishAsync(RedisChannel.Literal("mod:user:buyer"), expected, CommandFlags.None),
+            prompt ? Times.Once() : Times.Never());
+        subscriber.VerifyNoOtherCalls();
+    }
+
     [Test]
     public async Task AHangingConnect_IsCutOffAtThePublishTimeout()
     {

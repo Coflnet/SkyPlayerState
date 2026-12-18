@@ -60,7 +60,7 @@ public static class RecommendationProviderRegistry
         services.AddSingleton<RecommendationEngine>();
         services.AddSingleton<RecommendationFocusService>();
         // WP3 push: off (logged once) unless EVENTS_REDIS_HOST is set
-        services.AddSingleton<Push.IFocusPublisher>(p => Push.RedisFocusPublisher.FromConfiguration(p.GetRequiredService<IConfiguration>(),
+        services.AddSingleton<Push.IModUserPublisher>(p => Push.RedisFocusPublisher.FromConfiguration(p.GetRequiredService<IConfiguration>(),
             p.GetRequiredService<TimeProvider>(), p.GetRequiredService<ILogger<Push.RedisFocusPublisher>>()));
         services.AddSingleton<Push.FocusPushService>();
         return services;

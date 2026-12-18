@@ -24,7 +24,7 @@ public class FocusPushService : IDisposable
 
     private readonly RecommendationFocusService focus;
     private readonly IFocusSessionStore sessions;
-    private readonly IFocusPublisher publisher;
+    private readonly IModUserPublisher publisher;
     private readonly TimeProvider time;
     private readonly ILogger<FocusPushService> logger;
     private readonly Dictionary<Guid, Pending> pending = new();
@@ -34,7 +34,7 @@ public class FocusPushService : IDisposable
     private DateTime nextSweepAt;
     private int checkFailures;
 
-    public FocusPushService(RecommendationFocusService focus, IFocusSessionStore sessions, IFocusPublisher publisher,
+    public FocusPushService(RecommendationFocusService focus, IFocusSessionStore sessions, IModUserPublisher publisher,
         TimeProvider time, ILogger<FocusPushService> logger)
     {
         this.focus = focus;

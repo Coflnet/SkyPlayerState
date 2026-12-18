@@ -2,9 +2,14 @@ using System.Threading.Tasks;
 using Coflnet.Sky.PlayerState.Models;
 using System.Linq;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using Coflnet.Sky.PlayerName.Client.Api;
+using Newtonsoft.Json;
+using Coflnet.Sky.PlayerState.Recommendations.Push;
 
 namespace Coflnet.Sky.PlayerState.Services;
 
@@ -13,12 +18,19 @@ public class TradeDetect : UpdateListener
     public const int IdForCoins = (int)SpecialTransactionItemIds.Coins;
     private static readonly Regex MinecraftFormattingRegex = new("§.", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex UsernameRegex = new(@"\b[A-Za-z0-9_]{3,16}\b", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex CompletedPartner = new(@"^Trade completed with (?:\[[^\]]+\] )?([A-Za-z0-9_]{3,16})[!.]?$");
+    private const string ExactCoinNumber = @"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)";
+    private static readonly Regex ExactCoins = new($@"^{ExactCoinNumber}$");
+    private static readonly Regex CoinOfferLore = new($@"(?:^|\n)Total Coins Offered:\r?\n([^\r\n]+)\r?\n\(({ExactCoinNumber})\)(?:\r?\n|$)");
     public ILogger<TradeDetect> logger;
     private static CoinParser parser = new();
     private Core.ItemDetails? itemDetails;
 
-    public TradeDetect(ILogger<TradeDetect> logger)
+    private readonly IModUserPublisher? publisher;
+
+    public TradeDetect(ILogger<TradeDetect> logger, IModUserPublisher? publisher = null)
     {
+        this.publisher = publisher;
         this.logger = logger;
     }
 
@@ -123,6 +135,105 @@ public class TradeDetect : UpdateListener
             logger.LogError(e, "Producing player trade");
         }
 
+        // Feedback must never cause a retry of the transactions already stored.
+        try
+        {
+            LogLowballPurchase(args, tradeView, completedLines, spent, received);
+        }
+        catch (Exception e)
+        {
+            logger.LogWarning(e, "Failed to record lowball purchase");
+        }
+    }
+
+    private void LogLowballPurchase(UpdateArgs args, ChestView tradeView, List<string> completedLines, List<Item> spent, List<Item> received)
+    {
+        var age = args.msg.ReceivedAt - tradeView.OpenedAt;
+        if (tradeView.OpenedAt == default || age < TimeSpan.Zero || age > TimeSpan.FromSeconds(30)
+            || StateObject.IsAnonymous(args.msg.PlayerId) || received.Count == 0
+            || spent.Any(item => !parser.IsCoins(item))
+            || received.Any(item => parser.IsCoins(item) || string.IsNullOrWhiteSpace(item.Tag) || item.Count is not > 0))
+            return;
+
+        var chatBatch = args.msg.ChatBatch!;
+        var headerIndex = chatBatch.Count - completedLines.Count - 1;
+        if (headerIndex < 0)
+            return;
+        var completed = CompletedPartner.Match(StripMinecraftFormatting(chatBatch[headerIndex]).Trim());
+        var chestPartner = StripMinecraftFormatting(ExtractTradePartnerNameFromChest(tradeView.Name)).Trim();
+        var statusPartner = TryExtractTradePartnerNameFromStatusItem(tradeView);
+        var partner = ExpandTradePartnerName(statusPartner ?? chestPartner, args.currentState.LastTab);
+        if (!completed.Success || chestPartner.Length == 0 || !partner.StartsWith(chestPartner, StringComparison.OrdinalIgnoreCase)
+            || !partner.Equals(completed.Groups[1].Value, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        var payments = completedLines.Where(line => line.StartsWith(" - ", StringComparison.Ordinal)).ToList();
+        if (payments.Count != 1 || !payments[0].EndsWith(" coins", StringComparison.Ordinal)
+            || !TryGetPaidCoins(payments[0][3..^" coins".Length].Trim(), spent, out var paidCoins))
+            return;
+
+        var finalItems = completedLines.Where(line => line.StartsWith(" + ", StringComparison.Ordinal)).Select(line => line[3..].Trim());
+        var expectedItems = received.Select(item => $"{item.Count}x {StripMinecraftFormatting(item.ItemName).Trim()}");
+        if (!finalItems.Order(StringComparer.Ordinal).SequenceEqual(expectedItems.Order(StringComparer.Ordinal)))
+            return;
+
+        var items = received.Select(item => new { Slot = tradeView.Items.IndexOf(item), item.Tag, item.Count }).ToArray();
+        var snapshot = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{args.msg.PlayerId.ToLowerInvariant()}:{tradeView.OpenedAt.Ticks}")))[..24];
+        var offers = NegotiatedPrices(args.currentState.ChatHistory, args.msg.ReceivedAt, partner);
+        logger.LogInformation("LowballPurchase {Snapshot} {PaidCoins} {Items} {Offers}", snapshot, paidCoins,
+            JsonConvert.SerializeObject(items), JsonConvert.SerializeObject(offers));
+
+        if (publisher?.Enabled == true && !string.IsNullOrWhiteSpace(args.msg.UserId) && args.currentState.McInfo.Uuid != Guid.Empty)
+        {
+            var label = received.Count == 1 ? StripMinecraftFormatting(received[0].ItemName) : $"{received.Count} stacks";
+            _ = publisher.RequestLowballFeedback(args.msg.UserId, args.currentState.McInfo.Uuid, snapshot,
+                string.Join(',', items.Select(i => i.Slot)), paidCoins, label);
+        }
+    }
+
+    // ChatHistoryUpdate has already appended this batch. Only retain prices, never names or message text.
+    private static IEnumerable<object> NegotiatedPrices(Queue<ChatMessage> history, DateTime completedAt, string partner)
+    {
+        var earliest = completedAt.AddMinutes(-2);
+        var lines = history.Reverse()
+            .Where(m => m.Time <= completedAt && m.Time >= earliest)
+            .Select(m => StripMinecraftFormatting(m.Content))
+            .SkipWhile(line => !line.StartsWith("Trade completed with ", StringComparison.Ordinal))
+            .Skip(1)
+            .TakeWhile(line => !line.StartsWith("Trade completed with ", StringComparison.Ordinal))
+            .Reverse();
+        foreach (var line in lines)
+        {
+            var match = Regex.Match(line, @"^(?:(From|To) )?(?:\[[^\]]{1,16}\] ){0,2}([a-zA-Z0-9_]{1,16}): (\d{1,9}(?:\.\d{1,3})?)([kKmMbB])\??$");
+            if (!match.Success || !match.Groups[2].Value.Equals(partner, StringComparison.OrdinalIgnoreCase))
+                continue;
+            var suffix = match.Groups[4].Value.ToUpperInvariant();
+            var coins = Core.CoinParser.ParseCoinAmount(match.Groups[3].Value + (suffix == "K" ? "k" : suffix)) / 10;
+            if (coins > 0)
+                yield return new { Side = match.Groups[1].Value == "To" ? "buyer" : "seller", Coins = coins };
+        }
+    }
+
+    private static bool TryGetPaidCoins(string amount, List<Item> spent, out long paidCoins)
+    {
+        if (ExactCoins.IsMatch(amount))
+            return long.TryParse(amount, NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out paidCoins) && paidCoins > 0;
+
+        // An abbreviated completion amount only confirms the exact lore when both show the same offer total.
+        if (!Regex.IsMatch(amount, @"^[0-9]+(?:\.[0-9]+)?[kKmMbB]$"))
+        {
+            paidCoins = 0;
+            return false;
+        }
+        var offers = spent.Select(item => CoinOfferLore.Match(StripMinecraftFormatting(item.Description)))
+            .Where(match => match.Success).ToList();
+        paidCoins = 0;
+        if (offers.Count == 0 || offers.Any(match => !match.Groups[1].Value.Trim().Equals(amount, StringComparison.OrdinalIgnoreCase))
+            || !long.TryParse(offers[0].Groups[2].Value, NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out paidCoins))
+            return false;
+        var expected = paidCoins;
+        return expected > 0 && offers.All(match => long.TryParse(match.Groups[2].Value, NumberStyles.AllowThousands,
+            CultureInfo.InvariantCulture, out var exact) && exact == expected);
     }
 
     private string ResolveOtherSideName(UpdateArgs args, ChestView tradeView)
