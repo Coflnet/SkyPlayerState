@@ -47,6 +47,9 @@ public class TaskParams
     /// </summary>
     public Dictionary<string, TaskEstimate> ServerEstimates { get; set; }
 
+    /// <summary>Evaluate the task as a recommendation the player can follow now.</summary>
+    internal bool ForRecommendations { get; set; }
+
     /// <summary>
     /// DI service provider for resolving external clients (Kat, Forge, Composter etc.)
     /// </summary>

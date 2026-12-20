@@ -18,6 +18,7 @@ public enum TaskType
 
 public class TaskResult
 {
+    internal bool HasPersonalHistory { get; set; }
     public int ProfitPerHour { get; set; }
     public string Message { get; set; } = "No detailed instructions available.";
     public string Details { get; set; }
