@@ -37,8 +37,16 @@ public static class MinionUpgradeSamples
             return Book(first.Type);
         if (name == "* Minion #" && Generator(chest.Items[4]?.Tag) is { } placed && Known(placed.Type)
             && PlacedMinionParser.HasMinionButtons(chest.Items))
-            return placed.Tier < 12 && MenuSamplerListener.StripColors(chest.Items[5]?.ItemName ?? "") == "Next Tier"
-                ? Preview(placed.Type, placed.Tier + 1) : Maxed(placed.Type);
+        {
+            if (placed.Tier < 12 && MenuSamplerListener.StripColors(chest.Items[5]?.ItemName ?? "") == "Next Tier")
+                return Preview(placed.Type, placed.Tier + 1);
+            // The item catalog includes unreleased XII tags for some fishing families.
+            if (Tasks.MinionData.ForType(placed.Type) is { } known
+                ? placed.Tier < known.TierDelay.Count
+                : catalog?.IsGenerator($"{placed.Type}_GENERATOR_{placed.Tier + 1}") == true)
+                return null;
+            return Maxed(placed.Type);
+        }
         return null;
     }
 

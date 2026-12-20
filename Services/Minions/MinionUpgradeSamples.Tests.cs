@@ -30,6 +30,7 @@ public class MinionUpgradeSamplesTests
         chest.Items[21] = new Item { Tag = "WATER_LILY", Count = 32 };
         chest.Items[22] = new Item { Tag = "WATER_LILY", Count = 5 };
         chest.Items[23] = new Item { Tag = "ENCHANTED_WATER_LILY" };
+        chest.Items[24] = new Item { Tag = "ENCHANTED_WATER_LILY", Count = 12 };
         chest.Items[54] = new Item { Tag = "WATER_LILY", Count = 64 };
         var menu = MenuSamplerListener.BuildSample(chest, "Minion Preview LILY_PAD 8", default, new());
         menu.Items.Single(i => i.Slot == 21).Count.Should().Be(32);
@@ -42,6 +43,16 @@ public class MinionUpgradeSamplesTests
         setup.Upgrades.Should().Equal("SUPER_COMPACTOR_3000", "MINION_EXPANDER");
         setup.Fuel.Should().Be("ENCHANTED_LAVA_BUCKET");
         setup.SecondsBetweenActions.Should().Be(18.9);
+    }
+
+    [Test]
+    public void MissingNextTierOnAnUpgradeableMinionLeavesTheMaxedBucketFree()
+    {
+        var chest = new ChestView { Items = PlacedMinionParserTests.Sample(0) };
+        chest.Items[5] = new Item();
+        MinionUpgradeSamples.Key(chest, "* Minion #").Should().BeNull();
+        chest.Items[4].Tag = "LILY_PAD_GENERATOR_12";
+        MinionUpgradeSamples.Key(chest, "* Minion #").Should().Be("Minion Setup LILY_PAD");
     }
 
     [Test]

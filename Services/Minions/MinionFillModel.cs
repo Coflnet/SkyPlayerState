@@ -46,23 +46,39 @@ public static class MinionFillModel
             ? data!.Products.Select(p => (p.Tag, p.PerTime))
             : [("", MinionMechanics.UnknownTypePerTime)], data?.Name ?? "", minion.Tier, minion.Fuel,
             minion.Upgrades, harvestSeconds, multiplier);
-        var available = slots.Value - (products.Count - 1) * MinionMechanics.PartialSlotSlack;
+        // Very rare drops still contribute to the rate, but do not reserve a stack until seen.
+        var stacks = Math.Max(1, products.Count(p => p.Value >= 0.001 || minion.AllStorage.Any(s => s.Tag == p.Key)));
+        var available = slots.Value - (stacks - 1) * MinionMechanics.PartialSlotSlack;
         var occupied = OccupiedSlots(minion);
-        double rate = 0, residue = 0;
+        var ratios = products.Keys.ToDictionary(tag => tag, tag => MinionMechanics.CompactRatio(minion.Upgrades, tag));
+        // Reserve room for all raw batches at once, plus one output stack per product.
+        var residue = ratios.Values.Sum(r => r < MinionMechanics.StackSize ? 0 : Math.Ceiling(r / MinionMechanics.StackSize));
+        var snowBlocks = ratios.GetValueOrDefault("SNOW_BALL") == 640 && minion.Upgrades.Contains("COMPACTOR");
+        if (snowBlocks)
+            residue = 4; // One raw slot and three slots for the 160 blocks in an enchanted snow block.
+        if (residue + stacks > slots.Value)
+        {
+            ratios.Clear();
+            if (snowBlocks)
+                ratios["SNOW_BALL"] = 4;
+            residue = 0;
+        }
+        double rate = 0;
         foreach (var (tag, amount) in products)
         {
-            var ratio = MinionMechanics.CompactRatio(minion.Upgrades, tag);
-            // Repeated compaction needs room for a raw batch beside the compacted output.
-            if (Math.Ceiling(ratio / MinionMechanics.StackSize) >= available)
-                ratio = 1;
+            var ratio = ratios.GetValueOrDefault(tag, 1);
             if (ratio > 1 && occupied < slots.Value)
             {
                 // Capacity already reserves the raw stacks. Count only their progress toward the next output.
                 var raw = minion.AllStorage.Where(s => s.Tag == tag).Sum(s => s.Count);
                 occupied -= raw * (1 - 1 / ratio) / MinionMechanics.StackSize;
+                if (snowBlocks && ratio == 640)
+                {
+                    var blocks = minion.AllStorage.Where(s => s.Tag == "SNOW_BLOCK").Sum(s => s.Count);
+                    occupied -= blocks * (1 - 1d / 160) / MinionMechanics.StackSize;
+                }
             }
             rate += amount * multiplier / harvestSeconds / (MinionMechanics.StackSize * ratio);
-            residue = Math.Max(residue, Math.Ceiling((ratio - 1) / MinionMechanics.StackSize));
         }
         var capacity = Math.Max(MinionMechanics.PartialSlotSlack, available - residue);
         var confidence = !known || minion.Upgrades.Any(u => MinionSetupData.Upgrade(u) is not { UnknownOutput: false })

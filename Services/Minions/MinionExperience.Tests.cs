@@ -37,6 +37,17 @@ public class MinionExperienceTests
     }
 
     [Test]
+    public async Task CatalogOnlyTierDoesNotHideTheLastPlayableSetup()
+    {
+        var experience = Loaded("""{"id":"SALMON_GENERATOR_12"}""");
+        await experience.Load(TimeSpan.FromSeconds(5), default);
+        var chest = new Models.ChestView { Items = PlacedMinionParserTests.Sample(0) };
+        chest.Items[4].Tag = "SALMON_GENERATOR_11";
+        chest.Items[5] = new Models.Item();
+        MinionUpgradeSamples.Key(chest, "* Minion #", experience).Should().Be("Minion Setup SALMON");
+    }
+
+    [Test]
     public void BeforeTheLoad_NothingIsKnown()
     {
         var experience = Loaded("""{"id":"ENCHANTED_ICE","experience":{"mining":{"MINION_STORAGE":80}}}""");

@@ -39,16 +39,19 @@ public class MinionSetupProvider(IPlacedMinionCache cache, IMinionSetupCache set
     ];
 
     public async Task<IReadOnlyList<Recommendation>> Evaluate(RecommendationContext ctx, CancellationToken ct)
+        => (await EvaluateWithRefresh(ctx)).Items;
+
+    internal async Task<(IReadOnlyList<Recommendation> Items, bool Pending)> EvaluateWithRefresh(RecommendationContext ctx)
     {
         if (ctx.Preferences.IsKindHidden(Kinds[0], ctx.Now) || ctx.PreferencesDegraded || ctx.ProfileId == Guid.Empty)
-            return [];
+            return ([], false);
         if (ctx.Info?.MinionsSeenAt?.TryGetValue(ctx.ProfileId, out var seenAt) != true || ctx.Now - seenAt > MinionRowFilter.RowMaxAge)
-            return [];
+            return ([], false);
         var rows = await cache.Get(ctx.ProfileId, seenAt);
         var usable = MinionRowFilter.Usable(rows.Rows, ctx.Now, p => ctx.Preferences.ItemSuppression(MinionCollectProvider.Kind, MinionRowFilter.ForgetId(p), ctx.Now) != null);
         var minions = Candidates(usable.Rows);
-        var estimates = setups.Get(ctx.ProfileId, minions.Select(m => m.Query).ToList());
-        return estimates.Count == 0 ? [] : Build(ctx, minions, estimates, seenAt);
+        var estimates = setups.Get(ctx.ProfileId, minions.Select(m => m.Query).ToList(), out var pending);
+        return (estimates.Count == 0 ? [] : Build(ctx, minions, estimates, seenAt), pending);
     }
 
     private sealed record Candidate(string Key, PlacedMinion Minion, MinionSetupQuery Query);

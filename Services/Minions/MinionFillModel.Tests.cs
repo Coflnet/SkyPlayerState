@@ -83,6 +83,39 @@ public class MinionFillModelTests
     }
 
     [Test]
+    public void SheepAndSoulflowBatchesCannotAllCompactInSixSlots()
+    {
+        var sheep = Redstone(type: "SHEEP", tier: 4, unlocked: 6, lore: 22, fuel: null,
+            upgrades: ["SUPER_COMPACTOR_3000", "SOULFLOW_ENGINE"]);
+        var fill = MinionFillModel.Create(sheep)!;
+        MinionFillModel.FullAt(fill).Should().BeCloseTo(Seen.AddHours(3), TimeSpan.FromMinutes(20));
+    }
+
+    [Test]
+    public void DualCompactorsUseSnowBlocksAsAnIntermediateStack()
+    {
+        var snow = Redstone(type: "SNOW", tier: 6, unlocked: 9, upgrades: ["COMPACTOR"]);
+        var both = MinionFillModel.Create(snow with { Upgrades = ["COMPACTOR", "SUPER_COMPACTOR_3000"] })!;
+        (MinionFillModel.Create(snow)!.SlotsPerSecond / both.SlotsPerSecond).Should().BeApproximately(160, 1e-6);
+        both.CapacitySlots.Should().Be(5);
+        var partial = MinionFillModel.Create(both.Minion with
+        {
+            Storage = [new("SNOW_BLOCK", 64), new("SNOW_BLOCK", 64), new("SNOW_BLOCK", 22)]
+        })!;
+        partial.OccupiedSlots.Should().BeApproximately(150d / 160 / 64, 1e-6);
+    }
+
+    [Test]
+    public void RareHypergolicDropsDoNotDisableCompaction()
+    {
+        var inferno = Redstone(type: "INFERNO", tier: 10, unlocked: 15, fuel: "INFERNO_HYPERGOLIC_NETHER_STALK",
+            upgrades: ["SUPER_COMPACTOR_3000", "DIAMOND_SPREADING"]);
+        var compacted = MinionFillModel.Create(inferno)!;
+        var raw = MinionFillModel.Create(inferno with { Upgrades = ["DIAMOND_SPREADING"] })!;
+        compacted.SlotsPerSecond.Should().BeLessThan(raw.SlotsPerSecond / 100);
+    }
+
+    [Test]
     public void MissingTierDoesNotBorrowThePreviousTiersStats()
         => MinionFillModel.Create(Redstone(type: "SALMON", tier: 12, lore: null)).Should().BeNull();
 
