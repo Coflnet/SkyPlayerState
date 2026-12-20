@@ -28,6 +28,22 @@ public class SkyblockEventsTests
     }
 
     [Test]
+    public void ToxicRainSlimes_RequireTheStormAndNotOrdinaryRain()
+    {
+        var task = new ToxicRainSlimeTask();
+        var start = SkyblockCalendar.Epoch.AddMinutes(40).AddHours(3 * 100);
+        task.AvailabilityAt(start.AddSeconds(-1), Diaz).NextAvailableAt.Should().Be(start);
+        task.AvailabilityAt(start, Diaz).Available.Should().BeTrue();
+        task.RequiredEvent.RunEndsAt(start, Diaz).Should().Be(start.AddMinutes(20));
+        var end = start.AddMinutes(20);
+        task.AvailabilityAt(end, Diaz).Available.Should().BeFalse();
+        var during = EventStates.At(end.AddSeconds(-1), Diaz);
+        during.Fingerprint.Should().NotBe(EventStates.At(end, Diaz).Fingerprint);
+        during.NextChangeAt.Should().Be(end);
+        task.AvailabilityAt(start.AddHours(1), Diaz).NextAvailableAt.Should().Be(start.AddHours(3));
+    }
+
+    [Test]
     public void Calendar_CountsDaysFromTheSkyblockEpoch()
     {
         SkyblockCalendar.DayOfYear(SkyblockCalendar.Epoch).Should().Be(0);
@@ -148,6 +164,7 @@ public class SkyblockEventsTests
         events.Should().BeEquivalentTo(new Dictionary<string, SkyblockEvent>
         {
             ["Diana"] = SkyblockEvents.MythologicalRitual,
+            ["Toxic Rain Slime"] = SkyblockEvents.SpiderThunderstorm,
             ["Spooky Fishing"] = SkyblockEvents.SpookyFestival,
             ["Spooky Fishing (Backwater Bayou)"] = SkyblockEvents.SpookyFestival,
             ["Spooky Festival Candy Farming"] = SkyblockEvents.SpookyCandy,
@@ -196,6 +213,16 @@ public class SkyblockEventsTests
         var after = SkyblockEvents.FishingFestival.Check(At(month + 3), marina);
         after.Available.Should().BeFalse();
         after.NextAvailableAt.Should().Be(SkyblockCalendar.NextStartOf(SkyblockCalendar.Day(SkyblockCalendar.LateAutumn, 1), At(month + 3)));
+    }
+
+    [Test]
+    public async Task OnlyConfirmedEventsHaveAnEndTimeInThePlan()
+    {
+        var parameters = Params(At(0));
+        var task = new FestivalFishingTask();
+        (await task.Execute(parameters)).AvailableUntil.Should().BeNull();
+        parameters.Mayor = new MayorSnapshot("marina", [new(FishingFestivalEvent.PerkName, "")]);
+        (await task.Execute(parameters)).AvailableUntil.Should().BeAfter(parameters.TestTime);
     }
 
     [Test]

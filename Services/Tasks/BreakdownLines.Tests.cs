@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Coflnet.Sky.PlayerState.Models;
+using Coflnet.Sky.PlayerState.Recommendations;
 using Coflnet.Sky.PlayerState.Services;
 using NUnit.Framework;
 using Period = Coflnet.Sky.PlayerState.Services.TrackedProfitService.Period;
@@ -33,6 +34,35 @@ public class BreakdownLinesTests
 
     private static TaskEstimate Estimate(double coins, params TaskDropRate[] drops)
         => new() { CoinsPerHour = coins, Source = "global", Contributors = 5, Drops = [.. drops] };
+
+    [Test, NonParallelizable]
+    public async Task AutomatonPartsConsumedInCraftingAreNotHuntingSupplies([Values] bool fullValue)
+    {
+        var original = TaskRateOptions.FullValueRates;
+        try
+        {
+            TaskRateOptions.FullValueRates = fullValue;
+            var estimate = Estimate(1_000_000, Drop("CONTROL_SWITCH", -4, 100_000));
+            var result = await new AutomatonTask().Execute(Params("Automaton", estimate));
+            result.Breakdown.Costs.Single().AccountingOnly.Should().BeTrue();
+        }
+        finally
+        {
+            TaskRateOptions.FullValueRates = original;
+        }
+    }
+
+    [Test]
+    public async Task CompactionStaysInTheBreakdownButOnlySuppliesBecomePrepSteps()
+    {
+        var estimate = Estimate(5_000_000, Drop("UMBER_KEY", -2, 1_000_000), Drop("INK_SACK:4", -103, 2));
+        var result = await new GlaciteMineshaftTask().Execute(Params("Glacite Mineshafts", estimate));
+
+        result.Breakdown.Costs.Should().HaveCount(2);
+        result.ProfitPerHour.Should().Be(5_000_000);
+        var steps = PrepSteps.For(result, RecommendationFixtures.Context(RecommendationFixtures.State()), null, false);
+        steps.Should().ContainSingle().Which.Text.Should().Contain("Umber Key");
+    }
 
     [Test]
     public async Task MelonFarming_ShowsPestLootAsMayorDependentLine()
@@ -153,16 +183,17 @@ public class BreakdownLinesTests
         result.Details.Should().Contain("per run-hour (time between runs is not counted)");
     }
 
-    [Test]
-    public async Task KuudraTier_WithNegativeServerEstimate_FallsBackToTheFormula()
+    [TestCase(-5_000_000)]
+    [TestCase(0)]
+    public async Task KuudraTier_PreservesNonPositiveServerEstimate(int rate)
     {
-        var estimate = Estimate(-5_000_000, Drop("CRIMSON_ESSENCE", 10_000, 700));
+        var estimate = Estimate(rate, Drop("CRIMSON_ESSENCE", 10_000, 700));
         estimate.Lines = new KuudraT5Task().LinesOf(estimate, null);
 
         var result = await new KuudraT5Task().Execute(Params("Kuudra T5", estimate));
 
-        result.Details.Should().NotContain("per run-hour (time between runs is not counted)");
-        (result.Breakdown?.Lines ?? []).Should().NotContain(l => l.Key == "run_hour");
+        result.ProfitPerHour.Should().Be(rate);
+        result.Breakdown.Lines.Should().ContainSingle().Which.Key.Should().Be("run_hour");
     }
 
     [Test]

@@ -854,6 +854,26 @@ public class RecommendationEngineTests
         plan.ActiveTask.Id.Should().Be("task:gold");
     }
 
+    [TestCase("kat", "start", false)]
+    [TestCase("forge", "fill", true)]
+    public async Task QuickPlan_WaitsForAnUncheckedPurchase(string kind, string action, bool hadPlaceholder)
+    {
+        var slots = new StubProvider(Kind(kind)).Returning(hadPlaceholder ? [Item(kind, action)] : []);
+        var tasks = new StubProvider(Kind("task", needsTaskList: true)).Returning();
+        var (engine, _, _, time) = Engine(slots, tasks);
+        await engine.GetPlan(Player, default);
+        time.Advance(engine.PlanCacheDuration + TimeSpan.FromSeconds(1));
+        slots.Returning(Item(kind, action));
+        var release = new TaskCompletionSource<IReadOnlyList<Recommendation>>();
+        tasks.Body = (_, _) => release.Task;
+
+        var quick = await engine.GetPlanWithin(Player, null, TimeSpan.Zero, default);
+        release.SetResult([]);
+
+        quick.Checklist.Should().BeEmpty();
+        quick.ProviderStatus.Should().Contain(s => s.State == ProviderStates.Pending);
+    }
+
     [Test]
     public async Task ALastPlanOfTheSameProfile_IsServedComplete_WhileTheRefinedBuildRunsInTheBackground()
     {

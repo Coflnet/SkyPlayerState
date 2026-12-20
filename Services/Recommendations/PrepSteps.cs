@@ -30,7 +30,7 @@ public static class PrepSteps
         var inHub = !PassiveSlotSteps.CookieActive(ctx);
         var steps = new List<GuideStep>();
         steps.AddRange((breakdown.RequiredItems ?? []).Where(i => i.Owned == false).Select(i => GetStep(i, bazaar, inHub)));
-        steps.AddRange((breakdown.Costs ?? []).Where(c => c.RatePerHour > 0 && !PseudoItems.IsPseudo(c.ItemTag))
+        steps.AddRange((breakdown.Costs ?? []).Where(c => !c.AccountingOnly && c.RatePerHour > 0 && !PseudoItems.IsPseudo(c.ItemTag))
             .Select(c => ConsumableStep(c, ctx, bazaar, inHub)));
         return steps;
     }

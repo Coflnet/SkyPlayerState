@@ -63,6 +63,7 @@ public class TaskResult
     /// For limited tasks: when this task can next be done (null if always available)
     /// </summary>
     public DateTime? NextAvailableAt { get; set; }
+    internal DateTime? AvailableUntil { get; set; }
 }
 
 /// <summary>
@@ -266,6 +267,9 @@ public class RequiredItem
 
 public class DropInfo
 {
+    // Only declared inputs belong on a shopping list. Other debits include compacted loot and crafting offsets.
+    internal bool AccountingOnly { get; set; }
+
     public string ItemTag { get; set; }
     public string Name { get; set; }
     public double RatePerHour { get; set; }

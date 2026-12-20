@@ -126,6 +126,10 @@ public class RecommendationEngine
         if (latest != null)
         {
             FillFromLatest(plan, WithCurrentOrders(ApplyPreferences(latest, ctx), ctx), ctx);
+            // A previous full plan may have rejected the purchase or returned only a placeholder.
+            // Don't present an unchecked slot as final while the new pick is being calculated.
+            if (rebuilding && plan.Checklist.RemoveAll(i => (i.Id is "kat:start" or "forge:fill") && !TaskValues.HasCoinValue(i)) > 0)
+                reportRefresh = true;
             // The chat view can use the previous task list as-is. The web view wants to fetch the replacement.
             if (!reportRefresh)
             {

@@ -85,6 +85,7 @@ public class ModifierInvestmentSource(IMeasuredGearEffects effects, IPricesApi? 
         var (target, gear, effect, steps, ratio, gain) = candidate;
         var rarity = steps.Any(s => s.Component == "tool") ? null : gear.ToolRarity;
         var pet = steps.Where(s => s.Component == "pet").Select(s => PetVariant.Parse(s.To)).FirstOrDefault();
+        var mixedPetLevels = pet is { SingleLevel: false };
         var quote = pet == null ? null : quotes.GetValueOrDefault(pet);
         var purchases = steps.Select(s => s.Component == "pet" && pet != null
             ? ModifierCost.Pet(pet, pet.IsOwned(ctx), quote?.Price)
@@ -101,13 +102,14 @@ public class ModifierInvestmentSource(IMeasuredGearEffects effects, IPricesApi? 
             Id = InvestmentIds.Bounded($"{ModifierUpgradeProvider.Kind}:{target.TaskName}:", StepsId(steps)),
             TaskName = target.TaskName,
             Title = string.Join(" + ", purchases.Select(p => p.Text)),
-            Summary = Summary(effect, ratio, target.TaskName) + (pet is { SingleLevel: false }
-                ? " The measurements group different pet levels, so the gain for a specific pet and its payback are unknown." : ""),
+            Summary = mixedPetLevels
+                ? $"The measurements for {target.TaskName} group different pet levels, so payback for a specific pet is unknown."
+                : Summary(effect, ratio, target.TaskName),
             Items = items,
             Cost = InvestmentPricing.Total(purchases.Select(p => p.Cost)),
-            DeltaCoinsPerHour = gain,
+            DeltaCoinsPerHour = mixedPetLevels ? null : gain,
             ActiveHoursPerWeek = ActiveHours.PerWeek(target.Estimate),
-            Confidence = pet is { SingleLevel: false } ? "low" : Confidence(effect, target, pricing),
+            Confidence = mixedPetLevels ? "low" : Confidence(effect, target, pricing),
             Basis = Basis,
             DataSeenAt = gear.SeenAt
         };

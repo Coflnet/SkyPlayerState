@@ -830,7 +830,7 @@ public abstract class MethodTask : ProfitTask
         TaskResult result;
         if (matchedPeriods.Count > 0)
             result = await ComputeFromPlayerData(parameters, matchedPeriods);
-        else if (serverEstimate != null && (serverEstimate.CoinsPerHour > 0 || serverEstimate.Lines?.Any(l => l.ExplainsLoss) == true) && serverEstimate.Source != "formula")
+        else if (serverEstimate != null && serverEstimate.Source != "formula")
             result = await ComputeFromServerEstimate(parameters, serverEstimate);
         else if (parameters.GlobalAverageDrops != null
                  && (parameters.GlobalAverageDrops.TryGetValue(MethodName, out var avgDrops)
@@ -853,6 +853,8 @@ public abstract class MethodTask : ProfitTask
         result.Type = TaskType;
         result.MostlyPassive = TaskType == TaskType.Passive;
         result.NextAvailableAt ??= GetNextAvailableAt(parameters);
+        if (RequiredEvent != null && parameters.TestTime != default && EventState.IsPlainlyRunning(EventAvailability(parameters)))
+            result.AvailableUntil = RequiredEvent.RunEndsAt(parameters.TestTime, parameters.Mayor);
         if (accessibilityIssue != null)
         {
             result.IsAccessible = false;
@@ -1271,17 +1273,20 @@ public abstract class MethodTask : ProfitTask
     /// formula cost it charges, so a locally scaled cost it left out is one it does not charge (a bait whose alternative was
     /// spent). Only an estimate without cost rows (published before them) falls back to the locally scaled cost.
     /// </summary>
-    private static List<DropInfo> MergePublishedCosts(List<TaskDropRate> published, List<DropInfo> scaled, TaskParams parameters)
+    private List<DropInfo> MergePublishedCosts(List<TaskDropRate> published, List<DropInfo> scaled, TaskParams parameters)
     {
-        var rows = published.Select(c => new DropInfo
+        if (published.Count == 0)
+            return scaled;
+        var costTags = KeepableCostTags();
+        return published.Select(c => new DropInfo
         {
+            AccountingOnly = !costTags.Contains(c.ItemTag),
             ItemTag = c.ItemTag,
             Name = parameters.Names.GetValueOrDefault(c.ItemTag, c.ItemTag),
             RatePerHour = -c.RatePerHour,
             PriceEach = c.PriceEach,
             ContributionPerHour = c.ContributionPerHour
         }).ToList();
-        return rows.Count > 0 ? rows : scaled;
     }
 
     protected Task<TaskResult> ComputeFromServerEstimate(TaskParams parameters, TaskEstimate estimate)
@@ -1314,7 +1319,7 @@ public abstract class MethodTask : ProfitTask
             ? $" {McColorCodes.GRAY}({estimate.CurrentDoers} doing this now)"
             : "";
         var costNote = costs.Count > 0
-            ? $"\nEstimated ingredient costs per hour:\n{string.Join("\n", costs.Select(c =>
+            ? $"\nEstimated costs and inventory adjustments per hour:\n{string.Join("\n", costs.Select(c =>
                 $"{McColorCodes.YELLOW}{c.Name} {McColorCodes.GRAY}x{c.RatePerHour:F1}/h = {McColorCodes.RED}{fmt.FormatPrice((long)c.ContributionPerHour)}"))}\n"
             : "";
 

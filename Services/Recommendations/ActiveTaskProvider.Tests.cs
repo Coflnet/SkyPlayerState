@@ -46,6 +46,24 @@ public class ActiveTaskProviderTests
     }
 
     [Test]
+    public async Task UnverifiedRequirementsAndGearRankAfterReadyTasksBeforeAndAfterTheCutoff()
+    {
+        var unverified = Enumerable.Range(1, 6).Select(i => Result($"Locked? {i}", i * 1_000_000)).ToList();
+        foreach (var task in unverified)
+            task.Breakdown.Requirements = [TaskRequirement.Skill("combat", 22)];
+        var unknownGear = Result("Mine", 9_000_000);
+        unknownGear.Breakdown.RequiredItems = [new() { Name = "Drill", Owned = null }];
+        var ready = Result("Fish", 100_000);
+        ready.Breakdown.Requirements = [TaskRequirement.Skill("fishing", 35, hard: false)];
+        var tasks = Source([.. unverified, unknownGear, ready]);
+
+        var items = await new ActiveTaskProvider().Evaluate(Context(State(), tasks), default);
+        items.First().Title.Should().Be("Fish");
+        var sorted = RecommendationPlanBuilder.OrderActiveTasks(items.Reverse(), Now);
+        sorted.Select(i => i.Title).Take(3).Should().Equal("Fish", "Mine", "Locked? 6");
+    }
+
+    [Test]
     public async Task IslandTracker_NeverBecomesActiveTaskOrAlternative()
     {
         var tracker = Result("Hub Island", 9_000_000);
@@ -139,7 +157,7 @@ public class ActiveTaskProviderTests
         var tasks = Source(Result("Mithril", 2_000_000));
 
         var doing = (await new ActiveTaskProvider().Evaluate(Context(state, tasks), default)).Single();
-        doing.LiveStatus.Should().Contain("2M/h");
+        doing.LiveStatus.Should().StartWith("In progress, ").And.Contain("2M/h");
         doing.Steps.Single().Status.Should().Be(GuideStepStatus.Doing);
 
         state.AuthenticatedSince = Now.AddMinutes(-1);

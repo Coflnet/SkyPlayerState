@@ -16,7 +16,7 @@ public sealed record ModifierStep(string Component, string? From, string To);
 public sealed record ModifierPurchase(double? Cost, List<(string Tag, double? Price)> Items, string Text);
 
 /// <summary>
-/// Prices a measured modifier change (component names of <see cref="Services.Gear.GearChangeKeys"/>) from the current clean
+/// Prices a measured modifier change (component names of <see cref="Services.Gear.GearChangeKeys"/>) from current acquisition
 /// prices: an enchant level is the book of the target level (<c>ENCHANTMENT_&lt;NAME&gt;_&lt;level&gt;</c>), a drill or rod part the
 /// part's tag, an applied count the item times the added count, a tool, armor or equipment swap the pieces the player does not
 /// own. Reforge totals use known stone and rarity fees. Gem item prices exclude removal and unlocking fees, which are
@@ -144,7 +144,7 @@ public static class ModifierCost
     {
         if (pricing.Owns(tag))
             return new ModifierPurchase(0, [], text);
-        var price = pricing.Price(tag);
+        var price = pricing.BuyPrice(tag);
         return new ModifierPurchase(price, [(tag, price)], text);
     }
 
@@ -155,7 +155,7 @@ public static class ModifierCost
         var text = $"Apply {added} more {(known ? pricing.Name(tag!) : MinionCollectText.ItemName(key))}";
         if (!known || added <= 0)
             return new ModifierPurchase(null, [], text);
-        var price = pricing.Price(tag);
+        var price = pricing.BuyPrice(tag);
         return new ModifierPurchase(price * added, Enumerable.Repeat((tag!, price), added).ToList(), text);
     }
 
@@ -165,7 +165,7 @@ public static class ModifierCost
         var from = (step.From ?? "").Split(',');
         var bought = step.To.Split(',')
             .Where((tag, i) => tag != "-" && tag != from.ElementAtOrDefault(i) && !pricing.Owns(tag))
-            .Select(tag => (tag, pricing.Price(tag)))
+            .Select(tag => (tag, pricing.BuyPrice(tag)))
             .ToList();
         var names = step.To.Split(',').Where(t => t != "-").Select(t => pricing.Name(t)).Distinct();
         return new ModifierPurchase(InvestmentPricing.Total(bought.Select(b => b.Item2)), bought, $"Switch to {string.Join(", ", names)}");

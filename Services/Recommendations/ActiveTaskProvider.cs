@@ -9,7 +9,7 @@ using Coflnet.Sky.PlayerState.Tasks;
 namespace Coflnet.Sky.PlayerState.Recommendations;
 
 /// <summary>
-/// Accessible active tasks with no known unmet requirements, ranked by affordability and coins per hour.
+/// Accessible active tasks with no known unmet requirements, ranked by affordability, verified requirements and coins per hour.
 /// Tasks the known purse cannot equip can still appear as alternatives, marked <see cref="Recommendation.Affordable"/> false.
 /// </summary>
 public class ActiveTaskProvider : IRecommendationProvider
@@ -44,6 +44,7 @@ public class ActiveTaskProvider : IRecommendationProvider
         var purse = ctx.Purse;
         var ranked = tasks.Where(IsCandidate)
             .OrderBy(t => GearAffordable(t, purse) == false)
+            .ThenBy(t => Unverified(t.Breakdown?.Requirements, t.Breakdown?.RequiredItems))
             .ThenByDescending(t => t.ProfitPerHour);
         var result = new List<Candidate>();
         var visible = 0;
@@ -97,6 +98,7 @@ public class ActiveTaskProvider : IRecommendationProvider
             Summary = MenuTitleNormalizer.StripColors(task.Message ?? ""),
             OnClick = ClickOf(task, steps, prep, onClick),
             TaskName = task.Name,
+            ExpiresAt = task.AvailableUntil,
             Value = ValueOf(task, cost),
             Steps = steps,
             LiveStatus = doing ? $"In progress, {SimpleTaskFormatProvider.FormatPriceShort(task.ProfitPerHour)}/h expected" : null,
@@ -108,6 +110,10 @@ public class ActiveTaskProvider : IRecommendationProvider
         OpenBuyOrders.Apply(item, ctx);
         return item;
     }
+
+    // No declared requirement is different from a hard requirement we could not verify.
+    internal static bool Unverified(IEnumerable<TaskRequirement> requirements, IEnumerable<RequiredItem> gear)
+        => requirements?.Any(r => r.Hard && r.Met == null) == true || gear?.Any(i => i.Owned == null) == true;
 
     internal static bool HasUnpricedGear(IEnumerable<RequiredItem>? items)
         => items?.Any(i => i.Owned == null || i.Owned == false && (i.EstimatedPrice <= 0 || i.Source != null && i.Source.ShopPrice != i.EstimatedPrice)) == true;
