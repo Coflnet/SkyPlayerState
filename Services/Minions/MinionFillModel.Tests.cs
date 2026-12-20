@@ -83,9 +83,46 @@ public class MinionFillModelTests
     }
 
     [Test]
+    public void SheepAndSoulflowBatchesCannotAllCompactInSixSlots()
+    {
+        var sheep = Redstone(type: "SHEEP", tier: 4, unlocked: 6, lore: 22, fuel: null,
+            upgrades: ["SUPER_COMPACTOR_3000", "SOULFLOW_ENGINE"]);
+        var fill = MinionFillModel.Create(sheep)!;
+        MinionFillModel.FullAt(fill).Should().BeCloseTo(Seen.AddHours(3), TimeSpan.FromMinutes(20));
+    }
+
+    [Test]
+    public void DualCompactorsUseSnowBlocksAsAnIntermediateStack()
+    {
+        var snow = Redstone(type: "SNOW", tier: 6, unlocked: 9, upgrades: ["COMPACTOR"]);
+        var both = MinionFillModel.Create(snow with { Upgrades = ["COMPACTOR", "SUPER_COMPACTOR_3000"] })!;
+        (MinionFillModel.Create(snow)!.SlotsPerSecond / both.SlotsPerSecond).Should().BeApproximately(160, 1e-6);
+        both.CapacitySlots.Should().Be(5);
+        var partial = MinionFillModel.Create(both.Minion with
+        {
+            Storage = [new("SNOW_BLOCK", 64), new("SNOW_BLOCK", 64), new("SNOW_BLOCK", 22)]
+        })!;
+        partial.OccupiedSlots.Should().BeApproximately(150d / 160 / 64, 1e-6);
+    }
+
+    [Test]
+    public void RareHypergolicDropsDoNotDisableCompaction()
+    {
+        var inferno = Redstone(type: "INFERNO", tier: 10, unlocked: 15, fuel: "INFERNO_HYPERGOLIC_NETHER_STALK",
+            upgrades: ["SUPER_COMPACTOR_3000", "DIAMOND_SPREADING"]);
+        var compacted = MinionFillModel.Create(inferno)!;
+        var raw = MinionFillModel.Create(inferno with { Upgrades = ["DIAMOND_SPREADING"] })!;
+        compacted.SlotsPerSecond.Should().BeLessThan(raw.SlotsPerSecond / 100);
+    }
+
+    [Test]
     public void MissingTierDoesNotBorrowThePreviousTiersStats()
         => MinionFillModel.Create(Redstone(type: "SALMON", tier: 12, lore: null)).Should().BeNull();
 
+    [TestCase("COMPACTOR", "COPPER_INGOT", 9)]
+    [TestCase("SUPER_COMPACTOR_3000", "SNOW_BALL", 640)]
+    [TestCase("SUPER_COMPACTOR_3000", "RED_ROSE", 576)]
+    [TestCase("SUPER_COMPACTOR_3000", "RAW_SOULFLOW", 160)]
     [TestCase("COMPACTOR", "REDSTONE", 9)]
     [TestCase("COMPACTOR", "SNOW_BALL", 4)]
     [TestCase("COMPACTOR", "NOT_COMPACTABLE", 1)]
@@ -120,7 +157,7 @@ public class MinionFillModelTests
         var spreading = MinionFillModel.Create(Redstone(upgrades: ["DIAMOND_SPREADING"]))!;
 
         spreading.CapacitySlots.Should().Be(one.CapacitySlots - MinionMechanics.PartialSlotSlack);
-        spreading.SlotsPerSecond.Should().BeApproximately(one.SlotsPerSecond + 0.1 / (16.8 * 2) / 64, 1e-12);
+        spreading.SlotsPerSecond.Should().BeApproximately(one.SlotsPerSecond * 1.1, 1e-12);
     }
 
     [Test]
@@ -229,6 +266,27 @@ public class MinionFillModelTests
         => MinionFillModel.Create(Redstone(shipping: "ENCHANTED_HOPPER"))!.SellsWhenFull.Should().BeTrue();
 
     [Test]
-    public void SnowMinion_HarvestsInOneAction()
-        => MinionMechanics.ActionsPerHarvest("SNOW").Should().Be(1);
+    public void SnowNeedsPlacementAndHarvest()
+        => MinionFillModel.Create(Redstone(type: "SNOW", lore: 6.5, fuel: null))!.SlotsPerSecond
+            .Should().BeApproximately(4d / 13 / 64, 1e-12);
+
+    [TestCase("CHICKEN", "ENCHANTED_EGG", 3)]
+    [TestCase("SHEEP", "ENCHANTED_SHEARS", 3)]
+    [TestCase("COW", "CORRUPT_SOIL", 4)]
+    [TestCase("IRON", "DWARVEN_COMPACTOR", 1d / 160)]
+    [TestCase("GRAVEL", "FLINT_SHOVEL", 1)]
+    public void UpgradeChangesStoredProducts(string type, string upgrade, double amount)
+        => MinionFillModel.Create(Redstone(type: type, lore: 10, fuel: null, upgrades: [upgrade]))!.SlotsPerSecond
+            .Should().BeApproximately(amount / 20 / 64, 1e-12);
+
+    [Test]
+    public void BerberisUsesWallTimeAndDoesNotApplyItsSpeedTwice()
+    {
+        var setup = Redstone(type: "POTATO", lore: 10, fuel: "CATALYST", upgrades: ["BERBERIS_FUEL_INJECTOR"]);
+        MinionFillModel.Create(setup)!.SlotsPerSecond.Should().BeApproximately((9d / 20 + 1d / 300) / 64, 1e-12);
+    }
+
+    [Test]
+    public void UnverifiedSlayerDropLowersConfidence()
+        => MinionFillModel.Create(Redstone(type: "REVENANT", upgrades: ["SLAYER_PROMOTION"]))!.Confidence.Should().Be(RateConfidence.Low);
 }

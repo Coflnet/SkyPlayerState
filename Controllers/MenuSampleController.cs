@@ -75,14 +75,15 @@ public class MenuSampleController : ControllerBase
     [HttpGet("kat")]
     public Task<List<KatPrice>> GetKat([FromServices] StackExchange.Redis.IConnectionMultiplexer redis) => KatOffers.Read(redis);
 
-    /// <summary>Observed tier stats and incremental crafting materials. Missing or conflicting evidence stays unknown.</summary>
+    /// <summary>Observed base stats, incremental materials and anonymous installed setups for this tier. Storage counts are snapshots.</summary>
     [HttpGet("minion")]
     public async Task<ActionResult<MinionUpgradeSample>> GetMinion(string tag, [FromServices] RecipeService recipes)
     {
         if (MinionUpgradeSamples.Generator(tag) is not { } target)
             return BadRequest("Expected a generator tag such as LILY_PAD_GENERATOR_8");
         var samples = await store.GetMany([MinionUpgradeSamples.Book(target.Type),
-            MinionUpgradeSamples.Preview(target.Type, target.Tier), "* Minion Recipes", "* Minion #"]);
+            MinionUpgradeSamples.Preview(target.Type, target.Tier), MinionUpgradeSamples.Preview(target.Type, target.Tier + 1),
+            MinionUpgradeSamples.Maxed(target.Type), "* Minion Recipes", "* Minion #"]);
         return MinionUpgradeSamples.Read(target.Type, target.Tier, samples.Values.SelectMany(s => s), await recipes.GetRecipes(tag));
     }
 

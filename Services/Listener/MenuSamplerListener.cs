@@ -18,6 +18,10 @@ namespace Coflnet.Sky.PlayerState.Services;
 public class MenuSampleItem
 {
     public int Slot { get; set; }
+    /// <summary>Stack size for minion output comparisons. Older samples lack this field.</summary>
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? Count { get; set; }
     public string? Tag { get; set; }
     public string? Name { get; set; }
     public string? Description { get; set; }
@@ -295,7 +299,7 @@ public class MenuSamplerListener : UpdateListener
             var name = ClassifyByContent(chest) ?? MenuTitleNormalizer.Normalize(chest.Name);
             if (name.Length == 0 || options.IsDenied(name) || name.StartsWith(KatPrefix, StringComparison.Ordinal))
                 return;
-            // The general index is full. Reserve bounded space for one book and up to 12 previews per family.
+            // The general index is full. Reserve bounded space for one book, up to 11 previews and a maxed setup per family.
             var maxNames = options.MaxNames;
             if (name is "* Minion #" or "* Minion Recipes"
                 && MinionUpgradeSamples.Key(chest, name, args.GetService<MinionExperience>()) is { } key)
@@ -433,6 +437,8 @@ public class MenuSamplerListener : UpdateListener
     public static MenuSample BuildSample(ChestView chest, string name, DateTime receivedAt, MenuSamplerOptions options)
     {
         var menuSlots = Math.Min(options.MaxSlots, CollectionListener.AccessibleInventoryStart(chest.Items));
+        var minion = name == "* Minion #" || name.StartsWith("Minion Preview ", StringComparison.Ordinal)
+            || name.StartsWith("Minion Setup ", StringComparison.Ordinal);
         var items = new List<MenuSampleItem>();
         for (var slot = 0; slot < menuSlots; slot++)
         {
@@ -442,6 +448,7 @@ public class MenuSamplerListener : UpdateListener
             items.Add(new MenuSampleItem
             {
                 Slot = slot,
+                Count = minion ? item.Count : null,
                 Tag = item.Tag,
                 Name = item.ItemName,
                 Description = item.Description is { } d && d.Length > options.MaxDescriptionLength ? d[..options.MaxDescriptionLength] : item.Description

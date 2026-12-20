@@ -342,6 +342,7 @@ public class RecommendationProviderStatus
     public string State { get; set; }
     public string Error { get; set; }
     public long DurationMs { get; set; }
+    internal bool RefreshPending { get; set; }
 }
 
 /// <summary>Everything the engine recommends to one player.</summary>

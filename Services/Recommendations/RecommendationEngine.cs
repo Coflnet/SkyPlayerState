@@ -100,11 +100,19 @@ public class RecommendationEngine
             var latest = LatestPlan(ctx, PartialFallbackAge, requireSameInputs: ctx.IsComplete);
             // Read the fallback before rechecking the build so a newly finished plan takes the full path.
             if (build?.IsCompletedSuccessfully != true)
-                return PartialPlan(ctx, quick, latest, reportRefresh);
+                return ReportRefresh(PartialPlan(ctx, quick, latest, reportRefresh), reportRefresh);
         }
         var plan = await RefreshSlots(build.Result, ctx, ct);
         if (reportRefresh && plan.Checklist.Any(i => i.MinionSetup?.Pending == true))
             plan.ProviderStatus.First(s => s.Kinds.Contains(MinionPlaceProvider.Kind)).State = ProviderStates.Pending;
+        return ReportRefresh(plan, reportRefresh);
+    }
+
+    private static RecommendationPlan ReportRefresh(RecommendationPlan plan, bool reportRefresh)
+    {
+        if (reportRefresh)
+            foreach (var status in plan.ProviderStatus.Where(s => s.RefreshPending))
+                status.State = ProviderStates.Pending;
         return plan;
     }
 
@@ -191,7 +199,7 @@ public class RecommendationEngine
     // queueing another full task-list build. Focus has its own kind refresher.
     private async Task<RecommendationPlan> RefreshSlots(RecommendationPlan plan, RecommendationContext ctx, CancellationToken ct)
     {
-        var slots = providers.Where(p => p is AuctionSlotsProvider or BazaarSlotProvider or MinionPlaceProvider).ToList();
+        var slots = providers.Where(p => p is AuctionSlotsProvider or BazaarSlotProvider or MinionPlaceProvider or MinionSetupProvider).ToList();
         if (slots.Count == 0)
             return WithCurrentOrders(plan, ctx);
         var fresh = await Evaluate(ctx.WithoutTasks(), slots, FocusProviderTimeout, ct);
@@ -206,7 +214,12 @@ public class RecommendationEngine
         fresh.ActiveTaskAlternatives = plan.ActiveTaskAlternatives;
         fresh.TaskCompanions = plan.TaskCompanions;
         fresh.Companions = plan.Companions;
-        fresh.Investments = plan.Investments;
+        // On a failed refresh, only reuse advice for the same observed setup.
+        if (fresh.ProviderStatus.Any(s => s.Kinds.Contains(MinionSetupProvider.Kind) && s.State is ProviderStates.Failed or ProviderStates.Timeout)
+            && ctx.Info?.MinionsSeenAt?.TryGetValue(ctx.ProfileId, out var seenAt) == true)
+            fresh.Investments.AddRange(plan.Investments.Where(i => i.Kind == MinionSetupProvider.Kind && i.DataSeenAt == seenAt));
+        fresh.Investments = RecommendationPlanBuilder.SortInvestments(
+            plan.Investments.Where(i => !refreshed.Contains(i.Kind)).Concat(fresh.Investments));
         fresh.NextEventAt = RecommendationPlanBuilder.NextEventAt(fresh, ctx.Now);
         return WithCurrentOrders(fresh, ctx);
     }
@@ -420,12 +433,14 @@ public class RecommendationEngine
         {
             // Task.Run: a provider that blocks before its first await must not stall the others. Waiting on the
             // provider's own token means the timeout and the provider's cancellation are the same event.
-            var items = await Task.Run(() => provider.Evaluate(scoped, timeout.Token), CancellationToken.None)
-                .WaitAsync(timeout.Token);
+            var (items, pending) = provider is MinionSetupProvider setup
+                ? await Task.Run(() => setup.EvaluateWithRefresh(scoped), CancellationToken.None).WaitAsync(timeout.Token)
+                : (await Task.Run(() => provider.Evaluate(scoped, timeout.Token), CancellationToken.None).WaitAsync(timeout.Token), false);
             // a provider that returns on the very cancellation that expired the budget still timed out
             if (timeout.IsCancellationRequested && !ct.IsCancellationRequested)
                 throw new OperationCanceledException(timeout.Token);
             run = ProviderRun.Ok(provider, OwnItems(provider, items, ctx.Now), watch.ElapsedMilliseconds);
+            run.Status.RefreshPending = pending;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {

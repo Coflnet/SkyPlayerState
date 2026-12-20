@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using AwesomeAssertions;
 using Coflnet.Sky.PlayerState.Models;
 using Coflnet.Sky.PlayerState.Services;
+using Moq;
 using NUnit.Framework;
 using static Coflnet.Sky.PlayerState.Recommendations.RecommendationFixtures;
 
@@ -52,6 +53,69 @@ public class MinionSetupProviderTests
     {
         foreach (var estimate in estimates)
             evaluator.Answers[estimate.Id] = estimate;
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task PlanReportsPendingSetupAdviceUntilTheEstimateArrives(bool cachedPlan)
+    {
+        var tasksReady = new TaskCompletionSource<IReadOnlyList<Recommendation>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var task = new StubProvider(Kind("task", needsTaskList: true)) { Body = (_, _) => tasksReady.Task };
+        var (engine, contexts, _, _) = Engine(provider, task);
+        var info = contexts.States[Player].ExtractedInfo;
+        info.CurrentProfileId = Profile;
+        info.MinionsSeenAt[Profile] = seenAt;
+        Rows(Minion(1));
+        evaluator.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Answer(Estimate(1, Change("tier", "COAL_GENERATOR_6", 100, 2000)));
+        if (cachedPlan)
+        {
+            tasksReady.SetResult([]);
+            await engine.GetPlan(Player, default);
+        }
+
+        try
+        {
+            var pending = await engine.GetPlanWithin(Player, null, TimeSpan.Zero, default, reportRefresh: true);
+            pending.Investments.Should().BeEmpty();
+            pending.ProviderStatus.Single(s => s.Kinds.Contains(MinionSetupProvider.Kind)).State.Should().Be(ProviderStates.Pending);
+            var chat = await engine.GetPlanWithin(Player, null, TimeSpan.Zero, default);
+            chat.ProviderStatus.Single(s => s.Kinds.Contains(MinionSetupProvider.Kind)).State.Should().Be(ProviderStates.Ok);
+        }
+        finally
+        {
+            var refresh = setupCache.Refreshing(Profile);
+            evaluator.Gate.SetResult();
+            tasksReady.TrySetResult([]);
+            if (refresh != null)
+                await refresh;
+        }
+
+        var ready = await engine.GetPlanWithin(Player, null, TimeSpan.FromSeconds(2), default, reportRefresh: true);
+        ready.Investments.Should().ContainSingle(i => i.Kind == MinionSetupProvider.Kind);
+        ready.ProviderStatus.Single(s => s.Kinds.Contains(MinionSetupProvider.Kind)).State.Should().Be(ProviderStates.Ok);
+        task.Runs.Should().Be(1);
+    }
+
+    [Test]
+    public async Task FailedRefreshRetainsOnlyAdviceFromTheSameObservation()
+    {
+        Rows(Minion(1));
+        Answer(Estimate(1, Change("tier", "COAL_GENERATOR_6", 100, 2000)));
+        await Evaluate();
+        var rows = new Mock<IPlacedMinionCache>();
+        rows.Setup(r => r.Get(Profile, seenAt)).ReturnsAsync(new CachedMinions([Minion(1)]));
+        var (engine, contexts, _, _) = Engine(new MinionSetupProvider(rows.Object, setupCache));
+        var info = contexts.States[Player].ExtractedInfo;
+        info.CurrentProfileId = Profile;
+        info.MinionsSeenAt[Profile] = seenAt;
+        (await engine.GetPlan(Player, default)).Investments.Should().ContainSingle();
+        rows.Setup(r => r.Get(Profile, It.IsAny<DateTime>())).ThrowsAsync(new InvalidOperationException());
+        var failed = await engine.GetPlan(Player, default);
+        failed.Investments.Should().ContainSingle();
+        failed.ProviderStatus.Single(s => s.Kinds.Contains(MinionSetupProvider.Kind)).State.Should().Be(ProviderStates.Failed);
+        info.MinionsSeenAt[Profile] = Now;
+        (await engine.GetPlan(Player, default)).Investments.Should().BeEmpty();
     }
 
     private RecommendationContext Ctx(RecommendationPreferences prefs = null, DateTime? stamp = null, bool seen = true)
@@ -276,8 +340,21 @@ public class MinionSetupProviderTests
         items.Single(i => i.Id.EndsWith("2,70,0")).Affordable.Should().BeTrue();
         items.Select(i => i.Id).Should().BeEquivalentTo("minion_setup:replace:1,70,0", "minion_setup:replace:2,70,0");
         items.Single(i => i.Id.EndsWith("1,70,0")).Value.Confidence.Should().Be("low");
+        items.Single(i => i.Id.EndsWith("1,70,0")).Value.PaybackHours.Should().BeNull();
         items.Single(i => i.Id.EndsWith("1,70,0")).Summary.Should().Contain("at least");
         items.Single(i => i.Id.EndsWith("2,70,0")).Value.Confidence.Should().Be("medium");
+    }
+
+    [Test]
+    public async Task AReplacementWithNoPricedIngredients_DoesNotDisplaceAPricedTierChange()
+    {
+        Rows(Minion(1));
+        Answer(Estimate(1, Change("tier", "COAL_GENERATOR_6", 1000, 800)) with
+        {
+            Replacements = [new MinionReplacementChange("Gold Minion", 5, 4000, 0, true, 0)]
+        });
+
+        (await Evaluate()).Should().ContainSingle().Which.Id.Should().Be("minion_setup:tier:COAL_GENERATOR_6");
     }
 
     [Test]

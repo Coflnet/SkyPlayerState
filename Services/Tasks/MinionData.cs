@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using Coflnet.Sky.Core;
 
 namespace Coflnet.Sky.PlayerState.Tasks;
 
@@ -42,17 +43,23 @@ public static class MinionData
     /// </summary>
     public static IReadOnlySet<string> DetectionItems => LazyDetectionItems.Value;
 
-    /// <summary>Additional drops enabled by Inferno fuel or the Corrupt Soil upgrade.</summary>
-    internal static readonly HashSet<string> ProductionVerifiedOutputs =
+    /// <summary>Additional drops enabled by Inferno fuel.</summary>
+    private static readonly string[] InfernoFuelOutputs =
     [
-        "CAPSAICIN_EYEDROPS", "CHILI_PEPPER", "INFERNO_VERTEX", "INFERNO_APEX", "REAPER_PEPPER", "GABAGOOL_THE_FISH",
-        "CORRUPTED_FRAGMENT", "SULPHUR_ORE", "ENCHANTED_SULPHUR",
+        "HYPERGOLIC_IONIZED_CERAMICS", "CAPSAICIN_EYEDROPS", "CHILI_PEPPER", "INFERNO_VERTEX", "INFERNO_APEX", "REAPER_PEPPER", "GABAGOOL_THE_FISH",
     ];
 
     private static HashSet<string> BuildDetectionItems()
     {
-        var result = new HashSet<string>(ProductionVerifiedOutputs, StringComparer.OrdinalIgnoreCase);
-        foreach (var tag in ProductTags)
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "COAL_BLOCK", "IRON_BLOCK", "GOLD_BLOCK", "COPPER_BLOCK", "DIAMOND_BLOCK", "REDSTONE_BLOCK", "EMERALD_BLOCK",
+            "LAPIS_BLOCK", "PACKED_ICE", "SLIME_BLOCK", "MELON_BLOCK", "HUGE_MUSHROOM_1", "HUGE_MUSHROOM_2",
+            "SNOW_BLOCK", "CLAY", "QUARTZ_BLOCK", "GLOWSTONE"
+        };
+        // Legacy Fishing Minions can still hold prismarine after the Cod migration.
+        foreach (var tag in ProductTags.Concat(MinionProduction.ExtraOutputs).Concat(InfernoFuelOutputs)
+            .Concat(["PRISMARINE_CRYSTALS", "PRISMARINE_SHARD"]))
         {
             result.Add(tag);
             foreach (var form in EnchantedForms.CompactedFormsOf(tag))
@@ -79,7 +86,7 @@ public static class MinionData
         ["CARROT"] = "Carrot Minion", ["CAVESPIDER"] = "Cave Spider Minion", ["CHICKEN"] = "Chicken Minion", ["CLAY"] = "Clay Minion",
         ["COAL"] = "Coal Minion", ["COBBLESTONE"] = "Cobblestone Minion", ["COCOA"] = "Cocoa Beans Minion", ["COW"] = "Cow Minion",
         ["CREEPER"] = "Creeper Minion", ["DARK_OAK"] = "Dark Oak Minion", ["DIAMOND"] = "Diamond Minion", ["EMERALD"] = "Emerald Minion",
-        ["ENDERMAN"] = "Enderman Minion", ["ENDER_STONE"] = "End Stone Minion", ["FISHING"] = "Fishing Minion", ["FLOWER"] = "Flower Minion",
+        ["ENDERMAN"] = "Enderman Minion", ["ENDER_STONE"] = "End Stone Minion", ["FLOWER"] = "Flower Minion",
         ["GHAST"] = "Ghast Minion", ["GLOWSTONE"] = "Glowstone Minion", ["GOLD"] = "Gold Minion", ["GRAVEL"] = "Gravel Minion",
         ["HARD_STONE"] = "Hard Stone Minion", ["ICE"] = "Ice Minion", ["INFERNO"] = "Inferno Minion", ["IRON"] = "Iron Minion",
         ["JUNGLE"] = "Jungle Minion", ["LAPIS"] = "Lapis Minion", ["MAGMA_CUBE"] = "Magma Cube Minion", ["MELON"] = "Melon Minion",
@@ -88,7 +95,8 @@ public static class MinionData
         ["PUMPKIN"] = "Pumpkin Minion", ["QUARTZ"] = "Quartz Minion", ["RABBIT"] = "Rabbit Minion", ["REDSTONE"] = "Redstone Minion",
         ["RED_SAND"] = "Red Sand Minion", ["REVENANT"] = "Revenant Minion", ["SAND"] = "Sand Minion", ["SHEEP"] = "Sheep Minion",
         ["SKELETON"] = "Skeleton Minion", ["SLIME"] = "Slime Minion", ["SNOW"] = "Snow Minion", ["SPIDER"] = "Spider Minion",
-        ["SPRUCE"] = "Spruce Minion", ["SUGAR_CANE"] = "Sugar Cane Minion", ["SUNFLOWER"] = "Sunflower Minion", ["TARANTULA"] = "Tarantula Minion",
+        ["SPRUCE"] = "Spruce Minion", ["SUGAR_CANE"] = "Sugar Cane Minion", ["SUNFLOWER"] = "Sunflower Minion", ["SVEN"] = "Sven Minion",
+        ["TARANTULA"] = "Tarantula Minion",
         ["VAMPIRE"] = "Vampire Minion", ["VOIDLING"] = "Voidling Minion", ["WHEAT"] = "Wheat Minion", ["ZOMBIE"] = "Zombie Minion",
         ["COD"] = "Cod Minion", ["COPPER"] = "Copper Minion", ["LILY_PAD"] = "Lily Pad Minion",
         ["PUFFERFISH"] = "Pufferfish Minion", ["SALMON"] = "Salmon Minion", ["SPONGE"] = "Sponge Minion",
@@ -102,7 +110,12 @@ public static class MinionData
 
     /// <summary>The data of a generator type ("REDSTONE", from <c>PlacedMinionParser.TypeOf</c>), null when minion_data.json has none.</summary>
     public static Minion? ForType(string? generatorType)
-        => generatorType != null && LazyByType.Value.TryGetValue(generatorType, out var minion) ? minion : null;
+    {
+        // SkyBlock 0.28 converted the Fishing Minion into the Cod Minion. Stored scans can carry the old ID.
+        if (string.Equals(generatorType, "FISHING", StringComparison.OrdinalIgnoreCase))
+            generatorType = "COD";
+        return generatorType != null && LazyByType.Value.TryGetValue(generatorType, out var minion) ? minion : null;
+    }
 
     public class Minion
     {
@@ -135,7 +148,7 @@ internal static class EnchantedForms
     /// </summary>
     internal static readonly HashSet<string> ProductionVerified =
     [
-        "ENCHANTED_WHEAT", "ENCHANTED_SUNFLOWER",
+        "ENCHANTED_WHEAT", "ENCHANTED_SUNFLOWER", "ENCHANTED_GLASS",
         "ENCHANTED_COPPER_INGOT", "ENCHANTED_COPPER_BLOCK", "ENCHANTED_COOKED_PUFFERFISH",
         "ENCHANTED_COOKED_TROPICAL_FISH", "ENCHANTED_INK_PUDDLE",
     ];
@@ -148,7 +161,8 @@ internal static class EnchantedForms
         ["RAW_FISH:2"] = ["ENCHANTED_CLOWNFISH", "ENCHANTED_COOKED_TROPICAL_FISH"],
         ["RAW_FISH:3"] = ["ENCHANTED_PUFFERFISH", "ENCHANTED_COOKED_PUFFERFISH"],
         ["INK_SACK:4"] = ["ENCHANTED_LAPIS_LAZULI", "ENCHANTED_LAPIS_LAZULI_BLOCK"],
-        ["INK_SACK:3"] = ["ENCHANTED_COCOA"],
+        ["INK_SACK:3"] = ["ENCHANTED_COCOA", "ENCHANTED_COOKIE"],
+        ["HEMOVIBE"] = ["HEMOGLASS"],
         ["LOG"] = ["ENCHANTED_OAK_LOG"],
         ["LOG:1"] = ["ENCHANTED_SPRUCE_LOG"],
         ["LOG:2"] = ["ENCHANTED_BIRCH_LOG"],
@@ -158,29 +172,32 @@ internal static class EnchantedForms
         ["CARROT_ITEM"] = ["ENCHANTED_CARROT", "ENCHANTED_GOLDEN_CARROT"],
         ["POTATO_ITEM"] = ["ENCHANTED_POTATO", "ENCHANTED_BAKED_POTATO"],
         ["NETHER_STALK"] = ["ENCHANTED_NETHER_STALK", "MUTANT_NETHER_STALK"],
-        ["SULPHUR"] = ["ENCHANTED_GUNPOWDER", "ENCHANTED_FIREWORK_ROCKET"],
+        ["SULPHUR"] = ["ENCHANTED_GUNPOWDER"],
         ["SNOW_BALL"] = ["ENCHANTED_SNOW_BLOCK"],
         ["MYCEL"] = ["ENCHANTED_MYCELIUM", "ENCHANTED_MYCELIUM_CUBE"],
+        ["SULPHUR_ORE"] = ["ENCHANTED_SULPHUR", "ENCHANTED_SULPHUR_CUBE"],
+        ["RAW_SOULFLOW"] = ["SOULFLOW"],
+        ["LUSH_BERBERIS"] = ["ENCHANTED_LUSH_BERBERIS"],
         ["SAND:1"] = ["ENCHANTED_RED_SAND", "ENCHANTED_RED_SAND_CUBE"],
         ["ENDER_STONE"] = ["ENCHANTED_ENDSTONE"],
         ["PORK"] = ["ENCHANTED_PORK", "ENCHANTED_GRILLED_PORK"],
-        ["RABBIT"] = ["ENCHANTED_RABBIT"],
+        ["RABBIT"] = ["ENCHANTED_RABBIT", "ENCHANTED_COOKED_RABBIT"],
         ["RABBIT_HIDE"] = ["ENCHANTED_RABBIT_HIDE"],
         ["RABBIT_FOOT"] = ["ENCHANTED_RABBIT_FOOT"],
         ["GLOWSTONE_DUST"] = ["ENCHANTED_GLOWSTONE_DUST", "ENCHANTED_GLOWSTONE"],
         ["QUARTZ"] = ["ENCHANTED_QUARTZ", "ENCHANTED_QUARTZ_BLOCK"],
-        ["CLAY_BALL"] = ["ENCHANTED_CLAY_BALL"],
+        ["CLAY_BALL"] = ["ENCHANTED_CLAY_BALL", "ENCHANTED_CLAY_BLOCK"],
         ["WOOL"] = ["ENCHANTED_WOOL"],
         ["HARD_STONE"] = ["ENCHANTED_HARD_STONE", "CONCENTRATED_STONE"],
         ["MITHRIL_ORE"] = ["ENCHANTED_MITHRIL"],
         ["BROWN_MUSHROOM"] = ["ENCHANTED_BROWN_MUSHROOM", "ENCHANTED_HUGE_MUSHROOM_2"],
         ["RED_MUSHROOM"] = ["ENCHANTED_RED_MUSHROOM", "ENCHANTED_HUGE_MUSHROOM_1"],
-        ["CACTUS"] = ["ENCHANTED_CACTUS_GREEN", "ENCHANTED_CACTUS"],
+        ["INK_SACK:2"] = ["ENCHANTED_CACTUS_GREEN", "ENCHANTED_CACTUS"],
         ["SUGAR_CANE"] = ["ENCHANTED_SUGAR", "ENCHANTED_SUGAR_CANE"],
         ["MELON"] = ["ENCHANTED_MELON", "ENCHANTED_MELON_BLOCK"],
-        ["PUMPKIN"] = ["ENCHANTED_PUMPKIN"],
-        ["WHEAT"] = ["ENCHANTED_WHEAT", "ENCHANTED_HAY_BLOCK"],
-        ["SEEDS"] = ["ENCHANTED_SEEDS"],
+        ["PUMPKIN"] = ["ENCHANTED_PUMPKIN", "POLISHED_PUMPKIN"],
+        ["WHEAT"] = ["ENCHANTED_WHEAT", "ENCHANTED_HAY_BALE"],
+        ["SEEDS"] = ["ENCHANTED_SEEDS", "BOX_OF_SEEDS"],
         ["COAL"] = ["ENCHANTED_COAL", "ENCHANTED_COAL_BLOCK"],
         ["IRON_INGOT"] = ["ENCHANTED_IRON", "ENCHANTED_IRON_BLOCK"],
         ["GOLD_INGOT"] = ["ENCHANTED_GOLD", "ENCHANTED_GOLD_BLOCK"],
@@ -189,12 +206,11 @@ internal static class EnchantedForms
         ["REDSTONE"] = ["ENCHANTED_REDSTONE", "ENCHANTED_REDSTONE_BLOCK"],
         ["OBSIDIAN"] = ["ENCHANTED_OBSIDIAN"],
         ["ICE"] = ["ENCHANTED_ICE", "ENCHANTED_PACKED_ICE"],
-        ["SAND"] = ["ENCHANTED_SAND"],
+        ["SAND"] = ["ENCHANTED_SAND", "ENCHANTED_GLASS"],
         ["COBBLESTONE"] = ["ENCHANTED_COBBLESTONE"],
-        // GRAVEL minion also drops flint (FLINT is a separate product already) - both compact to the
-        // same ENCHANTED_FLINT, harmless duplication once merged into the DetectionItems HashSet.
-        ["GRAVEL"] = ["ENCHANTED_FLINT"],
         ["FLINT"] = ["ENCHANTED_FLINT"],
+        ["YELLOW_FLOWER"] = ["ENCHANTED_DANDELION"],
+        ["RED_ROSE"] = ["ENCHANTED_POPPY"],
         ["PRISMARINE_SHARD"] = ["ENCHANTED_PRISMARINE_SHARD"],
         ["PRISMARINE_CRYSTALS"] = ["ENCHANTED_PRISMARINE_CRYSTALS"],
         ["COPPER_INGOT"] = ["ENCHANTED_COPPER_INGOT", "ENCHANTED_COPPER_BLOCK"],
@@ -205,13 +221,13 @@ internal static class EnchantedForms
         ["ROTTEN_FLESH"] = ["ENCHANTED_ROTTEN_FLESH"],
         ["BONE"] = ["ENCHANTED_BONE", "ENCHANTED_BONE_BLOCK"],
         ["STRING"] = ["ENCHANTED_STRING"],
-        ["SPIDER_EYE"] = ["ENCHANTED_SPIDER_EYE", "ENCHANTED_FERMENTED_SPIDER_EYE"],
-        ["ENDER_PEARL"] = ["ENCHANTED_ENDER_PEARL", "ENCHANTED_EYE_OF_ENDER"],
+        ["SPIDER_EYE"] = ["ENCHANTED_SPIDER_EYE"],
+        ["ENDER_PEARL"] = ["ENCHANTED_ENDER_PEARL", "ABSOLUTE_ENDER_PEARL"],
         ["GHAST_TEAR"] = ["ENCHANTED_GHAST_TEAR"],
-        ["MAGMA_CREAM"] = ["ENCHANTED_MAGMA_CREAM"],
+        ["MAGMA_CREAM"] = ["ENCHANTED_MAGMA_CREAM", "WHIPPED_MAGMA_CREAM"],
         ["BLAZE_ROD"] = ["ENCHANTED_BLAZE_POWDER", "ENCHANTED_BLAZE_ROD"],
         ["FEATHER"] = ["ENCHANTED_FEATHER"],
-        ["EGG"] = ["ENCHANTED_EGG", "ENCHANTED_CAKE"],
+        ["EGG"] = ["ENCHANTED_EGG", "SUPER_EGG", "OMEGA_EGG"],
         // RAW_CHICKEN -> ENCHANTED_COOKED_CHICKEN does NOT exist - dropped, raw form only kept.
         ["RAW_CHICKEN"] = ["ENCHANTED_RAW_CHICKEN"],
         // RAW_BEEF -> ENCHANTED_COOKED_BEEF does NOT exist - dropped, raw form only kept.
@@ -222,6 +238,7 @@ internal static class EnchantedForms
         // CHILI_PEPPER -> ENCHANTED_CHILI_PEPPER does NOT exist - dropped, tracked as itself only.
         ["DOUBLE_PLANT"] = ["ENCHANTED_SUNFLOWER", "COMPACTED_SUNFLOWER"],
         ["MOONFLOWER"] = ["ENCHANTED_MOONFLOWER", "COMPACTED_MOONFLOWER"],
+        ["WILD_ROSE"] = ["ENCHANTED_WILD_ROSE", "COMPACTED_WILD_ROSE"],
     };
 
     /// <summary>Compacted/enchanted forms of <paramref name="rawTag"/>, or empty if it has none tracked.</summary>

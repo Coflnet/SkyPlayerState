@@ -18,8 +18,58 @@ public class MinionUpgradeSamplesTests
         var menu = MenuSamplerListener.BuildSample(chest, key!, default, new());
         var result = MinionUpgradeSamples.Read(type, tier, [menu], []);
         result.PreviewWithSetup.Should().Be(new MinionTierStats(delay, storage));
+        result.Observations.Should().BeEmpty("the preview belongs to the previous tier");
         result.BaseStats.Should().BeNull();
         result.Materials.Should().BeNull();
+    }
+
+    [Test]
+    public void MinionSamplesPreserveStackSizesAndExcludePlayerInventory()
+    {
+        var chest = new ChestView { Items = PlacedMinionParserTests.Sample(0) };
+        chest.Items[21] = new Item { Tag = "WATER_LILY", Count = 32 };
+        chest.Items[22] = new Item { Tag = "WATER_LILY", Count = 5 };
+        chest.Items[23] = new Item { Tag = "ENCHANTED_WATER_LILY" };
+        chest.Items[24] = new Item { Tag = "ENCHANTED_WATER_LILY", Count = 12 };
+        chest.Items[54] = new Item { Tag = "WATER_LILY", Count = 64 };
+        var menu = MenuSamplerListener.BuildSample(chest, "Minion Preview LILY_PAD 8", default, new());
+        menu.Items.Single(i => i.Slot == 21).Count.Should().Be(32);
+        menu.Items.Should().NotContain(i => i.Slot >= 54);
+        var result = MinionUpgradeSamples.Read("LILY_PAD", 7, [menu], []);
+        result.BaseStats.Should().BeNull();
+        var setup = result.Observations.Single();
+        setup.Storage["WATER_LILY"].Should().Be(37);
+        setup.Storage["ENCHANTED_WATER_LILY"].Should().BeNull();
+        setup.Upgrades.Should().Equal("SUPER_COMPACTOR_3000", "MINION_EXPANDER");
+        setup.Fuel.Should().Be("ENCHANTED_LAVA_BUCKET");
+        setup.SecondsBetweenActions.Should().Be(18.9);
+    }
+
+    [Test]
+    public void MissingNextTierOnAnUpgradeableMinionLeavesTheMaxedBucketFree()
+    {
+        var chest = new ChestView { Items = PlacedMinionParserTests.Sample(0) };
+        chest.Items[5] = new Item();
+        MinionUpgradeSamples.Key(chest, "* Minion #").Should().BeNull();
+        chest.Items[4].Tag = "LILY_PAD_GENERATOR_12";
+        MinionUpgradeSamples.Key(chest, "* Minion #").Should().Be("Minion Setup LILY_PAD");
+    }
+
+    [Test]
+    public void MaxedMinionRetainsEquipmentWithoutContaminatingBaseStats()
+    {
+        var chest = new ChestView { Items = PlacedMinionParserTests.Sample(2) };
+        chest.Items[4].Tag = "REDSTONE_GENERATOR_12";
+        chest.Items[5] = new Item();
+        var key = MinionUpgradeSamples.Key(chest, "* Minion #");
+        key.Should().Be("Minion Setup REDSTONE");
+        var menu = MenuSamplerListener.BuildSample(chest, key!, default, new());
+        var result = MinionUpgradeSamples.Read("REDSTONE", 12, [menu], []);
+        result.BaseStats.Should().BeNull();
+        result.PreviewWithSetup.Should().BeNull();
+        result.Observations.Single().Shipping.Should().Be("ENCHANTED_HOPPER");
+        result.Observations.Single().Upgrades.Should().Equal("DIAMOND_SPREADING", "SUPER_COMPACTOR_3000");
+        MinionUpgradeSamples.Read("REDSTONE", 11, [menu], []).Observations.Should().BeEmpty();
     }
 
     [Test]

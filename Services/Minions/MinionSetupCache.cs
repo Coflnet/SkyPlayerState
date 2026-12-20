@@ -14,8 +14,9 @@ public interface IMinionSetupCache
     /// <summary>
     /// The last estimates of the queries that have not changed since they were evaluated, immediately; empty entries are missing and
     /// are refreshed in the background. Never waits for the remote call and never throws.
+    /// <paramref name="pending"/> captures whether a refresh was in flight when missing or expired estimates were read.
     /// </summary>
-    IReadOnlyList<MinionSetupEstimate> Get(Guid profileId, IReadOnlyList<MinionSetupQuery> queries);
+    IReadOnlyList<MinionSetupEstimate> Get(Guid profileId, IReadOnlyList<MinionSetupQuery> queries, out bool pending);
 }
 
 /// <summary>
@@ -55,7 +56,11 @@ public sealed class MinionSetupCache(IMinionSetupEvaluator evaluator, TimeProvid
     }
 
     public IReadOnlyList<MinionSetupEstimate> Get(Guid profileId, IReadOnlyList<MinionSetupQuery> queries)
+        => Get(profileId, queries, out _);
+
+    public IReadOnlyList<MinionSetupEstimate> Get(Guid profileId, IReadOnlyList<MinionSetupQuery> queries, out bool pending)
     {
+        pending = false;
         if (queries.Count == 0)
             return [];
         var now = time.GetUtcNow();
@@ -67,6 +72,7 @@ public sealed class MinionSetupCache(IMinionSetupEvaluator evaluator, TimeProvid
             var (served, missing) = Split(entry, queries, now);
             if (missing.Count > 0 && CanRefresh(entry, now))
                 StartRefresh(entry, missing, queries.Select(KeyOf).ToHashSet(), now);
+            pending = missing.Count > 0 && entry.Loading != null;
             return served;
         }
     }

@@ -39,16 +39,19 @@ public class MinionSetupProvider(IPlacedMinionCache cache, IMinionSetupCache set
     ];
 
     public async Task<IReadOnlyList<Recommendation>> Evaluate(RecommendationContext ctx, CancellationToken ct)
+        => (await EvaluateWithRefresh(ctx)).Items;
+
+    internal async Task<(IReadOnlyList<Recommendation> Items, bool Pending)> EvaluateWithRefresh(RecommendationContext ctx)
     {
         if (ctx.Preferences.IsKindHidden(Kinds[0], ctx.Now) || ctx.PreferencesDegraded || ctx.ProfileId == Guid.Empty)
-            return [];
+            return ([], false);
         if (ctx.Info?.MinionsSeenAt?.TryGetValue(ctx.ProfileId, out var seenAt) != true || ctx.Now - seenAt > MinionRowFilter.RowMaxAge)
-            return [];
+            return ([], false);
         var rows = await cache.Get(ctx.ProfileId, seenAt);
         var usable = MinionRowFilter.Usable(rows.Rows, ctx.Now, p => ctx.Preferences.ItemSuppression(MinionCollectProvider.Kind, MinionRowFilter.ForgetId(p), ctx.Now) != null);
         var minions = Candidates(usable.Rows);
-        var estimates = setups.Get(ctx.ProfileId, minions.Select(m => m.Query).ToList());
-        return estimates.Count == 0 ? [] : Build(ctx, minions, estimates, seenAt);
+        var estimates = setups.Get(ctx.ProfileId, minions.Select(m => m.Query).ToList(), out var pending);
+        return (estimates.Count == 0 ? [] : Build(ctx, minions, estimates, seenAt), pending);
     }
 
     private sealed record Candidate(string Key, PlacedMinion Minion, MinionSetupQuery Query);
@@ -86,8 +89,8 @@ public class MinionSetupProvider(IPlacedMinionCache cache, IMinionSetupCache set
     {
         var changes = estimate.Changes.Select(c => new Advice(minion, c.Kind, c.Tag, c.Name, c.Replaces, c.ItemCost, false, c.DeltaCoinsPerHour, c.Recurring))
             .Where(a => Passes(a.Delta, a.Recurring ? null : PaybackOf(a.Cost, a.Delta)));
-        var replacements = estimate.Replacements.Select(r => new Advice(minion, ReplaceKind, r.Name, r.Name, null, r.Cost, r.CostIsFloor, r.DeltaCoinsPerHour, false))
-            .Where(a => Passes(a.Delta, PaybackOf(a.Cost, a.Delta)));
+        var replacements = estimate.Replacements.Where(Passes)
+            .Select(r => new Advice(minion, ReplaceKind, r.Name, r.Name, null, r.Cost, r.CostIsFloor, r.DeltaCoinsPerHour, false));
         return ctx.TakeVisible(changes.Concat(replacements).OrderByDescending(a => a.Delta), Kind, IdOf, 1);
     }
 
@@ -100,13 +103,17 @@ public class MinionSetupProvider(IPlacedMinionCache cache, IMinionSetupCache set
     {
         var change = estimate.Changes.Where(c => Passes(c.DeltaCoinsPerHour, c.Recurring ? null : PaybackOf(c.ItemCost, c.DeltaCoinsPerHour)))
             .OrderByDescending(c => c.DeltaCoinsPerHour).DistinctBy(c => (c.Kind, c.Tag)).Take(2).ToList();
-        var replacement = estimate.Replacements.Where(r => Passes(r.DeltaCoinsPerHour, PaybackOf(r.Cost, r.DeltaCoinsPerHour)))
+        var replacement = estimate.Replacements.Where(Passes)
             .OrderByDescending(r => r.DeltaCoinsPerHour).Take(1).ToList();
         return estimate with { Changes = change, Replacements = replacement };
     }
 
     internal static bool Passes(double delta, double? paybackHours)
         => delta >= MinDeltaCoinsPerHour && (paybackHours == null || paybackHours <= MaxPaybackHours);
+
+    private static bool Passes(MinionReplacementChange replacement)
+        => (!replacement.CostIsFloor || replacement.Cost > 0) && Passes(replacement.DeltaCoinsPerHour,
+            PaybackOf(replacement.Cost, replacement.DeltaCoinsPerHour));
 
     private Recommendation Group(RecommendationContext ctx, List<Advice> group, DateTime seenAt)
     {
@@ -136,7 +143,7 @@ public class MinionSetupProvider(IPlacedMinionCache cache, IMinionSetupCache set
         // a recurring fuel has no one-off cost (0, its upkeep is already netted in the gain), so the investment order treats it
         // as free with a gain; it still has no payback (null, never 0)
         CoinsPerHour = Math.Round(delta, 1), RateBasis = "wall_hour", UpfrontCost = cost ?? 0,
-        PaybackHours = cost == null ? null : Math.Round(cost.Value / delta, 1),
+        PaybackHours = cost == null || costIsFloor ? null : Math.Round(cost.Value / delta, 1),
         // the recipe cost of a replacement misses unpriced ingredients, the item prices of the rest are current market prices
         Confidence = costIsFloor ? "low" : "medium", Basis = "formula"
     };

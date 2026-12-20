@@ -29,8 +29,8 @@ public class MinionMechanicsTests
     {
         MinionMechanics.CompactRatio(["COMPACTOR"], "NETHER_STALK").Should().Be(1);
         MinionMechanics.CompactRatio(["COMPACTOR"], "BONE").Should().Be(1);
-        // unverified compaction would delay the collect reminders, so ICE stays out of the live fill model (SkyApi lists it as UNVERIFIED)
-        MinionMechanics.CompactRatio(["COMPACTOR"], "ICE").Should().Be(1);
+        MinionMechanics.CompactRatio(["COMPACTOR"], "ICE").Should().Be(9);
+        MinionMechanics.CompactRatio(["COMPACTOR"], "WHEAT").Should().Be(1);
         MinionMechanics.CompactRatio(["COMPACTOR"], "COAL").Should().Be(9);
     }
 }

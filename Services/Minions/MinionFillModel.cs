@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Coflnet.Sky.PlayerState.Tasks;
+using Coflnet.Sky.Core;
 
 namespace Coflnet.Sky.PlayerState.Services;
 
@@ -30,72 +31,76 @@ public record MinionFill(PlacedMinion Minion, double SlotsPerSecond, double Capa
 /// </summary>
 public static class MinionFillModel
 {
-    private sealed record Product(string? Tag, double PerHarvest);
-
     /// <summary>The fill state of a minion, null when neither the menu nor minion_data.json gives a delay or a capacity.</summary>
     public static MinionFill? Create(PlacedMinion minion)
     {
         var data = MinionData.ForType(TypeOf(minion));
         var delay = DelaySeconds(minion, data);
-        var products = ProductsOf(minion, data);
         var slots = KnownSlots(minion, data) + (minion.Chest?.UnlockedSlots ?? 0);
         if (delay == null || slots == null)
             return null;
-        var harvestSeconds = delay.Value * MinionMechanics.ActionsPerHarvest(TypeOf(minion));
-        var available = slots.Value - (products.Count - 1) * MinionMechanics.PartialSlotSlack;
-        var upgrades = UpgradeSet(minion);
+        var harvestSeconds = delay.Value * MinionMechanics.DefaultActionsPerHarvest;
+        var multiplier = MinionMechanics.OutputMult(minion.Fuel);
+        var known = data != null && data.Products.Any(p => p.PerTime > 0);
+        var products = MinionProduction.PerHarvest(known
+            ? data!.Products.Select(p => (p.Tag, p.PerTime))
+            : [("", MinionMechanics.UnknownTypePerTime)], data?.Name ?? "", minion.Tier, minion.Fuel,
+            minion.Upgrades, harvestSeconds, multiplier);
+        // Very rare drops still contribute to the rate, but do not reserve a stack until seen.
+        var stacks = Math.Max(1, products.Count(p => p.Value >= 0.001 || minion.AllStorage.Any(s => s.Tag == p.Key)));
+        var available = slots.Value - (stacks - 1) * MinionMechanics.PartialSlotSlack;
         var occupied = OccupiedSlots(minion);
-        double rate = 0, residue = 0;
-        foreach (var product in products)
+        var ratios = products.Keys.ToDictionary(tag => tag, tag => MinionMechanics.CompactRatio(minion.Upgrades, tag));
+        // Reserve room for all raw batches at once, plus one output stack per product.
+        var residue = ratios.Values.Sum(r => r < MinionMechanics.StackSize ? 0 : Math.Ceiling(r / MinionMechanics.StackSize));
+        var snowBlocks = ratios.GetValueOrDefault("SNOW_BALL") == 640 && minion.Upgrades.Contains("COMPACTOR");
+        if (snowBlocks)
+            residue = 4; // One raw slot and three slots for the 160 blocks in an enchanted snow block.
+        if (residue + stacks > slots.Value)
         {
-            var ratio = MinionMechanics.CompactRatio(upgrades, product.Tag);
-            // Repeated compaction needs room for a raw batch beside the compacted output.
-            if (Math.Ceiling(ratio / MinionMechanics.StackSize) >= available)
-                ratio = 1;
+            ratios.Clear();
+            if (snowBlocks)
+                ratios["SNOW_BALL"] = 4;
+            residue = 0;
+        }
+        double rate = 0;
+        foreach (var (tag, amount) in products)
+        {
+            var ratio = ratios.GetValueOrDefault(tag, 1);
             if (ratio > 1 && occupied < slots.Value)
             {
                 // Capacity already reserves the raw stacks. Count only their progress toward the next output.
-                var raw = minion.AllStorage.Where(s => s.Tag == product.Tag).Sum(s => s.Count);
+                var raw = minion.AllStorage.Where(s => s.Tag == tag).Sum(s => s.Count);
                 occupied -= raw * (1 - 1 / ratio) / MinionMechanics.StackSize;
+                if (snowBlocks && ratio == 640)
+                {
+                    var blocks = minion.AllStorage.Where(s => s.Tag == "SNOW_BLOCK").Sum(s => s.Count);
+                    occupied -= blocks * (1 - 1d / 160) / MinionMechanics.StackSize;
+                }
             }
-            rate += ItemsPerSecond(minion, product, harvestSeconds) / (MinionMechanics.StackSize * ratio);
-            residue = Math.Max(residue, Math.Ceiling((ratio - 1) / MinionMechanics.StackSize));
+            rate += amount * multiplier / harvestSeconds / (MinionMechanics.StackSize * ratio);
         }
         var capacity = Math.Max(MinionMechanics.PartialSlotSlack, available - residue);
-        var confidence = data == null ? RateConfidence.Low : RateConfidence.Normal;
+        var confidence = !known || minion.Upgrades.Any(u => MinionSetupData.Upgrade(u) is not { UnknownOutput: false })
+            || minion.Fuel != null && MinionSetupData.Fuel(minion.Fuel) is not { Approximate: false }
+            ? RateConfidence.Low : RateConfidence.Normal;
         return new MinionFill(minion, rate, capacity, occupied, confidence);
     }
 
     private static string TypeOf(PlacedMinion minion)
         => string.IsNullOrEmpty(minion.Type) ? PlacedMinionParser.TypeOf(minion.GeneratorTag) : minion.Type;
 
-    private static IReadOnlyCollection<string> UpgradeSet(PlacedMinion minion) => minion.Upgrades.ToHashSet();
-
-    private static double ItemsPerSecond(PlacedMinion minion, Product product, double harvestSeconds)
-        => product.PerHarvest * MinionMechanics.OutputMult(minion.Fuel) / harvestSeconds;
-
-    /// <summary>The lore delay (it includes fuel and upgrade speed unless <see cref="MinionMechanics"/> says otherwise), else the tier delay with the boosts applied.</summary>
+    /// <summary>Menu lore includes the current fuel and upgrade speed. Only add them to a base delay.</summary>
     private static double? DelaySeconds(PlacedMinion minion, MinionData.Minion? data)
     {
         if (minion.SecondsBetweenActions is > 0)
-        {
-            var missing = MinionMechanics.SpeedBoostOf(minion.Fuel, minion.Upgrades, !MinionMechanics.LoreIncludesFuelSpeed, !MinionMechanics.LoreIncludesUpgradeSpeed);
-            return minion.SecondsBetweenActions.Value / (1 + missing);
-        }
+            return minion.SecondsBetweenActions;
         if (data == null || minion.Tier < 1 || minion.Tier > data.TierDelay.Count)
             return null;
-        var tierDelay = data.TierDelay[minion.Tier - 1];
-        return tierDelay / (1 + MinionMechanics.SpeedBoostOf(minion.Fuel, minion.Upgrades, true, true));
-    }
-
-    private static List<Product> ProductsOf(PlacedMinion minion, MinionData.Minion? data)
-    {
-        var own = data?.Products.Count > 0
-            ? data.Products.Select(p => new Product(p.Tag, p.PerTime))
-            : [new Product(null, MinionMechanics.UnknownTypePerTime)];
-        var extra = MinionMechanics.ExtraProductsOf(minion.Upgrades).Select(e => new Product(e.Tag, e.PerHarvest));
-        return own.Concat(extra).GroupBy(p => p.Tag)
-            .Select(g => new Product(g.Key, g.Sum(p => p.PerHarvest))).ToList();
+        var speed = MinionMechanics.SpeedBoost(minion.Fuel, data.Type)
+            + minion.Upgrades.Sum(u => MinionSetupData.Upgrade(u)?.SpeedBoost ?? 0);
+        var inferno = data.Name == "Inferno Minion" ? MinionProduction.InfernoFuel(minion.Fuel)?.Speed : null;
+        return data.TierDelay[minion.Tier - 1] / (1 + speed) / (inferno ?? 1);
     }
 
     private static double? KnownSlots(PlacedMinion minion, MinionData.Minion? data)

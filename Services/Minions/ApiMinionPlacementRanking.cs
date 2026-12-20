@@ -48,7 +48,7 @@ public sealed class ApiMinionPlacementRanking(IMinionApiAsync api, TimeProvider 
             return null;
         return response.Minions?.FirstOrDefault(m => m.MissingRequirements?.Count == 0
             && m.Tier > 0 && double.IsFinite(m.CoinsPerDay) && m.CoinsPerDay > 0
-            && m.SetupCost >= 0 && m.SetupCost <= budget
+            && m.SetupCost > 0 && m.SetupCost <= budget
             // Match setup replacements. Recipe costs alone do not establish Slayer unlocks.
             && Tasks.MinionData.Minions.Any(data => data.Name == m.Name && data.Type != "Slayer"));
     }
