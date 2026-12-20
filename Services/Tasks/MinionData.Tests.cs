@@ -38,6 +38,12 @@ public class MinionDataTests
         MinionData.ProductTags.Should().Contain("SLIME_BALL");
         MinionData.DetectionItems.Should().Contain("ENCHANTED_SLIME_BALL");
         MinionData.DetectionItems.Should().Contain("ENCHANTED_SLIME_BLOCK");
+        MinionData.DetectionItems.Should().Contain(["ENCHANTED_EGG", "ENCHANTED_FLINT", "ENCHANTED_SULPHUR",
+            "ENCHANTED_DANDELION", "ENCHANTED_POPPY", "ENCHANTED_LUSH_BERBERIS", "ENCHANTED_SULPHUR_CUBE",
+            "HYPERGOLIC_IONIZED_CERAMICS", "COPPER_BLOCK", "SOULFLOW", "ABSOLUTE_ENDER_PEARL", "OMEGA_EGG",
+            "WHIPPED_MAGMA_CREAM", "POLISHED_PUMPKIN", "ENCHANTED_GLASS", "ENCHANTED_CLAY_BLOCK",
+            "ENCHANTED_COOKIE", "HEMOGLASS", "ENCHANTED_PRISMARINE_CRYSTALS", "ENCHANTED_PRISMARINE_SHARD",
+            "BOX_OF_SEEDS", "ENCHANTED_HAY_BALE", "FRENCH_FRIES", "TARANTULA_WEB", "WOLF_TOOTH"]);
     }
 
     /// <summary>
@@ -126,11 +132,13 @@ public class MinionDataTests
     [TestCase("INFERNO", "Inferno Minion")]
     [TestCase("LILY_PAD", "Lily Pad Minion")]
     [TestCase("COD", "Cod Minion")]
+    [TestCase("FISHING", "Cod Minion")]
     [TestCase("COPPER", "Copper Minion")]
     [TestCase("PUFFERFISH", "Pufferfish Minion")]
     [TestCase("SALMON", "Salmon Minion")]
     [TestCase("SPONGE", "Sponge Minion")]
     [TestCase("SQUID", "Squid Minion")]
+    [TestCase("SVEN", "Sven Minion")]
     [TestCase("TROPICAL_FISH", "Tropical Fish Minion")]
     [TestCase("redstone", "Redstone Minion")]
     public void ForType_FindsTheMinionByItsGeneratorType(string type, string name)

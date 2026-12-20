@@ -146,6 +146,7 @@ public class MinionPlaceProviderTests
     {
         var expected = Minion("Slime Minion", 24_000, 100_000);
         var response = new MinionRankingResponse([
+            Minion("Snow Minion", 60_000, 0, unpriced: ["Red Gift"]),
             Minion("Redstone Minion", 50_000, 300_000),
             Minion("Revenant Minion", 40_000, 100_000),
             Minion("Wheat Minion", 30_000, 100_000, missing: ["75 pelts"]),

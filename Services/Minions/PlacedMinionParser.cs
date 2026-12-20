@@ -64,7 +64,9 @@ public static class PlacedMinionParser
         return match.Success ? match : null;
     }
 
-    private static bool HasMinionButtons(IReadOnlyList<Item?> items)
+    internal static bool IsStorage(int slot) => StorageSlots.Contains(slot);
+
+    internal static bool HasMinionButtons(IReadOnlyList<Item?> items)
         => NameIs(items[CollectAllSlot], "Collect All") || NameIs(items[PickupSlot], "Pickup Minion");
 
     private static bool NameIs(Item? item, string name)

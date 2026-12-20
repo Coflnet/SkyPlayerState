@@ -191,7 +191,7 @@ public class RecommendationEngine
     // queueing another full task-list build. Focus has its own kind refresher.
     private async Task<RecommendationPlan> RefreshSlots(RecommendationPlan plan, RecommendationContext ctx, CancellationToken ct)
     {
-        var slots = providers.Where(p => p is AuctionSlotsProvider or BazaarSlotProvider or MinionPlaceProvider).ToList();
+        var slots = providers.Where(p => p is AuctionSlotsProvider or BazaarSlotProvider or MinionPlaceProvider or MinionSetupProvider).ToList();
         if (slots.Count == 0)
             return WithCurrentOrders(plan, ctx);
         var fresh = await Evaluate(ctx.WithoutTasks(), slots, FocusProviderTimeout, ct);
@@ -206,7 +206,8 @@ public class RecommendationEngine
         fresh.ActiveTaskAlternatives = plan.ActiveTaskAlternatives;
         fresh.TaskCompanions = plan.TaskCompanions;
         fresh.Companions = plan.Companions;
-        fresh.Investments = plan.Investments;
+        fresh.Investments = RecommendationPlanBuilder.SortInvestments(
+            plan.Investments.Where(i => !refreshed.Contains(i.Kind)).Concat(fresh.Investments));
         fresh.NextEventAt = RecommendationPlanBuilder.NextEventAt(fresh, ctx.Now);
         return WithCurrentOrders(fresh, ctx);
     }
