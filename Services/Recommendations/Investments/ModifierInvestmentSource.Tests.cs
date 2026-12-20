@@ -273,12 +273,14 @@ public class ModifierInvestmentSourceTests
         if (!priced)
         {
             option.Cost.Should().BeNull();
+            option.DeltaCoinsPerHour.Should().BeNull();
             option.Items.Should().BeEmpty();
-            option.Summary.Should().Contain("different pet levels");
+            option.Summary.Should().Contain("different pet levels").And.NotContain("%");
             PaybackCalculator.Of(option).Hours.Should().BeNull();
             api.VerifyNoOtherCalls();
             return;
         }
+        option.DeltaCoinsPerHour.Should().BeApproximately(Rate * 0.25, 1e-6);
         option.Cost.Should().Be(90_000_000, "base-tag ownership does not prove a qualifying pet variant");
         option.Items.Should().ContainSingle().Which.Source!.Click.Should().Be($"/viewauction {auction}");
         api.VerifyAll();
@@ -325,6 +327,28 @@ public class ModifierCostTests
 
         purchase.Cost.Should().Be(2_000_000);
         purchase.Items.Should().HaveCount(2);
+    }
+
+    [TestCase("tool.enchants.efficiency", "5", "10", "ENCHANTMENT_EFFICIENCY_10", 1)]
+    [TestCase("tool.parts.engine", "OLD_ENGINE", "NEW_ENGINE", "NEW_ENGINE", 1)]
+    [TestCase("tool.applied.mithril_infusion", "1", "3", "MITHRIL_INFUSION", 2)]
+    [TestCase("tool", "OLD_DRILL", "DIVAN_DRILL", "DIVAN_DRILL", 1)]
+    [TestCase("equipment", "N1,-,-,-", "N2,-,-,-", "N2", 1)]
+    public void ModifierCosts_UseTheBuyOffer(string component, string from, string to, string tag, int count)
+    {
+        var step = new ModifierStep(component, from, to);
+        var clean = new Dictionary<string, long> { [tag] = 100 };
+        var offers = new Dictionary<string, long> { [tag] = 200 };
+        var pricing = new InvestmentPricing(clean, null, [], buyPrices: offers);
+
+        var purchase = ModifierCost.Of(step, pricing);
+        purchase.Cost.Should().Be(200 * count);
+        purchase.Items.Should().Equal(Enumerable.Repeat((tag, (double?)200), count));
+
+        offers[tag] = 0;
+        purchase = ModifierCost.Of(step, pricing);
+        purchase.Cost.Should().BeNull();
+        purchase.Items.Should().Equal(Enumerable.Repeat((tag, (double?)null), count));
     }
 
     [Test]

@@ -28,7 +28,7 @@ public class TaskBreakdownLine
     public bool? MayorPerkActive { get; set; }
     /// <summary>The sentence shown in the task details.</summary>
     public string Note { get; set; }
-    /// <summary>True when the line explains a negative rate (the Ender Dragon loss), so an estimate carrying it is shown instead of the formula.</summary>
+    /// <summary>True when the line explains a negative rate (the Ender Dragon loss).</summary>
     public bool ExplainsLoss { get; set; }
 }
 

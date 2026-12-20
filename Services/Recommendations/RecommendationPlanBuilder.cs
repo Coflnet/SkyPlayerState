@@ -84,11 +84,12 @@ internal static class RecommendationPlanBuilder
             .SelectMany(i => new[] { i?.DueAt, i?.RefreshAt }).Where(t => t > now).Min();
 
     /// <summary>
-    /// Due tasks first, then tasks waiting for buy orders. Within each group prefer tasks the purse can cover.
+    /// Due tasks first, then tasks waiting for buy orders. Within each group prefer affordable tasks with verified requirements.
     /// </summary>
     internal static List<Recommendation> OrderActiveTasks(IEnumerable<Recommendation> tasks, DateTime now)
         => tasks.OrderByDescending(i => i.IsDue(now))
             .ThenBy(i => i.Affordable == false)
+            .ThenBy(i => ActiveTaskProvider.Unverified(i.Requirements, i.RequiredItems))
             .ThenByDescending(i => i.Value?.CoinsPerHour)
             .ToList();
 

@@ -86,6 +86,7 @@ public class CorleoneTask : BaseKillTask
 public class ToxicRainSlimeTask : BaseKillTask
 {
     protected override string MethodName => "Toxic Rain Slime";
+    public override SkyblockEvent RequiredEvent => SkyblockEvents.SpiderThunderstorm;
     // island key: a Poison Sample cannot come from another activity of the Spider's Den (the Bayou Sludge source is another island)
     protected override HashSet<string> Locations => ["Spider's Den"];
     protected override string Where => "Spider's Den";

@@ -59,13 +59,18 @@ public sealed class EventStates
     /// Changes whenever an event starts, ends or becomes uncertain: caches of results that depend on the states key on it,
     /// so an ended event is never served from a cache.
     /// </summary>
-    public string Fingerprint => "active:" + Keys(s => s.Active) + ";unknown:" + Keys(s => !s.Known);
+    public string Fingerprint => "active:" + Keys(s => s.Active) + ";unknown:" + Keys(s => !s.Known)
+        + (Storm.Available ? ";thunderstorm" : "");
+
+    // Weather gates a task without adding an event loot bonus.
+    private TaskAvailability Storm => SkyblockEvents.SpiderThunderstorm.Check(AsOf, null);
 
     private string Keys(Func<EventState, bool> filter)
         => string.Join(",", byKey.Values.Where(filter).Select(s => s.Key).OrderBy(k => k, StringComparer.Ordinal));
 
     /// <summary>The next known moment an event starts or ends, null when none is known.</summary>
-    public DateTime? NextChangeAt => byKey.Values.Select(s => s.Active ? s.EndsAt : s.NextStartAt).Min();
+    public DateTime? NextChangeAt => byKey.Values.Select(s => s.Active ? s.EndsAt : s.NextStartAt)
+        .Append(Storm.NextAvailableAt ?? SkyblockEvents.SpiderThunderstorm.RunEndsAt(AsOf, null)).Min();
 }
 
 /// <summary>

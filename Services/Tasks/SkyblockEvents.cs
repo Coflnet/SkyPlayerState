@@ -136,6 +136,29 @@ public static class SkyblockEvents
     /// window). No task requires it: it only marks the loot of <see cref="EventOnlyLoot"/> as event drops.
     /// </summary>
     public static readonly SkyblockEvent MiningFiesta = new MiningFiestaEvent();
+    public static readonly SkyblockEvent SpiderThunderstorm = new SpiderThunderstormEvent();
+}
+
+// The first storm starts 40 minutes after the SkyBlock epoch, then every third hour.
+// https://mat9369.github.io/skyblock-rain-timer/
+internal sealed class SpiderThunderstormEvent : SkyblockEvent
+{
+    public override string Name => "Spider's Den Thunderstorm";
+
+    public override TaskAvailability Check(DateTime utcNow, MayorSnapshot mayor)
+    {
+        var start = Start(utcNow);
+        return utcNow >= start ? TaskAvailability.Always
+            : new TaskAvailability(false, "Toxic Rain Slimes only spawn during a thunderstorm in the Spider's Den.", start);
+    }
+
+    public override DateTime? RunEndsAt(DateTime utcNow, MayorSnapshot mayor) => Start(utcNow).AddMinutes(20);
+
+    private static DateTime Start(DateTime now)
+    {
+        var start = now.Date.AddHours(now.Hour / 3 * 3).AddMinutes(35);
+        return now >= start.AddMinutes(20) ? start.AddHours(3) : start;
+    }
 }
 
 /// <summary>
