@@ -94,6 +94,9 @@ public class PrepStepsTests
         Prep(Task("player_data", items, costs)).Should().BeEmpty("their tracked periods show gear and consumables");
         Prep(Task("formula", items, costs), doing: true).Should().BeEmpty();
         Prep(Task("formula", items, costs)).Should().HaveCount(3);
+        var experienced = Task("community_estimate", items, costs);
+        experienced.HasPersonalHistory = true;
+        Prep(experienced).Should().BeEmpty();
     }
 
     [Test]
@@ -156,6 +159,81 @@ public class PrepStepsTests
         sacks.ExtractedInfo.SackCounts = new() { ["MOONDEW"] = 40 };
 
         Prep(Task(costs: [cost]), WithCookie(sacks)).Single().Status.Should().Be(GuideStepStatus.Done);
+    }
+
+    [Test]
+    public void FishingSupplies_RecommendOneObservedBaitAndOneObservedSalt_AlongsideIndependentInputs()
+    {
+        var task = Task("community_estimate", costs:
+        [
+            new() { ItemTag = "WHALE_BAIT", RatePerHour = 35 },
+            new() { ItemTag = "MOONDEW", RatePerHour = 8 },
+            new() { ItemTag = "FISH_BAIT", RatePerHour = 65 },
+            new() { ItemTag = "SPOOKY_BAIT", RatePerHour = 200, AccountingOnly = true },
+            new() { ItemTag = "LUSHLILAC_BONBON", RatePerHour = 0.1 },
+            new() { ItemTag = "PRIME_LUSHLILAC_BONBON", RatePerHour = 0.25 },
+        ]);
+
+        var steps = Prep(task, bazaar: ["FISH_BAIT", "WHALE_BAIT", "MOONDEW", "PRIME_LUSHLILAC_BONBON"]);
+
+        steps.Select(s => s.Text).Should().Equal(
+            "Buy 25× Fish Bait (enough for 15 minutes)",
+            "Buy 2× Moondew (enough for 15 minutes)",
+            "Have 1× Prime Lushlilac Bonbon ready");
+        steps[0].Purchase.Should().BeEquivalentTo(
+            new StepPurchase { Tag = "FISH_BAIT", Name = "Fish Bait", Amount = 25, Market = PurchaseMarkets.Bazaar });
+    }
+
+    [Test]
+    public void FishingSupplies_UseOwnedAlternativesWithoutSuggestingAPurchase()
+    {
+        var task = Task("community_estimate", costs:
+        [
+            new() { ItemTag = "WHALE_BAIT", RatePerHour = 100 },
+            new() { ItemTag = "FISH_BAIT", RatePerHour = 50 },
+            new() { ItemTag = "EXALTED_LUSHLILAC_BONBON", RatePerHour = 0.1 },
+        ]);
+        var state = WithCookie();
+        state.Inventory = [new Item { Tag = "FISH_BAIT", Count = 1 }];
+        state.ExtractedInfo.SackCounts = new() { ["LUSHLILAC_BONBON"] = 1 };
+
+        var steps = Prep(task, state, bazaar: ["WHALE_BAIT", "FISH_BAIT"]);
+
+        steps.Select(s => (s.Text, s.Status)).Should().Equal(
+            ("Use your Fish Bait", GuideStepStatus.Done),
+            ("Use your Lushlilac Bonbon", GuideStepStatus.Done));
+        steps.Should().OnlyContain(s => s.Purchase == null && s.OnClick == null);
+    }
+
+    [Test]
+    public void AFormulaThatRequiresHotspotBaitDoesNotAcceptUnrelatedBait()
+    {
+        var state = WithCookie();
+        state.Inventory = [new Item { Tag = "FISH_BAIT", Count = 30 }];
+        var task = Task("formula", costs: [new() { ItemTag = "HOTSPOT_BAIT", RatePerHour = 100 }]);
+
+        var step = Prep(task, state, bazaar: ["HOTSPOT_BAIT"]).Single();
+
+        step.Purchase.Tag.Should().Be("HOTSPOT_BAIT");
+        step.Status.Should().Be(GuideStepStatus.Todo);
+    }
+
+    [Test]
+    public void FishingSupplies_UseAnExistingBuyOrderForAnObservedAlternative()
+    {
+        var task = Task("community_estimate", costs:
+        [
+            new() { ItemTag = "WHALE_BAIT", RatePerHour = 35 },
+            new() { ItemTag = "FISH_BAIT", RatePerHour = 65 },
+        ]);
+        var state = OpenBuyOrdersTests.WithOrders(OpenBuyOrdersTests.BuyOrder(25, tag: "WHALE_BAIT", name: "Whale Bait"));
+        var item = new Recommendation { Steps = Prep(task, state, bazaar: ["FISH_BAIT", "WHALE_BAIT"]) };
+
+        OpenBuyOrders.Apply(item, Context(state));
+
+        var step = item.Steps.Single();
+        (step.Purchase.Tag, step.Purchase.Amount, step.Purchase.OnOrder, step.Status)
+            .Should().Be(("WHALE_BAIT", 0, 25, GuideStepStatus.Doing));
     }
 
     [Test]

@@ -260,6 +260,109 @@ public class ActiveTaskProviderTests
     }
 
     [Test]
+    public async Task OutstandingSuppliesCountBeforeTheShortlistCutoff()
+    {
+        var state = State();
+        state.ExtractedInfo.Purse = 1_000;
+        var tasks = Source(Enumerable.Range(1, 6).Select(i => Result($"Fish {i}", i * 1_000_000)).ToArray());
+        foreach (var task in tasks.All)
+            task.Breakdown.Costs = [new DropInfo { ItemTag = "WHALE_BAIT", RatePerHour = 212 }];
+        tasks.Params.BazaarPrices = [new() { ProductId = "WHALE_BAIT" }];
+        tasks.All.Add(Result("Ready", 500_000));
+        var ctx = Context(state, tasks);
+        ctx.BuyPrices["WHALE_BAIT"] = 9_128;
+
+        var items = await new ActiveTaskProvider().Evaluate(ctx, default);
+
+        items.First().Title.Should().Be("Ready");
+        items.Skip(1).Should().OnlyContain(i => i.Affordable == false && i.Value.UpfrontCost == 53 * 9_128);
+    }
+
+    [TestCase(0, 800, false, true)]
+    [TestCase(2, 400, true, true)]
+    [TestCase(3, 200, true, true)]
+    [TestCase(0, 800, false, false)]
+    public async Task OnlyUncoveredPurchasesAddToGearCost(int ordered, int total, bool affordable, bool hasRawBazaarPrices)
+    {
+        var state = State();
+        state.ExtractedInfo.Purse = 500;
+        if (ordered > 0)
+            state.BazaarOffers = [OpenBuyOrdersTests.BuyOrder(ordered, tag: "MOONDEW")];
+        var task = Result("Hunt", 500_000, missingItemsCost: 200);
+        task.Breakdown.Costs = [new DropInfo { ItemTag = "MOONDEW", RatePerHour = 12 }];
+        var tasks = Source(task);
+        tasks.Params.BazaarPrices = hasRawBazaarPrices ? [new() { ProductId = "MOONDEW" }] : [];
+        var ctx = Context(state, tasks);
+        ctx.BuyPrices["MOONDEW"] = 200;
+
+        var item = (await new ActiveTaskProvider().Evaluate(ctx, default)).Single();
+
+        item.Value.UpfrontCost.Should().Be(total);
+        item.Affordable.Should().Be(affordable);
+    }
+
+    [Test]
+    public async Task RecheckRestoresOnlyTheCancelledPortionOfAPartialOrder()
+    {
+        var state = State();
+        state.ExtractedInfo.Purse = 300;
+        state.BazaarOffers = [OpenBuyOrdersTests.BuyOrder(2)];
+        var task = Result("Hunt", 500_000);
+        task.Breakdown.Costs = [new DropInfo { ItemTag = "MOONDEW", RatePerHour = 12 }];
+        var tasks = Source(task);
+        tasks.Params.BazaarPrices = [new() { ProductId = "MOONDEW" }];
+        var ctx = Context(state, tasks);
+        ctx.BuyPrices["MOONDEW"] = 200;
+        var initial = (await new ActiveTaskProvider().Evaluate(ctx, default)).Single();
+
+        state.BazaarOffers = [];
+        var resumed = OpenBuyOrders.Recheck(initial, ctx);
+
+        resumed.Steps.First().Purchase.Amount.Should().Be(3);
+        resumed.Value.UpfrontCost.Should().Be(600);
+        resumed.Affordable.Should().BeFalse();
+        initial.Value.UpfrontCost.Should().Be(200);
+    }
+
+    [Test]
+    public async Task MissingSupplyQuoteDoesNotPromiseTheSetupIsAffordable()
+    {
+        var state = State();
+        state.ExtractedInfo.Purse = 500;
+        var task = Result("Hunt", 500_000, missingItemsCost: 200);
+        task.Breakdown.Costs = [new DropInfo { ItemTag = "MOONDEW", RatePerHour = 0.1 }];
+        var tasks = Source(task);
+        tasks.Params.BazaarPrices = [new() { ProductId = "MOONDEW" }];
+
+        var item = (await new ActiveTaskProvider().Evaluate(Context(state, tasks), default)).Single();
+
+        item.Value.UpfrontCost.Should().BeNull();
+        item.Affordable.Should().BeNull();
+    }
+
+    [Test]
+    public async Task RareSupplyCountsAgainWhenTheOrderIsCancelled()
+    {
+        var state = State();
+        state.ExtractedInfo.Purse = 100;
+        state.BazaarOffers = [OpenBuyOrdersTests.BuyOrder(1, tag: "MOONDEW")];
+        var task = Result("Hunt", 500_000);
+        task.Breakdown.Costs = [new DropInfo { ItemTag = "MOONDEW", RatePerHour = 0.1 }];
+        var tasks = Source(task);
+        tasks.Params.BazaarPrices = [new() { ProductId = "MOONDEW" }];
+        var ctx = Context(state, tasks);
+        ctx.BuyPrices["MOONDEW"] = 200;
+        var waiting = (await new ActiveTaskProvider().Evaluate(ctx, default)).Single();
+
+        state.BazaarOffers = [];
+        var resumed = OpenBuyOrders.Recheck(waiting, ctx);
+
+        resumed.Value.UpfrontCost.Should().Be(200);
+        resumed.Affordable.Should().BeFalse();
+        waiting.Value.UpfrontCost.Should().BeNull();
+    }
+
+    [Test]
     public async Task PrepConsumable_OnOrder_WaitsForTheOrder()
     {
         var task = MinesTask();

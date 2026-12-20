@@ -53,7 +53,7 @@ internal sealed class OrderPools
         var credit = Credit(purchase, pool, filled);
         var claim = pool.TakeClaimStep(purchase, ctx);
         var mark = new OrderMark(Math.Max(purchase.OrderFilledBaseline ?? filled, filled), countedAt);
-        var main = StillNeeded(waiting, purchase.OnOrder.Value - credit, pool, mark);
+        var main = StillNeeded(waiting, purchase.OnOrder.Value + (purchase.Amount ?? 0) - credit, pool, mark);
         return Present(claim, main);
     }
 
@@ -98,13 +98,18 @@ internal sealed class OrderPools
         var remaining = need - credited;
         var onOrder = pool.TakeUnfilled(remaining);
         var toBuy = remaining - onOrder;
-        if (toBuy > 0)
-            return OpenBuyOrders.Reduced(step, need, toBuy, onOrder);
-        if (onOrder == 0)
+        if (remaining == 0)
             return null;
-        var countedAt = CountedAt(ctx);
-        var mark = new OrderMark(BuyOrderTotals.FilledSince(ctx.State, pool.Tag, pool.Name, countedAt), countedAt);
-        return OpenBuyOrders.Waiting(step, need, onOrder, mark);
+        if (onOrder > 0 && (toBuy == 0 || step.SupplyTag != null))
+        {
+            var countedAt = CountedAt(ctx);
+            var mark = new OrderMark(BuyOrderTotals.FilledSince(ctx.State, pool.Tag, pool.Name, countedAt), countedAt);
+            if (toBuy == 0)
+                return OpenBuyOrders.Waiting(step, need, onOrder, mark);
+            step.Purchase.OrderFilledBaseline = mark.FilledBaseline;
+            step.Purchase.OrderCountedAt = mark.CountedAt;
+        }
+        return OpenBuyOrders.Reduced(step, need, toBuy, onOrder);
     }
 
     private static GuideStep StillNeeded(GuideStep waiting, int remaining, Pool pool, OrderMark mark)
@@ -114,7 +119,8 @@ internal sealed class OrderPools
         var onOrder = pool.TakeUnfilled(remaining);
         var toBuy = remaining - onOrder;
         if (toBuy > 0)
-            return OpenBuyOrders.BuyAgain(waiting, toBuy, onOrder);
+            return toBuy == waiting.Purchase.Amount && onOrder == waiting.Purchase.OnOrder
+                ? waiting : OpenBuyOrders.BuyAgain(waiting, toBuy, onOrder, mark);
         return OpenBuyOrders.Waiting(waiting, waiting.Total ?? remaining, onOrder, mark);
     }
 

@@ -59,6 +59,13 @@ public static class OpenBuyOrders
         copy.Steps = item.Steps.SelectMany(s => Rechecked(s, pools)).ToList();
         if (copy.LiveStatus?.StartsWith(WaitingPrefix, StringComparison.Ordinal) == true)
             copy.LiveStatus = null;
+        // A cancelled buy order can turn a covered supply back into an upfront expense.
+        if (item.Kind == ActiveTaskProvider.Kind && item.Value != null && !item.IsSlim && item.Steps.Any(HasSupplyOrder))
+        {
+            copy.Value = item.Value.ShallowCopy();
+            var gearCost = item.RequiredItems?.Where(i => i.Owned == false).Sum(i => i.EstimatedPrice);
+            ActiveTaskProvider.SetUpfrontCost(copy, gearCost, ctx);
+        }
         KeepClickWithoutClaim(item, copy);
         Finish(copy, ctx);
         if (!IsWaiting(copy) && IsWaiting(item))
@@ -86,11 +93,13 @@ public static class OpenBuyOrders
     internal static bool IsWaitingStep(GuideStep step)
         => step?.Purchase is { OnOrder: > 0, Amount: 0 } && step.Status == GuideStepStatus.Doing;
 
-    private static bool NeedsRecheck(GuideStep step) => IsWaitingStep(step) || IsOpenClaim(step);
+    private static bool HasSupplyOrder(GuideStep step) => step.SupplyTag != null && step.Purchase?.OnOrder > 0;
+
+    private static bool NeedsRecheck(GuideStep step) => IsWaitingStep(step) || HasSupplyOrder(step) || IsOpenClaim(step);
 
     private static IEnumerable<GuideStep> Rechecked(GuideStep step, OrderPools pools)
     {
-        if (IsWaitingStep(step))
+        if (IsWaitingStep(step) || HasSupplyOrder(step))
             return pools.Rechecked(step);
         return IsOpenClaim(step) ? pools.Reclaimed(step) : [step];
     }
@@ -168,17 +177,18 @@ public static class OpenBuyOrders
     }
 
     /// <summary>A waiting step whose orders no longer cover it: what is left to buy, at the place its click went (no click: the Bazaar in the Hub).</summary>
-    internal static GuideStep BuyAgain(GuideStep waiting, int toBuy, int onOrder)
+    internal static GuideStep BuyAgain(GuideStep waiting, int toBuy, int onOrder, OrderMark mark)
     {
         var text = $"Buy {toBuy}× {waiting.Purchase.Name}";
         return new GuideStep
         {
+            SupplyTag = waiting.SupplyTag,
             Text = WithOnOrder(waiting.OnClick == null ? $"{text} at the Bazaar in the Hub" : text, onOrder), OnClick = waiting.OnClick,
             Status = GuideStepStatus.Todo,
             Purchase = new StepPurchase
             {
                 Tag = waiting.Purchase.Tag, Name = waiting.Purchase.Name, Amount = toBuy, OnOrder = onOrder > 0 ? onOrder : null,
-                Market = waiting.Purchase.Market
+                Market = waiting.Purchase.Market, OrderFilledBaseline = mark.FilledBaseline, OrderCountedAt = mark.CountedAt
             }
         };
     }
@@ -188,6 +198,7 @@ public static class OpenBuyOrders
     /// <summary>The step's own share of the orders: <paramref name="onOrder"/> of its <paramref name="need"/> still to fill.</summary>
     internal static GuideStep Waiting(GuideStep step, int need, int onOrder, OrderMark mark) => new()
     {
+        SupplyTag = step.SupplyTag,
         Text = $"{WaitingPrefix}{onOrder} of {need} {step.Purchase.Name} still to fill", OnClick = step.OnClick,
         Status = GuideStepStatus.Doing, Done = need - onOrder, Total = need,
         Purchase = new StepPurchase

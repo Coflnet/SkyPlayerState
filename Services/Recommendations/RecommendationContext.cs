@@ -54,6 +54,8 @@ public sealed class RecommendationContext
     /// <summary>Read only, may be null.</summary>
     public StateObject State { get; }
     public ExtractedInfo Info => State?.ExtractedInfo;
+    private Dictionary<string, int>? inventory;
+    internal IReadOnlyDictionary<string, int> Inventory => inventory ??= PassiveSlotSteps.InventoryCounts(State);
     public DateTime Now { get; }
     /// <summary>Null when unknown (the task parameters would assume 1,000,000,000).</summary>
     public long? Purse => PlayerTaskContext.PurseOf(State);

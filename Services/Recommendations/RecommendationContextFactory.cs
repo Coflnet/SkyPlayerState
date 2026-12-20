@@ -95,12 +95,17 @@ public class RecommendationContextFactory : IRecommendationContextFactory
     /// <summary>Runs tasks through <see cref="TaskExecutionService"/> against the context's lazy parameters.</summary>
     private sealed class PlayerTaskSource(TaskExecutionService service, PlayerTaskContext context) : IRecommendationTaskSource
     {
-        public Task<TaskParams> Parameters() => context.Parameters();
+        public async Task<TaskParams> Parameters()
+        {
+            var result = await context.Parameters();
+            result.ForRecommendations = true;
+            return result;
+        }
 
         public async Task<TaskResult> Execute(string registryName)
-            => await service.ExecuteOne(await context.Parameters(), registryName);
+            => await service.ExecuteOne(await Parameters(), registryName);
 
         public async Task<IReadOnlyList<TaskResult>> ExecuteAll()
-            => await service.ExecuteAll(await context.Parameters());
+            => await service.ExecuteAll(await Parameters());
     }
 }

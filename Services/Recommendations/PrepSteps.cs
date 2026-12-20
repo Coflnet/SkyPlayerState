@@ -24,15 +24,58 @@ public static class PrepSteps
     public static List<GuideStep> For(TaskResult task, RecommendationContext ctx, IReadOnlySet<string> bazaarTags, bool doing)
     {
         var breakdown = task?.Breakdown;
-        if (breakdown == null || doing || breakdown.Source == PlayerData)
+        if (breakdown == null || doing || task.HasPersonalHistory || breakdown.Source == PlayerData)
             return [];
         var bazaar = bazaarTags ?? new HashSet<string>();
         var inHub = !PassiveSlotSteps.CookieActive(ctx);
         var steps = new List<GuideStep>();
         steps.AddRange((breakdown.RequiredItems ?? []).Where(i => i.Owned == false).Select(i => GetStep(i, bazaar, inHub)));
-        steps.AddRange((breakdown.Costs ?? []).Where(c => !c.AccountingOnly && c.RatePerHour > 0 && !PseudoItems.IsPseudo(c.ItemTag))
-            .Select(c => ConsumableStep(c, ctx, bazaar, inHub)));
+        steps.AddRange(ConsumableSteps(breakdown.Costs ?? [], ctx, bazaar, inHub));
         return steps;
+    }
+
+    private static IEnumerable<GuideStep> ConsumableSteps(IEnumerable<DropInfo> costs, RecommendationContext ctx,
+        IReadOnlySet<string> bazaar, bool inHub)
+    {
+        var supplies = costs.Where(c => !c.AccountingOnly && c.RatePerHour > 0 && !PseudoItems.IsPseudo(c.ItemTag)).ToList();
+        if (supplies.Count == 0)
+            yield break;
+        var inventory = ctx.Inventory;
+        var covered = new HashSet<string>();
+        foreach (var cost in supplies)
+        {
+            if (covered.Contains(cost.ItemTag))
+                continue;
+            var alternatives = FishingEvidence.ConsumableAlternatives(cost.ItemTag);
+            if (!alternatives.Any())
+            {
+                yield return ConsumableStep(cost, ctx, bazaar, inHub);
+                continue;
+            }
+
+            covered.UnionWith(alternatives);
+            var observed = supplies.Where(c => alternatives.Contains(c.ItemTag))
+                .OrderByDescending(c => c.RatePerHour).ToList();
+            var stocked = observed.FirstOrDefault(c => inventory.GetValueOrDefault(c.ItemTag) > 0);
+            // A specific bait can be part of the method's catch rate. Only salts are freely interchangeable.
+            var stockedTag = stocked?.ItemTag;
+            if (stockedTag == null && FishingEvidence.Salts.Contains(cost.ItemTag))
+                stockedTag = alternatives.FirstOrDefault(tag => inventory.GetValueOrDefault(tag) > 0);
+            if (stockedTag != null)
+            {
+                var name = stocked == null ? TaskItemNames.Readable(stockedTag) : ReadableName(stocked);
+                yield return new GuideStep { Text = $"Use your {name}", Status = GuideStepStatus.Done };
+                continue;
+            }
+
+            // Community rates split usage between options. Favor the most used option, or reuse an existing order.
+            var need = SupplyNeed(observed.Sum(c => c.RatePerHour));
+            var pick = observed[0];
+            if (observed.Count > 1)
+                pick = observed.FirstOrDefault(c => bazaar.Contains(c.ItemTag)
+                    && BuyOrderTotals.For(ctx.State, c.ItemTag, ReadableName(c), ctx.Now).Any) ?? pick;
+            yield return Consumable(pick, need, bazaar.Contains(pick.ItemTag), inHub, ctx);
+        }
     }
 
     /// <summary>The Bazaar's product ids from the task parameters; empty when they are unknown.</summary>
@@ -83,10 +126,8 @@ public static class PrepSteps
     /// </summary>
     private static GuideStep ConsumableStep(DropInfo cost, RecommendationContext ctx, IReadOnlySet<string> bazaar, bool inHub)
     {
-        var name = ReadableName(cost);
-        var need = SupplyNeed(cost.RatePerHour);
-        var step = Consumable(cost, name, need, bazaar.Contains(cost.ItemTag), inHub);
-        if (InInventory(ctx, cost.ItemTag) >= 1)
+        var step = Consumable(cost, SupplyNeed(cost.RatePerHour), bazaar.Contains(cost.ItemTag), inHub, ctx);
+        if (cost.ItemTag != null && ctx.Inventory.GetValueOrDefault(cost.ItemTag) >= 1)
             step.Status = GuideStepStatus.Done;
         return step;
     }
@@ -94,30 +135,22 @@ public static class PrepSteps
     /// <summary>Items used up in <see cref="NewcomerSupplyMinutes"/> at <paramref name="ratePerHour"/>.</summary>
     internal static double SupplyNeed(double ratePerHour) => ratePerHour * NewcomerSupplyMinutes / 60;
 
-    private static GuideStep Consumable(DropInfo cost, string name, double need, bool onBazaar, bool inHub)
+    private static GuideStep Consumable(DropInfo cost, double need, bool onBazaar, bool inHub, RecommendationContext ctx)
     {
         var count = (int)Math.Ceiling(need);
-        if (need < 1 || !onBazaar)
-            return Todo($"Have {count}× {name} ready", null);
-        var text = $"Buy {count}× {name} (enough for {NewcomerSupplyMinutes} minutes)";
-        if (inHub)
-            return Buy($"{text} at the Bazaar in the Hub", null, cost.ItemTag, name, count);
-        return Buy(text, $"/bz {name}", cost.ItemTag, name, count);
-    }
-
-    private static GuideStep Buy(string text, string onClick, string tag, string name, int count)
-    {
-        var step = Todo(text, onClick);
-        step.Purchase = new StepPurchase { Tag = tag, Name = name, Amount = count, Market = PurchaseMarkets.Bazaar };
+        var name = ReadableName(cost);
+        var buy = need >= 1 && onBazaar;
+        var text = buy ? $"Buy {count}× {name} (enough for {NewcomerSupplyMinutes} minutes)" : $"Have {count}× {name} ready";
+        var step = Todo(buy && inHub ? $"{text} at the Bazaar in the Hub" : text, buy && !inHub ? $"/bz {name}" : null);
+        step.SupplyTag = cost.ItemTag;
+        // A rare supply still costs one unit. Keep "have one" out of the shopping list unless crediting an order.
+        if (buy || onBazaar && BuyOrderTotals.For(ctx.State, cost.ItemTag, name, ctx.Now).Any)
+            step.Purchase = new StepPurchase { Tag = cost.ItemTag, Name = name, Amount = count, Market = PurchaseMarkets.Bazaar };
         return step;
     }
 
     private static string ReadableName(DropInfo drop)
         => string.IsNullOrEmpty(drop.Name) || drop.Name == drop.ItemTag ? TaskItemNames.Readable(drop.ItemTag) : drop.Name;
-
-    /// <summary>Items of the tag in the inventory and the sack ledger; storage and bags are not known.</summary>
-    private static long InInventory(RecommendationContext ctx, string tag)
-        => tag == null ? 0 : PassiveSlotSteps.InventoryCounts(ctx.State).GetValueOrDefault(tag);
 
     private static GuideStep Todo(string text, string onClick) => new() { Text = text, OnClick = onClick, Status = GuideStepStatus.Todo };
 }

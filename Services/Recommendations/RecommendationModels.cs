@@ -201,6 +201,8 @@ public class GuideStep
     public int? Total { get; set; }
     /// <summary>What the step tells the player to buy; null for every other step. Kept on done steps, consumers filter by <see cref="Status"/>.</summary>
     public StepPurchase Purchase { get; set; }
+    // A consumable needed up front in addition to the task's missing gear.
+    internal string SupplyTag { get; set; }
     /// <summary>
     /// Set on a "Warp to" or "Go to" step of an active task: where the player must be for it to be done, so the focus
     /// can recompute its status from the player's current location instead of the one at plan build time.
@@ -284,6 +286,7 @@ public class FocusSnapshot
 /// <summary>Value of a recommendation; unknown is null, never 0.</summary>
 public class ValueEstimate
 {
+    internal ValueEstimate ShallowCopy() => (ValueEstimate)MemberwiseClone();
     /// <summary>Profit of one cycle (one Kat upgrade, one forge fill).</summary>
     public double? OneOffProfit { get; set; }
     public double? CoinsPerHour { get; set; }

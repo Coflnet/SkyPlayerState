@@ -122,6 +122,45 @@ public class MethodDetectionTests
         result.Breakdown.Source.Should().Be("community_estimate");
     }
 
+    [TestCase("global", 12_000_000, "community_estimate")]
+    [TestCase("personal", 0, "player_data")]
+    [TestCase("formula", -10_000_000, "formula")]
+    public async Task RecommendationsPreferCurrentNetEstimateOverRawKuudraHistory(string source, int rate, string basis)
+    {
+        var key = KuudraKeyCost.OfTier(5);
+        var period = MakePeriod("Kuudra's Hollow (T5)", 5_000_000, new()
+        {
+            ["KUUDRA_TEETH"] = 3,
+            [key.Tag] = -1
+        }, minutesDuration: 6);
+        var parameters = MakeParams(period);
+        parameters.ServerEstimates = new()
+        {
+            ["Kuudra T5"] = new TaskEstimate
+            {
+                CoinsPerHour = rate,
+                Source = source,
+                Drops = [new() { ItemTag = key.Tag, RatePerHour = -10, PriceEach = key.Coins, ContributionPerHour = -10 * key.Coins }]
+            }
+        };
+        var task = new KuudraT5Task();
+
+        var history = await task.Execute(parameters);
+        history.ProfitPerHour.Should().Be(50_000_000);
+        history.Breakdown.Source.Should().Be("player_data");
+
+        parameters.ForRecommendations = true;
+        var recommendation = await task.Execute(parameters);
+        recommendation.ProfitPerHour.Should().Be(rate);
+        recommendation.HasPersonalHistory.Should().BeTrue();
+        recommendation.Breakdown.Source.Should().Be(basis);
+        recommendation.Breakdown.Costs.Should().ContainSingle().Which.ContributionPerHour.Should().Be(-10 * key.Coins);
+
+        parameters.ServerEstimates.Clear();
+        var fallback = await task.Execute(parameters);
+        fallback.ProfitPerHour.Should().Be(history.ProfitPerHour);
+    }
+
     // ── ServerEstimates branch routing / cost netting (MethodTask.Execute, ComputeFromServerEstimate,
     // ComputeFromFormula) - TaskEstimator.EstimateAll returns an estimate for every task including
     // Source == "formula" ones, so this pins that those never take the community-estimate branch,
@@ -137,11 +176,13 @@ public class MethodDetectionTests
     /// FormulaCosts) and would mislabel a pure formula number as "community_estimate". Gem Mixture
     /// is used because it actually has FormulaCosts (the 16 Fine gems per mixture) to assert on.
     /// </summary>
-    [Test]
-    public async Task GemMixture_FormulaSourcedServerEstimate_FallsThroughToFormula_WithCostsBreakdown()
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task GemMixture_FormulaSourcedServerEstimate_FallsThroughToFormula_WithCostsBreakdown(bool advisor)
     {
         var task = new SludgeMiningGemMixtureTask();
         var parameters = MakeParams();
+        parameters.ForRecommendations = advisor;
         parameters.CleanPrices = new Dictionary<string, long>
         {
             ["GEMSTONE_MIXTURE"] = 500_000,

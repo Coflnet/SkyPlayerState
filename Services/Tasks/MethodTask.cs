@@ -808,29 +808,20 @@ public abstract class MethodTask : ProfitTask
     {
         var accessibilityIssue = CheckAccessibility(parameters);
 
-        var sample = SelectPersonalSample(parameters);
-        var matchedPeriods = sample.Periods;
-
-        // Looked up once (MethodName, falling back to the class-derived Name - see
-        // InfernoDemonlordUsesLegacyBurningsoulServerEstimate) so both the server-estimate branch
-        // and the formula fallback below can see it: TaskEstimator.EstimateAll returns an estimate
-        // for every task (except a formula-only one of a task that opted out, see PublishFormulaOnly),
-        // including Source == "formula" ones whenever their FormulaDrops have
-        // prices, so a plain CoinsPerHour > 0 check used to route those into
-        // ComputeFromServerEstimate too - which has no per-drop/per-cost breakdown and mislabels a
-        // pure formula number as "community_estimate"/"(estimated)". A formula-sourced estimate must
-        // fall through to ComputeFromFormula instead, which renders the full drops+costs breakdown -
-        // see the stat-aware rescale in ComputeFromFormula for how its own per-player accuracy is
-        // still preserved.
+        // Fall back to the class-derived name for estimates written before a method rename.
         TaskEstimate serverEstimate = null;
         parameters.ServerEstimates?.TryGetValue(MethodName, out serverEstimate);
         if (serverEstimate == null)
             parameters.ServerEstimates?.TryGetValue(Name, out serverEstimate);
 
+        // Recommendations use today's net estimate, including a loss. The task list can show
+        // the player's historical earnings and its full formula rendering.
+        var useCurrentEstimate = parameters.ForRecommendations && serverEstimate != null;
+        var sample = SelectPersonalSample(parameters);
         TaskResult result;
-        if (matchedPeriods.Count > 0)
-            result = await ComputeFromPlayerData(parameters, matchedPeriods);
-        else if (serverEstimate != null && serverEstimate.Source != "formula")
+        if (!useCurrentEstimate && sample.Periods.Count > 0)
+            result = await ComputeFromPlayerData(parameters, sample.Periods);
+        else if (serverEstimate != null && (serverEstimate.Source != "formula" || useCurrentEstimate && serverEstimate.CoinsPerHour <= 0))
             result = await ComputeFromServerEstimate(parameters, serverEstimate);
         else if (parameters.GlobalAverageDrops != null
                  && (parameters.GlobalAverageDrops.TryGetValue(MethodName, out var avgDrops)
@@ -848,7 +839,8 @@ public abstract class MethodTask : ProfitTask
                 Name = MethodName
             };
 
-        if (sample.TooShortHours > 0)
+        result.HasPersonalHistory = sample.Periods.Count > 0;
+        if (!useCurrentEstimate && sample.TooShortHours > 0)
             result.Details += ShortSampleNote(sample.TooShortHours, parameters);
         result.Type = TaskType;
         result.MostlyPassive = TaskType == TaskType.Passive;
@@ -1234,14 +1226,6 @@ public abstract class MethodTask : ProfitTask
     }
 
     /// <summary>
-    /// Build a result from the SkyUserState stat aware estimate. The heavy lifting (personal
-    /// blending, stat buckets, saturation, price drift, AND ingredient cost netting for recipe
-    /// tasks like Sludge Mining (Gem Mixture) - see TaskEstimator.RateFromAggregate/
-    /// RateFromPlayerStat/FormulaRate) already happened server side, so estimate.CoinsPerHour
-    /// arrives here already net; render it as-is. Never called for a Source == "formula" estimate -
-    /// see Execute(), which falls through to ComputeFromFormula for those instead.
-    /// </summary>
-    /// <summary>
     /// One breakdown line for the estimate's entries of one tag. The estimator lists every tag once, but a duplicate (the
     /// same tag as regular and rare drop) is summed here rather than breaking the per tag dictionaries below.
     /// </summary>
@@ -1289,6 +1273,7 @@ public abstract class MethodTask : ProfitTask
         }).ToList();
     }
 
+    /// <summary>Renders the estimator's current net hourly rate and its itemized drops and costs.</summary>
     protected Task<TaskResult> ComputeFromServerEstimate(TaskParams parameters, TaskEstimate estimate)
     {
         var fmt = parameters.Formatter;
@@ -1297,12 +1282,7 @@ public abstract class MethodTask : ProfitTask
             .GroupBy(d => d.ItemTag, StringComparer.OrdinalIgnoreCase)
             .Select(g => ToDropInfo(g.ToList(), parameters)).ToList();
 
-        // estimate.CoinsPerHour is already net of ingredient cost (netted once, upstream, in
-        // TaskEstimator - see the doc comment above). Build a Costs list purely for display, scaled
-        // to THIS estimate's own observed drop rates (not the design-time FormulaDrops rate) so a
-        // player/community producing more or less than the formula assumes sees a proportional
-        // figure - but do NOT subtract it again: gross drops (above) minus these display costs is
-        // already what CoinsPerHour represents.
+        // The estimate already includes ingredient costs. Build the display rows using its drop rates.
         var (scaledCosts, _) = BuildScaledCosts(
             drops.ToDictionary(d => d.ItemTag, d => d.RatePerHour, StringComparer.OrdinalIgnoreCase), parameters);
         var costs = MergePublishedCosts(publishedCosts, scaledCosts, parameters);
@@ -1349,7 +1329,12 @@ public abstract class MethodTask : ProfitTask
                 ActionsPerHour = ActionsPerHour,
                 ActionUnit = ActionUnit,
                 Effects = Effects,
-                Source = estimate.Source == "personal" ? "player_data" : "community_estimate",
+                Source = estimate.Source switch
+                {
+                    "personal" => "player_data",
+                    "formula" => "formula",
+                    _ => "community_estimate"
+                },
                 TrackedHours = estimate.CommunityTrackedHours,
                 TopPlayersCoinsPerHour = estimate.TopPlayersCoinsPerHour,
                 TopPlayersSampleSize = estimate.TopPlayersSampleSize,

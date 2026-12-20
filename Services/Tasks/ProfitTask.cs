@@ -22,15 +22,15 @@ public abstract class ProfitTask
     /// <summary>
     /// Area requirements first (get there), then the recommended spot's extra ones, then the task's own, duplicates merged.
     /// </summary>
-    public List<TaskRequirement> AllRequirements
+    public List<TaskRequirement> AllRequirements => RequirementsFor(false);
+
+    private List<TaskRequirement> RequirementsFor(bool requireSpot)
     {
-        get
-        {
-            var area = AreaRequirements.ForZones(AreaZones);
-            var own = Requirements;
-            var hard = area.Concat(own.Where(r => r.Hard)).ToList();
-            return RequirementEvaluator.Merge(area.Concat(SpotRequirements(hard)).Concat(own));
-        }
+        var area = AreaRequirements.ForZones(AreaZones);
+        var own = Requirements;
+        // A catalog entry can cover several zones. The advisor directs the player to one specific spot.
+        var spot = requireSpot ? AreaRequirements.ForZone(Where) : SpotRequirements(area.Concat(own.Where(r => r.Hard)).ToList());
+        return RequirementEvaluator.Merge(area.Concat(spot).Concat(own));
     }
 
     /// <summary>
@@ -56,7 +56,7 @@ public abstract class ProfitTask
     public async Task<TaskResult> ExecuteWithRequirements(TaskParams parameters)
     {
         var result = await Execute(parameters);
-        var requirements = AllRequirements;
+        var requirements = RequirementsFor(parameters.ForRecommendations && result.Type == TaskType.Active);
         // results without data ("No X tracked yet", formula without prices) have no breakdown to carry them
         if (requirements.Count > 0 && result.Breakdown == null)
             result.Breakdown = NewGuidanceBreakdown();

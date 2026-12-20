@@ -26,6 +26,23 @@ public class TaskRequirementTests
         ProfileSnapshot = snapshot
     };
 
+    [TestCase("Coal Mining", 3, 12, false)]
+    [TestCase("Gold Mining", 4, 11, false)]
+    [TestCase("Coal Mining", 4, 12, true)]
+    [TestCase("Obsidian Mining", 4, 12, false)]
+    public async Task AdvisorRequiresAccessToTheSuggestedSpot(string name, int hotm, int mining, bool accessible)
+    {
+        var task = new TaskRegistry().GetByName(name);
+        var parameters = Params(new PlayerProfileSnapshot { HotmTier = hotm, SkillLevels = new() { ["mining"] = mining, ["combat"] = 1 } });
+        parameters.ServerEstimates = new() { [name] = new TaskEstimate { Source = "global", CoinsPerHour = 1_000_000 } };
+
+        (await task.ExecuteWithRequirements(parameters)).IsAccessible.Should().BeTrue("the catalog also covers open zones");
+        parameters.ForRecommendations = true;
+        var result = await task.ExecuteWithRequirements(parameters);
+        result.IsAccessible.Should().Be(accessible);
+        result.Breakdown.RequirementsMet.Should().Be(accessible);
+    }
+
     /// <summary>A player who has done everything up to M6 at Catacombs 36, as the base for the M7 cases.</summary>
     private static PlayerProfileSnapshot Veteran()
     {
