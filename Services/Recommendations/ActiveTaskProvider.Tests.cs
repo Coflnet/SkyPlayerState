@@ -278,10 +278,11 @@ public class ActiveTaskProviderTests
         items.Skip(1).Should().OnlyContain(i => i.Affordable == false && i.Value.UpfrontCost == 53 * 9_128);
     }
 
-    [TestCase(0, 800, false)]
-    [TestCase(2, 400, true)]
-    [TestCase(3, 200, true)]
-    public async Task OnlyUncoveredPurchasesAddToGearCost(int ordered, int total, bool affordable)
+    [TestCase(0, 800, false, true)]
+    [TestCase(2, 400, true, true)]
+    [TestCase(3, 200, true, true)]
+    [TestCase(0, 800, false, false)]
+    public async Task OnlyUncoveredPurchasesAddToGearCost(int ordered, int total, bool affordable, bool hasRawBazaarPrices)
     {
         var state = State();
         state.ExtractedInfo.Purse = 500;
@@ -290,7 +291,7 @@ public class ActiveTaskProviderTests
         var task = Result("Hunt", 500_000, missingItemsCost: 200);
         task.Breakdown.Costs = [new DropInfo { ItemTag = "MOONDEW", RatePerHour = 12 }];
         var tasks = Source(task);
-        tasks.Params.BazaarPrices = [new() { ProductId = "MOONDEW" }];
+        tasks.Params.BazaarPrices = hasRawBazaarPrices ? [new() { ProductId = "MOONDEW" }] : [];
         var ctx = Context(state, tasks);
         ctx.BuyPrices["MOONDEW"] = 200;
 

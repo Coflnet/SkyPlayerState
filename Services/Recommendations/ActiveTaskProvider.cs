@@ -39,6 +39,8 @@ public class ActiveTaskProvider : IRecommendationProvider
         var tasks = await ctx.AllTasks();
         var parameters = await ctx.TaskParams();
         var bazaar = PrepSteps.BazaarTags(parameters);
+        // The raw price list can be unavailable while a cached Bazaar buy quote is still usable.
+        bazaar.UnionWith(ctx.BuyPrices.Keys);
         var tags = ClickPurchases.TagsByName(parameters);
         var byItem = tasks.Where(IsCandidate).ToDictionary(t => ToRecommendation(t, ctx, bazaar, tags));
         var ranked = RecommendationPlanBuilder.OrderActiveTasks(byItem.Keys, ctx.Now);
