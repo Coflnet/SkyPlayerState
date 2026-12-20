@@ -854,6 +854,29 @@ public class RecommendationEngineTests
         plan.ActiveTask.Id.Should().Be("task:gold");
     }
 
+    [Test]
+    public async Task GetPlanWithin_FullPlanFinishesDuringQuickEvaluation_KeepsTheConfirmedSlot()
+    {
+        var release = new TaskCompletionSource<IReadOnlyList<Recommendation>>();
+        var slots = new StubProvider(Kind("forge"));
+        var tasks = new StubProvider(Kind("task", needsTaskList: true)) { Body = (_, _) => release.Task };
+        var (engine, _, _, _) = Engine(slots, tasks);
+        slots.Body = async (ctx, ct) =>
+        {
+            if (!ctx.HasTasks)
+            {
+                release.SetResult([]);
+                await engine.GetPlan(Player, ct);
+            }
+            return [Item("forge", "fill")];
+        };
+
+        var plan = await engine.GetPlanWithin(Player, null, TimeSpan.Zero, default, reportRefresh: true);
+
+        plan.Checklist.Select(i => i.Id).Should().Equal("forge:fill");
+        plan.ProviderStatus.Should().OnlyContain(s => s.State == ProviderStates.Ok);
+    }
+
     [TestCase("kat", "start", false)]
     [TestCase("forge", "fill", true)]
     public async Task QuickPlan_WaitsForAnUncheckedPurchase(string kind, string action, bool hadPlaceholder)

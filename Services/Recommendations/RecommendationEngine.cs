@@ -88,37 +88,30 @@ public class RecommendationEngine
     {
         var watch = Stopwatch.StartNew();
         var ctx = await contexts.Create(playerName, state, CancellationToken.None).WaitAsync(ct);
-        if (!ctx.IsComplete)
-            return await PartialPlan(ctx, ProviderStates.Skipped, ct); // never cached, so no build would finish it
-        var build = GetOrBuildPlan(ctx, CancellationToken.None);
+        var build = ctx.IsComplete ? GetOrBuildPlan(ctx, CancellationToken.None) : null;
         var left = budget - watch.Elapsed;
-        if (left > TimeSpan.Zero && !build.IsCompleted)
+        if (left > TimeSpan.Zero && build?.IsCompleted == false)
             await Task.WhenAny(build, Task.Delay(left, ct));
         ct.ThrowIfCancellationRequested();
-        if (build.IsCompletedSuccessfully)
+        if (build?.IsCompletedSuccessfully != true)
         {
-            var plan = await RefreshSlots(build.Result, ctx, ct);
-            if (reportRefresh && plan.Checklist.Any(i => i.MinionSetup?.Pending == true))
-                plan.ProviderStatus.First(s => s.Kinds.Contains(MinionPlaceProvider.Kind)).State = ProviderStates.Pending;
-            return plan;
+            var quick = await EvaluateWithoutTasks(ctx, ct);
+            // After a preference change, wait for the new candidates beyond the old plan's cutoff.
+            var latest = LatestPlan(ctx, PartialFallbackAge, requireSameInputs: ctx.IsComplete);
+            // Read the fallback before rechecking the build so a newly finished plan takes the full path.
+            if (build?.IsCompletedSuccessfully != true)
+                return PartialPlan(ctx, quick, latest, reportRefresh);
         }
-        return await PartialPlan(ctx, ProviderStates.Pending, ct, reportRefresh);
+        var plan = await RefreshSlots(build.Result, ctx, ct);
+        if (reportRefresh && plan.Checklist.Any(i => i.MinionSetup?.Pending == true))
+            plan.ProviderStatus.First(s => s.Kinds.Contains(MinionPlaceProvider.Kind)).State = ProviderStates.Pending;
+        return plan;
     }
 
-    /// <summary>
-    /// What is ready now: the providers without a task list, evaluated in the focus scope against the current state.
-    /// With a last plan of the same profile at most <see cref="PartialFallbackAge"/> old (stale-while-revalidate) the
-    /// task-list sections, values and provider states come from it (filtered by the current preferences) and the
-    /// plan is complete: the refined one replaces it on a later read. Without one, every task-list provider is listed
-    /// as <paramref name="missingState"/>.
-    /// </summary>
-    private async Task<RecommendationPlan> PartialPlan(RecommendationContext ctx, string missingState, CancellationToken ct, bool reportRefresh = false)
+    /// <summary>Fill the quick plan's missing sections from a recent plan when available.</summary>
+    private RecommendationPlan PartialPlan(RecommendationContext ctx, RecommendationPlan plan, RecommendationPlan latest, bool reportRefresh)
     {
-        var plan = await EvaluateWithoutTasks(ctx, ct);
-        // A preference change can expose a new candidate beyond the last plan's cutoff. Let chat
-        // follow up when that build finishes instead of treating the filtered old list as complete.
-        var rebuilding = missingState == ProviderStates.Pending;
-        var latest = LatestPlan(ctx, PartialFallbackAge, requireSameInputs: rebuilding);
+        var rebuilding = ctx.IsComplete;
         // A retry must follow the new build instead of returning the previous failure as the final answer.
         if (rebuilding && latest?.ProviderStatus.Any(s => s.State is ProviderStates.Failed or ProviderStates.Timeout
             && s.Kinds.Any(k => kinds.GetValueOrDefault(k)?.NeedsTaskList == true)) == true)
@@ -131,13 +124,14 @@ public class RecommendationEngine
             if (rebuilding && plan.Checklist.RemoveAll(i => (i.Id is "kat:start" or "forge:fill") && !TaskValues.HasCoinValue(i)) > 0)
                 reportRefresh = true;
             // The chat view can use the previous task list as-is. The web view wants to fetch the replacement.
-            if (!reportRefresh)
+            if (!rebuilding || !reportRefresh)
             {
                 var names = TaskListProviders().Select(Name).ToHashSet();
                 plan.ProviderStatus.AddRange(latest.ProviderStatus.Where(s => names.Contains(s.Provider)));
                 return plan;
             }
         }
+        var missingState = rebuilding ? ProviderStates.Pending : ProviderStates.Skipped;
         plan.ProviderStatus.AddRange(TaskListProviders().Select(p => ProviderRun.Without(p, missingState, null, 0).Status));
         return plan;
     }
@@ -521,7 +515,7 @@ public class RecommendationEngine
         public volatile bool Invalidated;
 
         /// <summary>This entry's plan, or the one it replaced while it is still being built.</summary>
-        public FinishedPlan Latest => Completed ?? previous;
+        public FinishedPlan Latest => Build.IsValueCreated && Build.Value.IsCompletedSuccessfully ? Completed : previous;
 
         private Task RunningBuild => Build.IsValueCreated && !Build.Value.IsCompleted ? Build.Value : null;
 
