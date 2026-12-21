@@ -501,13 +501,61 @@ public class ReceivedAtOrderingTests
     public async Task TradeInfo_OutOfOrderViewIsNotComparedToThePreviousTradeWindow()
     {
         var state = new StateObject();
-        var args = Update(state, "You                  Bob", Slots(54), DateTime.UtcNow);
-        args.OutOfOrderView = true;
-        // no SniperService registered: reaching the price lookup throws
-        await new TradeInfoListener(NullLogger<TradeInfoListener>.Instance).Process(args);
+        const string title = "You                  Bob";
+        var first = Named("SWORD");
+        var changed = Named("SWORD");
+        changed.Description = "Sharpness V";
+        state.RecentViews.Enqueue(Update(state, title, Slots(54, (5, first)), DateTime.UtcNow).msg.Chest);
+        var args = new TradeArgs
+        {
+            currentState = state,
+            msg = Update(state, title, Slots(54, (5, changed)), DateTime.UtcNow).msg,
+            OutOfOrderView = true
+        };
+        var listener = new TradeInfoListener();
+        await listener.Process(args);
+        args.Messages.Should().BeEmpty();
 
-        var inOrder = Update(state, "You                  Bob", Slots(54), DateTime.UtcNow);
-        await ((Func<Task>)(() => new TradeInfoListener(NullLogger<TradeInfoListener>.Instance).Process(inOrder))).Should().ThrowAsync<Exception>("an in-order view is compared").WithMessage("*SniperService*");
+        args.OutOfOrderView = false;
+        state.RecentViews.Enqueue(args.msg.Chest);
+        await listener.Process(args);
+        args.Messages.Should().ContainSingle().Which.Should().Contain("Sharpness V");
+
+        state.RecentViews.Enqueue(args.msg.Chest);
+        await listener.Process(args);
+        args.Messages.Should().HaveCount(1, "an unchanged offer should not repeat");
+
+        args.msg = Update(state, "You                  Alice", Slots(54, (5, changed)), DateTime.UtcNow).msg;
+        state.RecentViews.Enqueue(args.msg.Chest);
+        await listener.Process(args);
+        args.Messages.Should().HaveCount(2, "another player can offer the same item");
+    }
+
+    [Test]
+    public async Task TradeInfo_CoinsKeepSubscriptionSourceWithoutAnItemLink()
+    {
+        var coins = new Item { ItemName = "§61,000 coins", Count = 1 };
+        var state = new StateObject();
+        var args = new TradeArgs
+        {
+            currentState = state,
+            msg = Update(state, "You                  Bob", Slots(54, (5, coins)), DateTime.UtcNow).msg
+        };
+        await new TradeInfoListener().Process(args);
+        args.Messages.Should().ContainSingle().Which.Should().Be(coins.ItemName);
+        args.Link.Should().BeNull();
+    }
+
+    private class TradeArgs : UpdateArgs
+    {
+        public List<string> Messages { get; } = new();
+        public string? Link;
+        public override void SendMessage(string text, string? clickAction, string? source, object? data)
+        {
+            source.Should().Be("open on website");
+            Link = clickAction;
+            Messages.Add(Newtonsoft.Json.Linq.JObject.FromObject(data!)["hover"]!.ToString());
+        }
     }
 
     [Test]

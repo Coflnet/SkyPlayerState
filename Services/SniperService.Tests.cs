@@ -46,6 +46,6 @@ public class SniperServiceTests
     [Test]
     public void TradeInfoListenerIsOptional()
     {
-        new TradeInfoListener(null).Optional.Should().BeTrue("a pricing failure must not drop the inventory state save");
+        new TradeInfoListener().Optional.Should().BeTrue("a notification failure must not drop the inventory state save");
     }
 }

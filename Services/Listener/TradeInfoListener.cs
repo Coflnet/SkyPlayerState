@@ -1,57 +1,49 @@
-using System.Threading.Tasks;
 using System.Linq;
-using Microsoft.Extensions.Logging;
-using Coflnet.Sky.Core;
-using Item = Coflnet.Sky.Core.Item;
-using Newtonsoft.Json;
-using Microsoft.EntityFrameworkCore;
+using System.Threading.Tasks;
 using Coflnet.Sky.PlayerState.Models;
 
 namespace Coflnet.Sky.PlayerState.Services;
+
 public class TradeInfoListener : UpdateListener
 {
-    public ILogger<TradeInfoListener> logger;
-
-    public TradeInfoListener(ILogger<TradeInfoListener> logger)
-    {
-        this.logger = logger;
-    }
-
-    /// <summary>Informational chat message only - a pricing failure must never drop the inventory update.</summary>
+    // Informational chat must never prevent an inventory save.
     public override bool Optional => true;
 
-    public override async Task Process(UpdateArgs args)
+    public override Task Process(UpdateArgs args)
     {
-        if (args.msg.ReceivedAt < DateTime.UtcNow.AddSeconds(-30))
-            return; // ignore old messages
-        if (args.OutOfOrderView)
-            return; // the previous trade window is not the one before this view
+        const string tradePrefix = "You                  ";
         var chest = args.msg.Chest;
-        if (chest.Name == null || !chest.Name.StartsWith("You                  "))
-            return; // not a trade
+        if (args.msg.ReceivedAt < DateTime.UtcNow.AddSeconds(-30) || args.OutOfOrderView
+            || chest?.Name?.StartsWith(tradePrefix) != true)
+            return Task.CompletedTask;
 
-        var previousChest = args.currentState.RecentViews.Where(t => t.Name?.StartsWith("You    ") ?? false).Reverse().Skip(1).Take(1).LastOrDefault();
+        var previousChest = args.currentState.RecentViews.Reverse().Skip(1).FirstOrDefault();
         TradeDetect.ParseTradeWindow(chest, out _, out var received);
-        TradeDetect.ParseTradeWindow(previousChest, out _, out var previousReceived);
+        TradeDetect.ParseTradeWindow(previousChest?.Name == chest.Name ? previousChest : null, out _, out var previous);
 
-        var newItems = received.Where(r => !previousReceived.Any(p => p.ItemName == r.ItemName && p.Count == r.Count)).ToList();
-        var prices = await args.GetService<SniperService>().GetPrices(newItems);
-        logger.LogInformation("Found " + newItems.Count + " new items in trade window {current} {previous}",
-            JsonConvert.SerializeObject(received), JsonConvert.SerializeObject(previousReceived));
-        for (int i = 0; i < newItems.Count; i++)
+        foreach (var item in received)
         {
-            var item = newItems[i];
-            var price = prices[i];
+            // Match each stack once, including its lore so a changed offer is visible.
+            var index = previous.FindIndex(p => p.Tag == item.Tag && p.ItemName == item.ItemName
+                && p.Count == item.Count && p.Description == item.Description);
+            if (index >= 0)
+            {
+                previous.RemoveAt(index);
+                continue;
+            }
+
+            var link = string.IsNullOrWhiteSpace(item.Tag) ? null : "https://sky.coflnet.com/item/" + item.Tag;
             args.SendMessage($"Item: {item.ItemName} x{item.Count} showed up in trade window",
-                "https://sky.coflnet.com/item/" + item.Tag,
-                "open on website");
+                link, "open on website", new { hover = Hover(item) });
         }
+        return Task.CompletedTask;
     }
 
-    private static async Task<SaveAuction?> GetAuction(UpdateArgs args, long uid)
+    internal static string Hover(Item item)
     {
-        var auctionClient = args.GetService<Sky.Api.Client.Api.IAuctionsApi>();
-        var auction = await auctionClient.ApiAuctionAuctionUuidGetWithHttpInfoAsync(AuctionService.Instance.GetUuid(uid));
-        return JsonConvert.DeserializeObject<SaveAuction>(auction.RawContent);
+        var hover = item.ItemName ?? "";
+        if (!string.IsNullOrWhiteSpace(item.Description))
+            hover += "\n" + item.Description;
+        return string.IsNullOrWhiteSpace(item.Tag) ? hover : hover + "\n\n§7Click to open on website";
     }
 }
