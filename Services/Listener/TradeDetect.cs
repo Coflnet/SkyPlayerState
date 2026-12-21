@@ -447,6 +447,6 @@ public class TradeDetect : UpdateListener
     {
         if (parser.IsCoins(item))
             return IdForCoins;
-        return itemDetails!.GetItemIdForTag(item.Tag);
+        return itemDetails!.GetItemIdForTag(item.Tag, forceGet: false);
     }
 }

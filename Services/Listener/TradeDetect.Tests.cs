@@ -54,6 +54,57 @@ public class TradeDetectTests
     }
 
     [Test]
+    [NonParallelizable]
+    public async Task UnknownItemKeepsTheRestOfTheTradeWithoutQueryingLegacyDatabase()
+    {
+        var args = GetUpdateArgs(ChatUpdate);
+        var inventory = JsonConvert.DeserializeObject<UpdateMessage>(Inventory)!.Chest!;
+        var unknown = inventory.Items[0];
+        unknown.Tag = "UNLISTED_ITEM";
+        inventory.Items[1] = new Models.Item { ItemName = "Known item", Tag = "KNOWN_ITEM", Count = 2 };
+        args.currentState.RecentViews.Enqueue(inventory);
+        var playerUuid = args.currentState.McInfo.Uuid = Guid.NewGuid();
+        var otherUuid = Guid.NewGuid();
+        var itemsApi = new Mock<Coflnet.Sky.Items.Client.Api.IItemsApi>();
+        itemsApi.Setup(a => a.ItemsSearchTermIdGetAsync(unknown.Tag, It.IsAny<int>(), default)).ReturnsAsync(0);
+        var itemDetails = new ItemDetails(itemsApi.Object);
+        itemDetails.TagLookup["KNOWN_ITEM"] = 2345;
+        args.AddService(itemDetails);
+        var nameService = new Mock<IPlayerNameApi>();
+        nameService.Setup(s => s.PlayerNameUuidNameGetAsync("VakarisRu", 0, default)).ReturnsAsync(otherUuid.ToString());
+        args.AddService(nameService.Object);
+        var stored = new List<Transaction>();
+        var transactionService = new Mock<ITransactionService>();
+        transactionService.Setup(s => s.AddTransactions(It.IsAny<IEnumerable<Transaction>>()))
+            .Callback<IEnumerable<Transaction>>(stored.AddRange).Returns(Task.CompletedTask);
+        args.AddService(transactionService.Object);
+        var produced = new List<TradeModel>();
+        var tradeService = new Mock<ITradeService>();
+        tradeService.Setup(s => s.ProduceTrade(Capture.In(produced))).Returns(Task.CompletedTask);
+        args.AddService(tradeService.Object);
+
+        var originalFactory = HypixelContext.ConnectionFactory;
+        HypixelContext.ConnectionFactory = _ => throw new InvalidOperationException("legacy database unavailable");
+        try
+        {
+            await new TradeDetect(NullLogger<TradeDetect>.Instance).Process(args);
+        }
+        finally
+        {
+            HypixelContext.ConnectionFactory = originalFactory;
+        }
+
+        Assert.That(stored.Select(t => (t.PlayerUuid, t.ItemId, t.Type, t.Amount)), Is.EquivalentTo(new[]
+        {
+            (playerUuid, 2345L, Transaction.TransactionType.TradeGive, 2L),
+            (otherUuid, 2345L, Transaction.TransactionType.TradeReceive, 2L),
+            (playerUuid, (long)TradeDetect.IdForCoins, Transaction.TransactionType.TradeReceive, 20_000L),
+            (otherUuid, (long)TradeDetect.IdForCoins, Transaction.TransactionType.TradeGive, 20_000L)
+        }));
+        Assert.That(produced.Single().Spent, Does.Contain(unknown));
+    }
+
+    [Test]
     public async Task StoresExactCoinAmountFromLoreInsteadOfAbbreviatedName()
     {
         var service = new TradeDetect(NullLogger<TradeDetect>.Instance);
