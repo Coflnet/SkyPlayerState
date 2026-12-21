@@ -34,7 +34,7 @@ public class TradeInfoListener : UpdateListener
 
             var link = string.IsNullOrWhiteSpace(item.Tag) ? null : "https://sky.coflnet.com/item/" + item.Tag;
             args.SendMessage($"Item: {item.ItemName} x{item.Count} showed up in trade window",
-                link, link == null ? null : "open on website", new { hover = Hover(item) });
+                link, "open on website", new { hover = Hover(item) });
         }
         return Task.CompletedTask;
     }

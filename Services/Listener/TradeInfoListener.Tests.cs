@@ -15,12 +15,6 @@ public class TradeInfoListenerTests
     }
 
     [Test]
-    public void UntaggedCoinsHaveNoWebsitePrompt()
-    {
-        TradeInfoListener.Hover(new Item { ItemName = "§61,000 coins" }).Should().Be("§61,000 coins");
-    }
-
-    [Test]
     public void HoverWithoutLoreKeepsName()
     {
         TradeInfoListener.Hover(new Item { Tag = "RAW_BEEF", ItemName = "§fRaw Beef" }).Should().Be("§fRaw Beef\n\n§7Click to open on website");

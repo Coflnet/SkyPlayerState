@@ -531,11 +531,31 @@ public class ReceivedAtOrderingTests
         args.Messages.Should().HaveCount(2, "another player can offer the same item");
     }
 
+    [Test]
+    public async Task TradeInfo_CoinsKeepSubscriptionSourceWithoutAnItemLink()
+    {
+        var coins = new Item { ItemName = "§61,000 coins", Count = 1 };
+        var state = new StateObject();
+        var args = new TradeArgs
+        {
+            currentState = state,
+            msg = Update(state, "You                  Bob", Slots(54, (5, coins)), DateTime.UtcNow).msg
+        };
+        await new TradeInfoListener().Process(args);
+        args.Messages.Should().ContainSingle().Which.Should().Be(coins.ItemName);
+        args.Link.Should().BeNull();
+    }
+
     private class TradeArgs : UpdateArgs
     {
         public List<string> Messages { get; } = new();
+        public string? Link;
         public override void SendMessage(string text, string? clickAction, string? source, object? data)
-            => Messages.Add(Newtonsoft.Json.Linq.JObject.FromObject(data!)["hover"]!.ToString());
+        {
+            source.Should().Be("open on website");
+            Link = clickAction;
+            Messages.Add(Newtonsoft.Json.Linq.JObject.FromObject(data!)["hover"]!.ToString());
+        }
     }
 
     [Test]
