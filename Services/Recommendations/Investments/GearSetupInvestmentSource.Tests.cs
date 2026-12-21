@@ -479,7 +479,7 @@ public class FarmingSetupTests
 
     [TestCase(1000, 320, "present", "known_gain")]
     [TestCase(1000, 0, "present", "known_gain")]
-    [TestCase(1000, null, "missing", "known_gain")]
+    [TestCase(1000, null, "missing", "unknown_gain")]
     [TestCase(1038, 320, "present", "unknown_gain")]
     [NonParallelizable]
     public async Task FarmingMetrics_CountOneReadingAndEachSetup(int universal, int? crop, string availability, string outcome)
@@ -516,14 +516,23 @@ public class FarmingSetupTests
 
     [TestCase(320, 26761)]
     [TestCase(100, 31667)]
-    [TestCase(null, 216364)]
-    public async Task WheatSickle_UsesMeasuredCropFortuneWhenAvailable(int? crop, int expected)
+    public async Task WheatSickle_UsesMeasuredCropFortuneWhenAvailable(int crop, int expected)
     {
         const string relic = "HELIANTHUS_RELIC";
         var ctx = Player(Wheat, Setups(Wheat).Single(s => s.Id == "endgame").Items, relic, 1000, crop);
         var option = await Purchase(ctx, relic);
         option.DeltaCoinsPerHour.Should().BeApproximately(expected, 1);
-        option.StatDelta.Should().Contain(Farming, crop.HasValue ? 38 : 238);
+        option.StatDelta.Should().Contain(Farming, 38);
+    }
+
+    [Test]
+    public async Task WheatSickle_MissingCropFortuneKeepsPurchaseWithUnknownGain()
+    {
+        const string relic = "HELIANTHUS_RELIC";
+        var option = await Purchase(Player(Wheat, Setups(Wheat).Last().Items, relic, 1000, null), relic);
+
+        option.DeltaCoinsPerHour.Should().BeNull();
+        option.StatDelta.Should().BeEmpty();
     }
 
     [Test]
