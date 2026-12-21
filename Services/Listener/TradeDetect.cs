@@ -417,6 +417,12 @@ public class TradeDetect : UpdateListener
         foreach (var item in side)
         {
             var itemId = item.Id ?? GetIdForItem(item);
+            if (itemId == 0 && item.Id == null)
+            {
+                if (logItems)
+                    logger.LogWarning("No catalog id for trade item {itemTag} from {playerUuid}", item.Tag, playerUuid);
+                continue;
+            }
             long amount = item.Count ?? -1;
             if (itemId == IdForCoins)
             {
@@ -447,6 +453,6 @@ public class TradeDetect : UpdateListener
     {
         if (parser.IsCoins(item))
             return IdForCoins;
-        return itemDetails!.GetItemIdForTag(item.Tag);
+        return itemDetails!.GetItemIdForTag(item.Tag, forceGet: false);
     }
 }
