@@ -196,8 +196,10 @@ public class GearSetupInvestmentSource : IInvestmentSource
     {
         const string fortune = "Farming Fortune";
         var profile = e.Model.Profile.Profile;
-        if (e.Crop is not { } crop || !e.Current.TryGetValue(crop.FortuneStat, out var measured))
+        if (e.Crop is not { } crop)
             return null;
+        if (!e.Current.TryGetValue(crop.FortuneStat, out var measured))
+            return (0, false);
 
         // farming.json bindings include assumed levels of the untradeable tool already owned.
         // Keep the measured crop bonus on both sides and use the unbound universal total.
