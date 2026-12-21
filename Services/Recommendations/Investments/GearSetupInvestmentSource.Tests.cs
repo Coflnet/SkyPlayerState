@@ -535,21 +535,34 @@ public class FarmingSetupTests
         option.StatDelta.Should().BeEmpty();
     }
 
-    [TestCase(null, null)]
-    [TestCase(270, 26761)]
-    public async Task WheatHoeLore_OnlyCountsWhenTheMenuMeasuredWheatFortune(int? menuBase, int? expectedGain)
+    [TestCase(940, null, null)]
+    [TestCase(940, 270, 26761)]
+    [TestCase(null, 270, null)]
+    public async Task WheatHoeLore_OnlyCountsWhenTheMenuMeasuredTheFortuneTotal(int? farmingBase, int? cropBase, int? expectedGain)
     {
         const string relic = "HELIANTHUS_RELIC";
         var ctx = Player(Wheat, Setups(Wheat).Last().Items, relic, 1000, null);
         ctx.Info.LiveStats = [];
-        ctx.Info.BaseStats = new() { ProfileId = ctx.ProfileId, At = Now.AddDays(-1), Stats = new() { [Farming] = 940 } };
-        if (menuBase.HasValue)
-            ctx.Info.BaseStats.Stats["Wheat Fortune"] = menuBase.Value;
+        ctx.Info.BaseStats = new() { ProfileId = ctx.ProfileId, At = Now.AddDays(-1), Stats = new() };
+        if (farmingBase.HasValue)
+            ctx.Info.BaseStats.Stats[Farming] = farmingBase.Value;
+        if (cropBase.HasValue)
+            ctx.Info.BaseStats.Stats["Wheat Fortune"] = cropBase.Value;
         var hoe = GearTestItems.Hoe();
         hoe.Description = "§7Wheat Fortune: §6+50\n" + hoe.Description;
         var gear = ctx.Info.CurrentGear = Armor(OldArmor);
         gear.ToolCandidates = OptimalTool.Candidates(GearTestItems.BareInventory(hotbar: [hoe]));
         gear.ToolAt = Now;
+
+        if (!farmingBase.HasValue)
+        {
+            var result = await new GearSetupInvestmentSource().Evaluate(ctx, default);
+            result.Options.Should().BeEmpty();
+            var missing = result.MissingStats.Should().ContainSingle().Which;
+            missing.TaskName.Should().Be(Wheat);
+            missing.Stats.Should().Equal(Farming);
+            return;
+        }
 
         var option = await Purchase(ctx, relic);
 
