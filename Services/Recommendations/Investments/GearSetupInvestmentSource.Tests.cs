@@ -535,6 +535,33 @@ public class FarmingSetupTests
         option.StatDelta.Should().BeEmpty();
     }
 
+    [TestCase(null, null)]
+    [TestCase(270, 26761)]
+    public async Task WheatHoeLore_OnlyCountsWhenTheMenuMeasuredWheatFortune(int? menuBase, int? expectedGain)
+    {
+        const string relic = "HELIANTHUS_RELIC";
+        var ctx = Player(Wheat, Setups(Wheat).Last().Items, relic, 1000, null);
+        ctx.Info.LiveStats = [];
+        ctx.Info.BaseStats = new() { ProfileId = ctx.ProfileId, At = Now.AddDays(-1), Stats = new() { [Farming] = 940 } };
+        if (menuBase.HasValue)
+            ctx.Info.BaseStats.Stats["Wheat Fortune"] = menuBase.Value;
+        var hoe = GearTestItems.Hoe();
+        hoe.Description = "§7Wheat Fortune: §6+50\n" + hoe.Description;
+        var gear = ctx.Info.CurrentGear = Armor(OldArmor);
+        gear.ToolCandidates = OptimalTool.Candidates(GearTestItems.BareInventory(hotbar: [hoe]));
+        gear.ToolAt = Now;
+
+        var option = await Purchase(ctx, relic);
+
+        if (expectedGain.HasValue)
+            option.DeltaCoinsPerHour.Should().BeApproximately(expectedGain.Value, 1);
+        else
+        {
+            option.DeltaCoinsPerHour.Should().BeNull();
+            option.StatDelta.Should().BeEmpty();
+        }
+    }
+
     [Test]
     public async Task ReachingUniversalTarget_KeepsPurchaseWithoutGainCliff()
     {

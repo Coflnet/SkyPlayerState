@@ -70,6 +70,9 @@ public static class CurrentStatResolver
         if (gear == null || !IsComplete(info.CurrentGear!, gear))
             return null;
         var stats = GearBaseStats.Effective(reading, gear, CategoryOf(task), task, out _);
+        // Item lore contributes to crop fortune only when the menu measured the total.
+        if (FarmingCrops.ForTask(task) is { } crop && !reading.Stats.ContainsKey(crop.FortuneStat))
+            stats.Remove(crop.FortuneStat);
         var seenAt = reading.At < gear.ArmorAt ? reading.At : gear.ArmorAt;
         return stats.Count == 0 ? null : new StatReading(new Dictionary<string, double>(stats, StringComparer.OrdinalIgnoreCase), BaseGear, seenAt);
     }
