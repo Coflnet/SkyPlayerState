@@ -70,6 +70,14 @@ public static class CurrentStatResolver
         if (gear == null || !IsComplete(info.CurrentGear!, gear))
             return null;
         var stats = GearBaseStats.Effective(reading, gear, CategoryOf(task), task, out _);
+        // Item lore can contribute to a measured total, but it cannot supply a missing total.
+        if (FarmingCrops.ForTask(task) is { } crop)
+        {
+            if (!reading.Stats.ContainsKey("Farming Fortune"))
+                stats.Remove("Farming Fortune");
+            if (!reading.Stats.ContainsKey(crop.FortuneStat))
+                stats.Remove(crop.FortuneStat);
+        }
         var seenAt = reading.At < gear.ArmorAt ? reading.At : gear.ArmorAt;
         return stats.Count == 0 ? null : new StatReading(new Dictionary<string, double>(stats, StringComparer.OrdinalIgnoreCase), BaseGear, seenAt);
     }
