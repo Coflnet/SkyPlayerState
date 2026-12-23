@@ -233,6 +233,7 @@ public class Startup
         Recommendations.RecommendationProviderRegistry.AddRecommendations(services);
         services.AddSingleton<Tasks.Gear.GearSetupService>();
         // measured gear model derived hourly from the observations (GET /Task/gear-model/{task})
+        services.AddSingleton<Services.Gear.GearModelStore>();
         services.AddSingleton<Services.Gear.GearModelService>();
         services.AddHostedService<Services.Gear.GearModelRefresher>();
         services.AddHostedService<Tasks.TaskAggregateFlusher>();

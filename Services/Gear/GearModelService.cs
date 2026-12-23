@@ -24,7 +24,7 @@ public sealed record MeasuredTaskGear(string TaskName, string Category, DateTime
 /// (strings and flag sets interned, stats only of "base+gear" rows) and their gear (fingerprint rows are immutable, so
 /// they are kept in a size limited LRU cache), and derives (<see cref="Compute"/>) the gear score distribution over
 /// player-builds, the late game cohort, the rate curve, the piece catalog, the recommended endgame build and the
-/// modifier effects; keeps the public result in memory. Refreshed hourly by <see cref="GearModelRefresher"/>; every pod
+/// modifier effects; keeps the public result in memory and saved (<see cref="GearModelStore"/>) for the next start. Refreshed hourly by <see cref="GearModelRefresher"/>; every pod
 /// derives its own copy.
 /// </summary>
 public class GearModelService
@@ -40,17 +40,18 @@ public class GearModelService
     private readonly GearSetupService setups;
     private readonly ILogger<GearModelService> logger;
     private readonly GearModelOptions options;
+    private readonly GearModelStore? store;
     private readonly ConcurrentDictionary<string, MeasuredTaskGear> results = new(StringComparer.OrdinalIgnoreCase);
     private readonly MemoryCache gearCache;
     private static readonly MemoryCacheEntryOptions GearEntry = new() { Size = 1 };
 
     public GearModelService(IGearObservationReader reader, TaskRegistry registry, GearSetupService setups,
-        ILogger<GearModelService> logger) : this(reader, registry, setups, logger, GearModelOptions.Default)
+        ILogger<GearModelService> logger, GearModelStore? store = null) : this(reader, registry, setups, logger, GearModelOptions.Default, store: store)
     {
     }
 
     internal GearModelService(IGearObservationReader reader, TaskRegistry registry, GearSetupService setups,
-        ILogger<GearModelService> logger, GearModelOptions options, int gearCacheSize = DefaultGearCacheSize)
+        ILogger<GearModelService> logger, GearModelOptions options, int gearCacheSize = DefaultGearCacheSize, GearModelStore? store = null)
     {
         gearCache = new MemoryCache(new MemoryCacheOptions { SizeLimit = gearCacheSize });
         this.reader = reader;
@@ -58,7 +59,30 @@ public class GearModelService
         this.setups = setups;
         this.logger = logger;
         this.options = options;
+        this.store = store;
     }
+
+    /// <summary>
+    /// Takes over the models saved by the last run or another pod for tasks not derived yet. One scored with another formula is
+    /// left out: its scores do not compare to the ones computed now. Whatever fails here, the models are derived anyway.
+    /// </summary>
+    public async Task LoadSaved()
+    {
+        if (store == null)
+            return;
+        try
+        {
+            foreach (var model in (await store.Load()).Where(HasCurrentFormula))
+                results.TryAdd(model.TaskName, model);
+        }
+        catch (Exception e)
+        {
+            logger.LogWarning(e, "Saved gear models could not be loaded");
+        }
+    }
+
+    private static bool HasCurrentFormula(MeasuredTaskGear model)
+        => model.Formula.Expression == FormulaInfo(model.TaskName, GearCategories.ForTask(model.TaskName) ?? GearModifierTable.Other).Expression;
 
     /// <summary>The canonical name of a public method task, null for unknown or hidden tasks.</summary>
     public string? CanonicalTaskName(string taskName)
@@ -120,11 +144,12 @@ public class GearModelService
         }
     }
 
-    /// <summary>Derives every public method task once; stops a cycle after repeated failures (store down).</summary>
+    /// <summary>Derives every public method task once and saves the models; stops a cycle after repeated failures (store down).</summary>
     public async Task RefreshAll(CancellationToken cancellationToken)
     {
         var failures = 0;
-        foreach (var task in registry.PublicMethodTasks.Select(TaskEstimator.GetTaskName).Distinct())
+        var tasks = registry.PublicMethodTasks.Select(TaskEstimator.GetTaskName).Distinct().ToList();
+        foreach (var task in tasks)
         {
             if (await TryRefresh(task, cancellationToken))
             {
@@ -136,6 +161,9 @@ public class GearModelService
             logger.LogWarning("Gear model refresh stopped after {Failures} failed tasks in a row", failures);
             return;
         }
+        // a pod without a model for some task must not replace a complete save
+        if (store != null && tasks.All(results.ContainsKey))
+            await store.Save(results.Values);
     }
 
     private async Task<bool> TryRefresh(string task, CancellationToken cancellationToken)
@@ -327,6 +355,7 @@ public class GearModelRefresher : BackgroundService
     {
         if (config["GEAR:CLUSTERS"] == "false")
             return;
+        await models.LoadSaved();
         if (!await Wait(StartDelay, stoppingToken))
             return;
         do
