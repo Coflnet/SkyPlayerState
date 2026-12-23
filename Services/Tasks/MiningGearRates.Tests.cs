@@ -140,6 +140,20 @@ public class MiningGearRatesTests
         estimate.Drops.Sum(d => d.ContributionPerHour).Should().BeApproximately(estimate.CoinsPerHour, estimate.CoinsPerHour * 0.01);
     }
 
+    /// <summary>Hardly any hours in the player's own bucket: its rate is mostly the prior, the drops shown must still add up.</summary>
+    [Test]
+    public async Task SparseBucket_DropsStillAddUpToTheRate()
+    {
+        var state = Miner();
+        state.Inventory = [new Item { Tag = "MITHRIL_PICKAXE" }];
+        state.ExtractedInfo.PlayerStats = new() { ["Mining Speed"] = 100 };
+
+        var estimate = await Estimate(state, Rates);
+
+        estimate.StatBucket.Should().BeLessThan(2, "the tracked hours are in bucket 2, 3 is unknown");
+        estimate.Drops.Sum(d => d.ContributionPerHour).Should().BeApproximately(estimate.CoinsPerHour, estimate.CoinsPerHour * 0.01);
+    }
+
     [Test]
     public void WithoutAPlayer_TheCommunityRateStays() => Rates.For(Amber, null, DateTime.UtcNow).Should().BeNull();
 
@@ -174,16 +188,55 @@ public class MiningGearRatesTests
         (await Estimate(state, Rates)).CoinsPerHour.Should().BeApproximately(mining.CoinsPerHour, 1);
     }
 
+    /// <summary>The set in the wardrobe is what the player mines in, whatever is worn while looking up tasks.</summary>
+    [TestCase("IRON")]
+    [TestCase("DIVAN")]
+    public async Task BetterArmorInTheWardrobe_IsUsedInsteadOfTheWornOne(string worn)
+    {
+        var state = Miner(armor: worn);
+        state.ExtractedInfo.MiningArmorSets = new() { [1] = [ArmorOf(Miner())], [2] = [ArmorOf(Miner(extraFortunePerPiece: 200))] };
+
+        var estimate = await Estimate(state, Rates);
+
+        estimate.CoinsPerHour.Should().BeApproximately(54_788_040, 1);
+        estimate.Source.Should().Be("stat_bucket");
+    }
+
+    /// <summary>Armor seen today does not make a drill last seen two months ago the player's tool.</summary>
+    [Test]
+    public void ArmorInTheWardrobe_DoesNotReviveAnOldTool()
+    {
+        var state = Miner();
+        state.ExtractedInfo.MiningArmorSets = new() { [1] = [ArmorOf(Miner())] };
+        state.ExtractedInfo.CurrentGear!.ToolAt = DateTime.UtcNow.AddDays(-60);
+
+        Rates.For(Amber, state, DateTime.UtcNow)!.OwnGear.Should().BeFalse();
+    }
+
+    [Test]
+    public async Task WeakerArmorInTheWardrobe_DoesNotLowerTheRate()
+    {
+        var state = Miner(extraFortunePerPiece: 200);
+        state.ExtractedInfo.MiningArmorSets = new() { [1] = [ArmorOf(Miner())] };
+
+        (await Estimate(state, Rates)).CoinsPerHour.Should().BeApproximately(54_788_040, 1);
+    }
+
+    private static GearSnapshot ArmorOf(StateObject state)
+        => new() { ArmorAt = state.ExtractedInfo.CurrentGear!.ArmorAt, Slots = state.ExtractedInfo.CurrentGear.Slots };
+
     [Test]
     public void MiningGear_SurvivesTheStateSave()
     {
         var info = Miner().ExtractedInfo;
         MiningGearRates.Remember(info);
+        info.MiningArmorSets = new() { [2] = [ArmorOf(Miner())] };
 
         var saved = MessagePack.MessagePackSerializer.Deserialize<ExtractedInfo>(MessagePack.MessagePackSerializer.Serialize(info));
 
         saved.MiningGear!.Slots.Keys.Should().BeEquivalentTo(GearSnapshot.ArmorSlots);
         saved.MiningGear.ToolCandidates.Should().HaveCount(2);
+        new ExtractedInfo(saved).MiningArmorSets![2].Single().Slots.Keys.Should().BeEquivalentTo(GearSnapshot.ArmorSlots);
     }
 
     /// <summary>The observations hold coins at the prices of their time: half the gem price is half the rate, at the same gems per hour.</summary>

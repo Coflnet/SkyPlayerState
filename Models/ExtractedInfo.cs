@@ -329,6 +329,7 @@ public class ExtractedInfo
         CurrentProfileName = extractedInfo.CurrentProfileName;
         CurrentGear = extractedInfo.CurrentGear == null ? null : new GearSnapshot(extractedInfo.CurrentGear);
         MiningGear = extractedInfo.MiningGear == null ? null : new GearSnapshot(extractedInfo.MiningGear);
+        MiningArmorSets = extractedInfo.MiningArmorSets?.ToDictionary(p => p.Key, p => p.Value.Select(s => new GearSnapshot(s)).ToList());
         LiveStats = extractedInfo.LiveStats == null ? null : new(extractedInfo.LiveStats);
         LiveStatsAt = extractedInfo.LiveStatsAt;
         BaseStats = extractedInfo.BaseStats == null ? null : new BaseStatsReading(extractedInfo.BaseStats);
@@ -612,6 +613,13 @@ public class ExtractedInfo
     [Key(116)]
     [System.Text.Json.Serialization.JsonIgnore]
     public GearSnapshot? MiningGear { get; set; }
+    /// <summary>
+    /// The mining armor stored in the "Armor Sets" menu (the wardrobe) of the current profile per menu page, each set with only
+    /// its armor and when it was seen (see <see cref="Tasks.MiningGearRates.RememberSets"/>).
+    /// </summary>
+    [Key(117)]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Dictionary<int, List<GearSnapshot>>? MiningArmorSets { get; set; }
 }
 
 /// <summary>

@@ -321,13 +321,13 @@ public class TaskEstimator
         var rBucketStar = useGlobal ? rGlobalStar
             : (hB * rB + BucketPseudoHours * mB * rGlobalStar) / (hB + BucketPseudoHours);
 
-        // mining: the rate of players with similar gear (of the typical miner while the gear is unknown) instead of the
-        // bucket's, the bucket's drops scaled to it. The gear rate is in fold time prices, so it follows the price drift
+        // mining: the rate of players with similar gear (at typical gear while the gear is unknown) instead of the bucket's,
+        // with the drops of all players scaled to it. The gear rate is in fold time prices, so it follows the price drift
         // of the recently tracked items (older moves stay in it)
         var gearRate = hG > 0 ? gearRates?.For(name, state, eventClock.Now) : null;
         var rGear = gearRate?.CoinsPerHour * RateParts(task, globalAgg, prices).DriftScale;
         var rSimilar = rGear ?? rBucketStar;
-        var dropScale = rGear != null && rBucketStar > 0 ? rSimilar / rBucketStar : 1;
+        var dropScale = rGear != null && rG > 0 ? rSimilar / rG : 1;
 
         // tier 1: personal, blended by the confidence ramp
         double personalMinutes = 0, rPersonal = 0;
@@ -372,7 +372,7 @@ public class TaskEstimator
         span?.SetTag("source", source);
         span?.SetTag("event_bonus", events.IncludedRate);
 
-        var dropAgg = PublishableAggregate(useGlobal ? globalAgg : bucketAgg);
+        var dropAgg = PublishableAggregate(useGlobal || rGear != null ? globalAgg : bucketAgg);
         var showsPersonal = p > 0.5 && personal != null;
         var (dropCounts, dropSeconds) = DropSource(showsPersonal, personal, dropAgg);
         var trackedDrops = WithRareDrops(BuildDrops(task, dropCounts, dropSeconds, prices),

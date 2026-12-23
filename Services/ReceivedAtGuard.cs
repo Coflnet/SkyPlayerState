@@ -35,6 +35,7 @@ public static class ReceivedAtGuard
     public const string ComposterUpgrades = "composterUpgrades";
     public const string StoragePrefix = "storage:";
     public const string AccessoryBagPrefix = "accessoryBag:";
+    public const string ArmorSetsPrefix = "armorSets:";
 
     /// <summary>Per chest and per bag page keys are bounded by the oldest ones being dropped past this count.</summary>
     public const int MaxTrackedKeys = 512;

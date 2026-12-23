@@ -90,6 +90,36 @@ public class GearListenersTests
         mining.ToolCandidates.Select(t => t.Tag).Should().Equal("TITANIUM_DRILL_4");
     }
 
+    /// <summary>Layout of production "(1/3) Armor Sets" samples: one set per column, empty slots without a tag, the buttons below.</summary>
+    [Test]
+    public async Task ArmorSets_KeepsTheMiningSets_UntilThePageIsSeenWithoutThem()
+    {
+        static Item Lore(string tag, string type, string stat) => new() { Tag = tag, Description = $"§7{stat}: §a+100\n\n§6§lLEGENDARY {type}" };
+        static IEnumerable<KeyValuePair<int, Item>> Set(int column, string set, string stat)
+            => new[] { "HELMET", "CHESTPLATE", "LEGGINGS", "BOOTS" }.Select((type, row) => KeyValuePair.Create(row * 9 + column, Lore($"{set}_{type}", type, stat)));
+        Task Open(StateObject state, string title, DateTime at, params IEnumerable<KeyValuePair<int, Item>>[] sets)
+        {
+            var args = Inventory(state, title, GearTestItems.ChestView(sets.SelectMany(s => s).ToDictionary(s => s.Key, s => s.Value)));
+            args.msg.ReceivedAt = at;
+            return new GearSnapshotListener().Process(args);
+        }
+        var state = new StateObject();
+        List<string> Helmets() => state.ExtractedInfo.MiningArmorSets!.OrderBy(p => p.Key).SelectMany(p => p.Value).Select(s => s.Slots[GearSnapshot.Helmet].Tag).ToList();
+
+        await Open(state, "(1/3) Armor Sets", T0, Set(0, "TERROR", "Crit Damage"), Set(1, "SORROW", "Mining Fortune"), Set(8, "DIVAN", "Mining Fortune"));
+        await Open(state, "(2/3) Armor Sets", T0, Set(3, "GLOSSY_MINERAL", "Block Fortune").Take(3), Set(4, "HEAT", "Mining Speed").Take(2));
+        Helmets().Should().Equal("SORROW_HELMET", "DIVAN_HELMET", "GLOSSY_MINERAL_HELMET");
+
+        await Open(state, "(1/3) Armor Sets", T0.AddMinutes(5), Set(1, "SORROW", "Mining Fortune"));
+        await Open(state, "(1/3) Armor Sets", T0.AddMinutes(1), Set(8, "DIVAN", "Mining Fortune"));
+        await Open(state, "(1/3) Loadouts", T0.AddMinutes(6), Set(8, "DIVAN", "Mining Fortune"));
+        Helmets().Should().Equal("SORROW_HELMET", "GLOSSY_MINERAL_HELMET");
+
+        await Open(state, "(2/3) Armor Sets", T0.AddMinutes(5));
+        await Open(state, "(2/3) Armor Sets", T0.AddMinutes(1), Set(3, "GLOSSY_MINERAL", "Block Fortune"));
+        Helmets().Should().Equal(["SORROW_HELMET"], "a late upload from before the last set was taken out does not bring it back");
+    }
+
     [Test]
     public async Task MenuSlotWithoutAttributes_DoesNotDowngradeTheKnownPiece()
     {
