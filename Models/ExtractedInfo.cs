@@ -328,6 +328,7 @@ public class ExtractedInfo
         CurrentProfileId = extractedInfo.CurrentProfileId;
         CurrentProfileName = extractedInfo.CurrentProfileName;
         CurrentGear = extractedInfo.CurrentGear == null ? null : new GearSnapshot(extractedInfo.CurrentGear);
+        MiningGear = extractedInfo.MiningGear == null ? null : new GearSnapshot(extractedInfo.MiningGear);
         LiveStats = extractedInfo.LiveStats == null ? null : new(extractedInfo.LiveStats);
         LiveStatsAt = extractedInfo.LiveStatsAt;
         BaseStats = extractedInfo.BaseStats == null ? null : new BaseStatsReading(extractedInfo.BaseStats);
@@ -604,6 +605,13 @@ public class ExtractedInfo
     /// <summary>The order limit granted by a Bazaar Flipper upgrade underway for this account, until its completion is seen.</summary>
     [Key(115)]
     public int? BazaarOrderLimitPending { get; set; }
+    /// <summary>
+    /// The last <see cref="CurrentGear"/> that was mining gear (see <see cref="Tasks.MiningGearRates.Remember"/>), on the current
+    /// profile; null until seen.
+    /// </summary>
+    [Key(116)]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public GearSnapshot? MiningGear { get; set; }
 }
 
 /// <summary>

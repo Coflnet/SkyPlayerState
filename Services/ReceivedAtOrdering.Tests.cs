@@ -211,6 +211,7 @@ public class ReceivedAtOrderingTests
         await menu.Process(Update(state, "Pets", [Pet("Wolf", true)], Older));
         await ReadTab("Wolf", Older);
         state.ExtractedInfo.LivePet!.Tier.Should().Be("LEGENDARY");
+        state.ExtractedInfo.MiningGear = new();
 
         await new ProfileSwitchListener().Process(new MockedUpdateArgs
         {
@@ -231,6 +232,7 @@ public class ReceivedAtOrderingTests
         state.ExtractedInfo.Pets.Should().BeNull();
         state.ExtractedInfo.LivePet.Should().BeNull();
         state.ExtractedInfo.CurrentGear.Should().BeNull();
+        state.ExtractedInfo.MiningGear.Should().BeNull();
 
         await ReadTab("Wolf", Newer.AddSeconds(1));
         state.ExtractedInfo.CurrentGear!.Pet!.Tier.Should().BeNull();

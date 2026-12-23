@@ -44,6 +44,7 @@ public class GearSnapshotListener : UpdateListener
         if (!changed)
             return Task.CompletedTask;
         info.CurrentGear = gear;
+        Tasks.MiningGearRates.Remember(info);
         if (IsStatsMenu(chest) && now >= (info.BaseStats?.At ?? default))
             StoreBaseStats(info, chest.Items, chest.HeldSlot, now);
         return Task.CompletedTask;

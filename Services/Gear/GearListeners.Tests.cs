@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Coflnet.Sky.PlayerState.Models;
@@ -66,6 +67,27 @@ public class GearListenersTests
         info.BaseStats.HeldStats.Should().BeEquivalentTo(new Dictionary<string, double> { ["Farming Fortune"] = 60 });
         info.BaseStats.Pet!.Type.Should().Be("ELEPHANT");
         info.PlayerStats["Farming Wisdom"].Should().Be(60, "the max-merged stats keep every stat as before");
+    }
+
+    /// <summary>The mining rates keep using the last mining gear after a change to other armor (<see cref="Tasks.MiningGearRates"/>).</summary>
+    [Test]
+    public async Task MiningGear_IsRememberedWhenOtherArmorIsWorn()
+    {
+        static Item Lore(string tag, string type, string stat) => new() { Tag = tag, Description = $"§7{stat}: §a+100\n\n§6§lLEGENDARY {type}" };
+        static Dictionary<int, Item> Worn(string set, string stat) => new()
+        {
+            [11] = Lore(set + "_HELMET", "HELMET", stat), [20] = Lore(set + "_CHESTPLATE", "CHESTPLATE", stat),
+            [29] = Lore(set + "_LEGGINGS", "LEGGINGS", stat), [38] = Lore(set + "_BOOTS", "BOOTS", stat)
+        };
+        var state = new StateObject();
+        var drill = Lore("TITANIUM_DRILL_4", "DRILL", "Mining Speed");
+        await new GearSnapshotListener().Process(Inventory(state, "Stats & Equipment", GearTestItems.ChestView(Worn("DIVAN", "Mining Fortune"), [drill, GearTestItems.Sword()])));
+        await new GearSnapshotListener().Process(Inventory(state, "Stats & Equipment", GearTestItems.ChestView(Worn("POWER_WITHER", "Strength"), [drill])));
+
+        state.ExtractedInfo.CurrentGear!.Slots[GearSnapshot.Helmet].Tag.Should().Be("POWER_WITHER_HELMET");
+        var mining = state.ExtractedInfo.MiningGear!;
+        mining.Slots[GearSnapshot.Helmet].Tag.Should().Be("DIVAN_HELMET");
+        mining.ToolCandidates.Select(t => t.Tag).Should().Equal("TITANIUM_DRILL_4");
     }
 
     [Test]

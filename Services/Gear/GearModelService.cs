@@ -236,7 +236,8 @@ public class GearModelService
         for (var i = 0; i < WindowWeeks && rows.Count < MaxObservationsPerTask; i++)
         {
             var read = await reader.ReadWeek(task, week.AddDays(-7 * i), MaxObservationsPerTask - rows.Count, cancellationToken);
-            rows.AddRange(read.Where(o => o.FoldedAt >= oldest).Select(interner.Slim));
+            // sessions from before a task's data reset (e.g. Mining Remastered) no longer describe it, as for the task rates
+            rows.AddRange(read.Where(o => o.FoldedAt >= oldest && !TaskDataResets.IsBeforeReset(task, o.FoldedAt)).Select(interner.Slim));
         }
         return rows;
     }

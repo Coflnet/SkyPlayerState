@@ -27,6 +27,7 @@ public class TaskEstimator
     private readonly CoinValueRegistry coinValues;
     private readonly CurrentMayorService mayorService;
     private readonly SkyblockEventClock eventClock;
+    private readonly MiningGearRates gearRates;
     private readonly ILogger<TaskEstimator> logger;
 
     // pseudo-count shrinkage strengths (in effective hours)
@@ -48,8 +49,10 @@ public class TaskEstimator
 
     public TaskEstimator(TaskRegistry registry, TaskAggregateService aggregates, StatScoreService statScore,
         TaskActivityService activityService, CoinValueRegistry coinValues, ILogger<TaskEstimator> logger,
-        CurrentMayorService mayorService = null, TimeProvider time = null, SkyblockEventClock eventClock = null)
+        CurrentMayorService mayorService = null, TimeProvider time = null, SkyblockEventClock eventClock = null,
+        MiningGearRates gearRates = null)
     {
+        this.gearRates = gearRates;
         this.eventClock = eventClock ?? new SkyblockEventClock(mayorService, time);
         this.registry = registry;
         this.aggregates = aggregates;
@@ -318,6 +321,14 @@ public class TaskEstimator
         var rBucketStar = useGlobal ? rGlobalStar
             : (hB * rB + BucketPseudoHours * mB * rGlobalStar) / (hB + BucketPseudoHours);
 
+        // mining: the rate of players with similar gear (of the typical miner while the gear is unknown) instead of the
+        // bucket's, the bucket's drops scaled to it. The gear rate is in fold time prices, so it follows the price drift
+        // of the recently tracked items (older moves stay in it)
+        var gearRate = hG > 0 ? gearRates?.For(name, state, eventClock.Now) : null;
+        var rGear = gearRate?.CoinsPerHour * RateParts(task, globalAgg, prices).DriftScale;
+        var rSimilar = rGear ?? rBucketStar;
+        var dropScale = rGear != null && rBucketStar > 0 ? rSimilar / rBucketStar : 1;
+
         // tier 1: personal, blended by the confidence ramp
         double personalMinutes = 0, rPersonal = 0;
         if (personal != null && TaskDataResets.IsBeforeReset(name, personal.LastFold))
@@ -338,17 +349,18 @@ public class TaskEstimator
 
         // event drops are kept apart from the rates above; the selected events' bonuses are added on top
         var events = EventBonuses.For(task, bucketAgg, globalAgg, prices, selection, saturation);
-        var estimate = p * rPersonal + (1 - p) * rBucketStar + events.IncludedRate;
+        var estimate = p * rPersonal + (1 - p) * rSimilar + events.IncludedRate;
         var displayed = estimate * saturation;
 
         var source = p > 0.5 ? "personal"
-            : hB > 0 ? "stat_bucket"
+            : gearRate?.OwnGear ?? hB > 0 ? "stat_bucket"
             : hG > 0 ? "global"
             : "formula";
 
         span?.SetTag("bucket", bucket);
         span?.SetTag("r_personal", rPersonal);
         span?.SetTag("r_bucket", rBucketStar);
+        span?.SetTag("r_gear", rGear);
         span?.SetTag("r_global", rGlobalStar);
         span?.SetTag("r_formula", rFormula);
         span?.SetTag("h_bucket", hB);
@@ -361,7 +373,16 @@ public class TaskEstimator
         span?.SetTag("event_bonus", events.IncludedRate);
 
         var dropAgg = PublishableAggregate(useGlobal ? globalAgg : bucketAgg);
-        var (dropCounts, dropSeconds) = DropSource(p > 0.5 && personal != null, personal, dropAgg);
+        var showsPersonal = p > 0.5 && personal != null;
+        var (dropCounts, dropSeconds) = DropSource(showsPersonal, personal, dropAgg);
+        var trackedDrops = WithRareDrops(BuildDrops(task, dropCounts, dropSeconds, prices),
+            showsPersonal ? null : BuildRareDrops(task, dropAgg, prices));
+        var costRows = BuildCostRows(task, dropCounts, dropSeconds, prices);
+        if (!showsPersonal)
+        {
+            ScaleRates(trackedDrops, dropScale);
+            ScaleRates(costRows, dropScale);
+        }
 
         var topPlayers = TopPlayersFigure(source, TopPlayersSpread(snapshot, name),
             (rGlobalStar + events.IncludedRate) * saturation, displayed);
@@ -393,9 +414,8 @@ public class TaskEstimator
             DoersChange20m = deltas.GetValueOrDefault(name),
             Drops =
             [
-                .. WithRareDrops(WithRareDrops(BuildDrops(task, dropCounts, dropSeconds, prices),
-                    p > 0.5 && personal != null ? null : BuildRareDrops(task, dropAgg, prices)), events.Drops),
-                .. BuildCostRows(task, dropCounts, dropSeconds, prices)
+                .. WithRareDrops(trackedDrops, events.Drops),
+                .. costRows
             ],
             Requirements = task.AllRequirements.Select(TaskRequirementInfo.From).ToList(),
             TraceId = span?.TraceId.ToString() ?? System.Diagnostics.Activity.Current?.TraceId.ToString(),
@@ -415,6 +435,15 @@ public class TaskEstimator
             PaidChestsPerHour = CounterRate(task.PaidChestCounterTagForEstimate, dropCounts, dropSeconds, 0)
         };
         return WithSellAnalysis(task.NormalizeEstimate(estimateResult), saturation, prices);
+    }
+
+    private static void ScaleRates(List<TaskDropRate> drops, double scale)
+    {
+        foreach (var drop in drops)
+        {
+            drop.RatePerHour *= scale;
+            drop.ContributionPerHour *= scale;
+        }
     }
 
     /// <summary>Decayed runs a run counter needs before <see cref="TaskEstimate.RunsPerHour"/> is published.</summary>

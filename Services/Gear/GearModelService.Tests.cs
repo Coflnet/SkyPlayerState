@@ -243,6 +243,27 @@ public class GearModelServiceTests
         result.Effects.Should().NotBeEmpty("modifier effects do not need a score");
     }
 
+    /// <summary>Regression: the mining rework of 2026-12-08 changed the ores' yields, the gear model still held the older sessions.</summary>
+    [Test]
+    public async Task Refresh_LeavesOutSessionsFromBeforeTheTasksDataReset()
+    {
+        const string gold = "Gold Mining";
+        var reset = Tasks.TaskDataResets.MiningRemasteredCutoff;
+        var reader = new InMemoryGearReader();
+        for (var i = 1; i <= 5; i++) // counts below 5 players are banded
+        {
+            var before = Obs(i, ScoreGear(100), 2, 9_000_000, at: reset.AddHours(-1), category: GearModifierTable.MiningOre);
+            var after = Obs(i + 10, ScoreGear(100), 2, 1_000_000, at: reset.AddHours(1), category: GearModifierTable.MiningOre);
+            reader.Rows.AddRange([(gold, before.Observation), (gold, after.Observation)]);
+            reader.GearRows[before.Observation.GearFingerprint] = before.Gear;
+        }
+
+        var result = await Service(reader).Refresh(gold, reset.AddDays(1));
+
+        result.Distribution!.Players.Should().Be(5);
+        result.Distribution.Hours.Should().Be(10);
+    }
+
     /// <summary>Regression: a store timeout (an OperationCanceledException) escaped the refresh and ended the hourly loop.</summary>
     [Test]
     public async Task RefreshAll_AStoreTimeout_IsAFailedTask_NotTheEndOfTheCycle()
