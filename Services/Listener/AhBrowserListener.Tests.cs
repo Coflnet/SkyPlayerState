@@ -53,7 +53,7 @@ public class AhBrowserListenerTests
     [Test]
     public async Task SoldItemWithoutBuyerLineDoesNotCallNameApi()
     {
-        var (args, names, player) = Setup("§7Seller: §6[MVP+] Someone\nSold for: §6100 coins");
+        var (args, names, player) = Setup("Sold for: §6100 coins");
 
         await new AhBrowserListener().Process(args);
 
@@ -83,6 +83,49 @@ public class AhBrowserListenerTests
         await new AhBrowserListener().Process(args);
 
         names.Verify(n => n.PlayerNameUuidNameGetAsync("Buyer1", 0, default), Times.Once);
+        player.Verify(p => p.ApiPlayerPlayerUuidNamePostAsync(uuid, 0, default), Times.Once);
+    }
+
+    [Test]
+    public async Task BoughtAuctionRefreshesUnknownSellerName()
+    {
+        // line format of a real menu, the seller changed the name since it was stored
+        var (args, names, player) = Setup("§7Seller: §b[MVP§6+§7] NewName\n§7Buyer: §b[MVP§6+§7] Reporter\n\n§7Sold for: §65,372,004 coins", out var search);
+        args.msg.PlayerId = "Reporter";
+        var uuid = System.Guid.NewGuid().ToString("N");
+        search.Setup(s => s.ApiSearchPlayerPlayerNameGetAsync("NewName", 0, default))
+            .ReturnsAsync(new List<Coflnet.Sky.Api.Client.Model.PlayerResult> { new("NewName", uuid, 0) });
+
+        await new AhBrowserListener().Process(args);
+
+        player.Verify(p => p.ApiPlayerPlayerUuidNamePostAsync(uuid, 0, default), Times.Once);
+        names.Verify(n => n.PlayerNameUuidNameGetAsync("Reporter", 0, default), Times.Never, "the own name needs no lookup");
+    }
+
+    [Test]
+    public async Task KnownNamesAreLookedUpOncePerMenuAndNotRefreshed()
+    {
+        var (args, names, player) = Setup("§7Seller: §7Seller1\n§7Buyer: §7Buyer1\n§7Sold for: §6100 coins");
+        args.msg.Chest!.Items.Add(new Item { ItemName = "Bow", Description = "§7Seller: §7Seller1\n§7Buyer: §7Buyer2\n§7Sold for: §6100 coins" });
+        names.Setup(n => n.PlayerNameUuidNameGetAsync(It.IsAny<string>(), 0, default)).ReturnsAsync(System.Guid.NewGuid().ToString("N"));
+
+        await new AhBrowserListener().Process(args);
+
+        names.Verify(n => n.PlayerNameUuidNameGetAsync("Seller1", 0, default), Times.Once);
+        names.Verify(n => n.PlayerNameUuidNameGetAsync(It.IsAny<string>(), 0, default), Times.Exactly(3));
+        player.VerifyNoOtherCalls();
+    }
+
+    [Test]
+    public void FailingSellerLookupDoesNotStopTheBuyer()
+    {
+        var uuid = System.Guid.NewGuid().ToString("N");
+        var (args, names, player) = Setup("§7Seller: §7Seller1\n§7Buyer: " + uuid + "\n§7Sold for: §6100 coins");
+        names.Setup(n => n.PlayerNameUuidNameGetAsync("Seller1", 0, default)).ThrowsAsync(new System.Exception("timeout"));
+
+        // reported as failed optional handler by the background service
+        Assert.ThrowsAsync<System.Exception>(() => new AhBrowserListener().Process(args));
+
         player.Verify(p => p.ApiPlayerPlayerUuidNamePostAsync(uuid, 0, default), Times.Once);
     }
 
