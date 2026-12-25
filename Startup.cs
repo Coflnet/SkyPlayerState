@@ -221,7 +221,7 @@ public class Startup
         Tasks.TaskRateOptions.FullValueRates = Configuration.GetValue<bool>("TASKS:FULL_VALUE_RATES");
         services.AddSingleton<Tasks.TaskPeriodFolder>();
         // resolved per call: the gear model depends on the estimator (GearSetupService)
-        services.AddSingleton(p => new Tasks.MiningGearRates(task => p.GetRequiredService<Services.Gear.GearModelService>().GetMeasured(task)));
+        services.AddSingleton(p => new Tasks.GatheringGearRates(task => p.GetRequiredService<Services.Gear.GearModelService>().GetMeasured(task)));
         services.AddSingleton<Tasks.TaskEstimator>();
         // task prices: 7-day median sell offers (hourly) and the vanilla blacklist's NPC prices (6 hourly), refreshed in the background
         services.AddSingleton<Tasks.BazaarWeeklyMedians>();

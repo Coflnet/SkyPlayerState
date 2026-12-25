@@ -69,7 +69,7 @@ public class GearListenersTests
         info.PlayerStats["Farming Wisdom"].Should().Be(60, "the max-merged stats keep every stat as before");
     }
 
-    /// <summary>The mining rates keep using the last mining gear after a change to other armor (<see cref="Tasks.MiningGearRates"/>).</summary>
+    /// <summary>The mining rates keep using the last mining gear after a change to other armor (<see cref="Tasks.GatheringGearRates"/>).</summary>
     [Test]
     public async Task MiningGear_IsRememberedWhenOtherArmorIsWorn()
     {
@@ -104,7 +104,7 @@ public class GearListenersTests
             return new GearSnapshotListener().Process(args);
         }
         var state = new StateObject();
-        List<string> Helmets() => state.ExtractedInfo.MiningArmorSets!.OrderBy(p => p.Key).SelectMany(p => p.Value).Select(s => s.Slots[GearSnapshot.Helmet].Tag).ToList();
+        List<string> Helmets() => state.ExtractedInfo.GatheringArmorSets!.OrderBy(p => p.Key).SelectMany(p => p.Value).Select(s => s.Slots[GearSnapshot.Helmet].Tag).ToList();
 
         await Open(state, "(1/3) Armor Sets", T0, Set(0, "TERROR", "Crit Damage"), Set(1, "SORROW", "Mining Fortune"), Set(8, "DIVAN", "Mining Fortune"));
         await Open(state, "(2/3) Armor Sets", T0, Set(3, "GLOSSY_MINERAL", "Block Fortune").Take(3), Set(4, "HEAT", "Mining Speed").Take(2));

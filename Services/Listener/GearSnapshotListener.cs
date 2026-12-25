@@ -16,7 +16,7 @@ namespace Coflnet.Sky.PlayerState.Services;
 /// <see cref="WornGearListener"/>); "Stats &amp; Equipment" also shows the held item in slot 2 and the stat totals, from which
 /// <see cref="ExtractedInfo.BaseStats"/> is derived (<see cref="GearBaseStats"/>);</item>
 /// <item>"Pets": the active pet with its lore stats;</item>
-/// <item>"Armor Sets" (the wardrobe): the stored mining armor, see <see cref="ExtractedInfo.MiningArmorSets"/>.</item>
+/// <item>"Armor Sets" (the wardrobe): the stored gathering armor, see <see cref="ExtractedInfo.GatheringArmorSets"/>.</item>
 /// </list>
 /// Pieces keep the union of all categories' modifiers and stats (<see cref="GearNormalizer"/>), no lore text and no uuid.
 /// </summary>
@@ -39,14 +39,14 @@ public class GearSnapshotListener : UpdateListener
         var now = args.msg.ReceivedAt == default ? DateTime.UtcNow : args.msg.ReceivedAt;
         if (!ReceivedAtGuard.IsAtOrAfterProfileSwitch(args.currentState, now))
             return Task.CompletedTask;
-        Tasks.MiningGearRates.RememberSets(args.currentState, chest, now);
+        Tasks.GatheringGearRates.RememberSets(args.currentState, chest, now);
         var gear = info.CurrentGear == null ? new GearSnapshot() : new GearSnapshot(info.CurrentGear);
         var changed = ReadMenus(gear, chest, info, now);
         changed |= ReadPlayerInventory(gear, info, chest, now);
         if (!changed)
             return Task.CompletedTask;
         info.CurrentGear = gear;
-        Tasks.MiningGearRates.Remember(info);
+        Tasks.GatheringGearRates.Remember(info);
         if (IsStatsMenu(chest) && now >= (info.BaseStats?.At ?? default))
             StoreBaseStats(info, chest.Items, chest.HeldSlot, now);
         return Task.CompletedTask;

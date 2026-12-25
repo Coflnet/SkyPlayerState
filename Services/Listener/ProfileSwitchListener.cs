@@ -76,7 +76,8 @@ public class ProfileSwitchListener : UpdateListener
                 // A bare tab name or item must not confirm gear details from the previous profile.
                 state.ExtractedInfo.CurrentGear = null;
                 state.ExtractedInfo.MiningGear = null;
-                state.ExtractedInfo.MiningArmorSets = null;
+                state.ExtractedInfo.GatheringArmorSets = null;
+                state.ExtractedInfo.GatheringGear = null;
                 state.ExtractedInfo.WornGearTags?.Clear();
                 state.ExtractedInfo.LivePet = null;
                 state.ExtractedInfo.ActivePet = null;

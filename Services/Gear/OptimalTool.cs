@@ -121,7 +121,7 @@ public static class OptimalTool
     }
 
     /// <summary>Tool group of a candidate: farming tools per crop, mining tools, water and lava rods, axes, weapons.</summary>
-    private static string Group(GearPiece piece) => piece.ItemType switch
+    internal static string Group(GearPiece piece) => piece.ItemType switch
     {
         "FARMING TOOL" => FarmingCrops.All.FirstOrDefault(c => piece.Tag.StartsWith(c.ToolTag, StringComparison.Ordinal))?.Task ?? GearModifierTable.Farming,
         "DRILL" or "PICKAXE" or "GAUNTLET" => GearModifierTable.MiningOre,

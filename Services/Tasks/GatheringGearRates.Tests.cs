@@ -14,7 +14,7 @@ namespace Coflnet.Sky.PlayerState.Tasks;
 /// Regression (player report 2026-12-22): Amber Mining showed 47M/h "players with similar stats" to a miner who makes at most
 /// 20M/h, the same as to the best geared ones. Gear, stats and the published model are the production values of that day.
 /// </summary>
-public class MiningGearRatesTests
+public class GatheringGearRatesTests
 {
     private const string Amber = "Amber Mining";
     private const double BucketRate = 47_000_000;
@@ -58,7 +58,7 @@ public class MiningGearRatesTests
         return state;
     }
 
-    private static async Task<TaskEstimate> Estimate(StateObject state, MiningGearRates rates, Dictionary<string, double>? prices = null, HashSet<string>? contributors = null, double spentPerHour = 0)
+    private static async Task<TaskEstimate> Estimate(StateObject state, GatheringGearRates rates, Dictionary<string, double>? prices = null, HashSet<string>? contributors = null, double spentPerHour = 0)
     {
         var registry = new TaskRegistry();
         var session = new Moq.Mock<global::Cassandra.ISession>().Object;
@@ -82,7 +82,7 @@ public class MiningGearRatesTests
         return (await estimator.EstimateAll(state, prices ?? Prices)).Single(e => e.TaskName == Amber);
     }
 
-    private static MiningGearRates Rates => new(task => task == Amber ? Model : null);
+    private static GatheringGearRates Rates => new(task => task == Amber ? Model : null);
 
     [Test]
     public async Task MidGearedMiner_IsShownTheRateOfTheirGear_NotOfTheBestMiners()
@@ -127,7 +127,7 @@ public class MiningGearRatesTests
     {
         var merged = Model with { Curve = new GearRateCurve { Points = [Point(25, 430, 6_273_427), Point(75, 1100, 9_000_000), Point(90, 2000, 15_941_850)] } };
 
-        new MiningGearRates(_ => merged).For(Amber, Miner(armor: "IRON"), DateTime.UtcNow).Should().Be(new MiningGearRate(9_000_000, false));
+        new GatheringGearRates(_ => merged).For(Amber, Miner(armor: "IRON"), DateTime.UtcNow).Should().Be(new GatheringGearRate(9_000_000, false));
     }
 
     /// <summary>What was spent is scaled like the drops, so the rows still add up to the rate shown.</summary>
@@ -159,7 +159,7 @@ public class MiningGearRatesTests
 
     [Test]
     public async Task WithoutAModel_TheBucketRateStays()
-        => (await Estimate(Miner(), new MiningGearRates(_ => null))).CoinsPerHour.Should().BeApproximately(BucketRate, BucketRate * 0.01);
+        => (await Estimate(Miner(), new GatheringGearRates(_ => null))).CoinsPerHour.Should().BeApproximately(BucketRate, BucketRate * 0.01);
 
     /// <summary>The label and tracked hours come from the recent community data, so without it the gear rate would have no visible basis.</summary>
     [Test]
@@ -171,7 +171,7 @@ public class MiningGearRatesTests
     {
         var state = Miner();
         Rates.For(Amber, state, DateTime.UtcNow)!.OwnGear.Should().BeTrue();
-        Rates.For(Amber, state, DateTime.UtcNow.AddDays(31)).Should().Be(new MiningGearRate(TypicalRate, false));
+        Rates.For(Amber, state, DateTime.UtcNow.AddDays(31)).Should().Be(new GatheringGearRate(TypicalRate, false));
     }
 
     /// <summary>The rate must not jump back to the best miners' when the player changes to combat armor before looking up tasks.</summary>
@@ -180,9 +180,9 @@ public class MiningGearRatesTests
     {
         var state = Miner();
         var mining = await Estimate(state, Rates);
-        MiningGearRates.Remember(state.ExtractedInfo);
+        GatheringGearRates.Remember(state.ExtractedInfo);
         state.ExtractedInfo.CurrentGear = Miner(armor: "POWER_WITHER").ExtractedInfo.CurrentGear;
-        MiningGearRates.Remember(state.ExtractedInfo);
+        GatheringGearRates.Remember(state.ExtractedInfo);
         state.ExtractedInfo = new ExtractedInfo(state.ExtractedInfo);
 
         (await Estimate(state, Rates)).CoinsPerHour.Should().BeApproximately(mining.CoinsPerHour, 1);
@@ -194,7 +194,7 @@ public class MiningGearRatesTests
     public async Task BetterArmorInTheWardrobe_IsUsedInsteadOfTheWornOne(string worn)
     {
         var state = Miner(armor: worn);
-        state.ExtractedInfo.MiningArmorSets = new() { [1] = [ArmorOf(Miner())], [2] = [ArmorOf(Miner(extraFortunePerPiece: 200))] };
+        state.ExtractedInfo.GatheringArmorSets = new() { [1] = [ArmorOf(Miner())], [2] = [ArmorOf(Miner(extraFortunePerPiece: 200))] };
 
         var estimate = await Estimate(state, Rates);
 
@@ -207,7 +207,7 @@ public class MiningGearRatesTests
     public void ArmorInTheWardrobe_DoesNotReviveAnOldTool()
     {
         var state = Miner();
-        state.ExtractedInfo.MiningArmorSets = new() { [1] = [ArmorOf(Miner())] };
+        state.ExtractedInfo.GatheringArmorSets = new() { [1] = [ArmorOf(Miner())] };
         state.ExtractedInfo.CurrentGear!.ToolAt = DateTime.UtcNow.AddDays(-60);
 
         Rates.For(Amber, state, DateTime.UtcNow)!.OwnGear.Should().BeFalse();
@@ -217,7 +217,7 @@ public class MiningGearRatesTests
     public async Task WeakerArmorInTheWardrobe_DoesNotLowerTheRate()
     {
         var state = Miner(extraFortunePerPiece: 200);
-        state.ExtractedInfo.MiningArmorSets = new() { [1] = [ArmorOf(Miner())] };
+        state.ExtractedInfo.GatheringArmorSets = new() { [1] = [ArmorOf(Miner())] };
 
         (await Estimate(state, Rates)).CoinsPerHour.Should().BeApproximately(54_788_040, 1);
     }
@@ -229,14 +229,14 @@ public class MiningGearRatesTests
     public void MiningGear_SurvivesTheStateSave()
     {
         var info = Miner().ExtractedInfo;
-        MiningGearRates.Remember(info);
-        info.MiningArmorSets = new() { [2] = [ArmorOf(Miner())] };
+        GatheringGearRates.Remember(info);
+        info.GatheringArmorSets = new() { [2] = [ArmorOf(Miner())] };
 
         var saved = MessagePack.MessagePackSerializer.Deserialize<ExtractedInfo>(MessagePack.MessagePackSerializer.Serialize(info));
 
         saved.MiningGear!.Slots.Keys.Should().BeEquivalentTo(GearSnapshot.ArmorSlots);
         saved.MiningGear.ToolCandidates.Should().HaveCount(2);
-        new ExtractedInfo(saved).MiningArmorSets![2].Single().Slots.Keys.Should().BeEquivalentTo(GearSnapshot.ArmorSlots);
+        new ExtractedInfo(saved).GatheringArmorSets![2].Single().Slots.Keys.Should().BeEquivalentTo(GearSnapshot.ArmorSlots);
     }
 
     /// <summary>The observations hold coins at the prices of their time: half the gem price is half the rate, at the same gems per hour.</summary>
@@ -254,8 +254,8 @@ public class MiningGearRatesTests
     [Test]
     public void RateAt_GrowsFasterTowardsTheTop_WithoutJumps()
     {
-        var steps = MiningGearRates.Steps(Model.Curve!, Model.LateGame);
-        double At(double score) => MiningGearRates.RateAt(steps, score)!.Value;
+        var steps = GatheringGearRates.Steps(Model.Curve!, Model.LateGame);
+        double At(double score) => GatheringGearRates.RateAt(steps, score)!.Value;
 
         At(0).Should().Be(5_387_209);
         At(1500).Should().BeApproximately(15_941_850, 1);
@@ -268,7 +268,7 @@ public class MiningGearRatesTests
     [Test]
     public void Steps_NeverFallWithBetterGear()
     {
-        var steps = MiningGearRates.Steps(Model.Curve!, new GearLateGame { ScoreFrom = 2000, CoinsPerHour = 9_000_000 });
+        var steps = GatheringGearRates.Steps(Model.Curve!, new GearLateGame { ScoreFrom = 2000, CoinsPerHour = 9_000_000 });
 
         steps.Select(s => s.Rate).Should().BeInAscendingOrder();
         steps[^1].Should().Be((2000, 15_941_850));
@@ -278,9 +278,147 @@ public class MiningGearRatesTests
     [Test]
     public void Steps_WidenedTopCohort_DoesNotLiftPlayersBelowTheTop()
     {
-        var steps = MiningGearRates.Steps(Model.Curve!, new GearLateGame { ScoreFrom = 1500, Widened = true, CoinsPerHour = 40_000_000 });
+        var steps = GatheringGearRates.Steps(Model.Curve!, new GearLateGame { ScoreFrom = 1500, Widened = true, CoinsPerHour = 40_000_000 });
 
-        MiningGearRates.RateAt(steps, 1500).Should().BeApproximately(15_941_850, 1);
-        MiningGearRates.RateAt(steps, 2000).Should().Be(40_000_000);
+        GatheringGearRates.RateAt(steps, 1500).Should().BeApproximately(15_941_850, 1);
+        GatheringGearRates.RateAt(steps, 2000).Should().Be(40_000_000);
     }
+}
+
+/// <summary>
+/// Regression (accuracy check 2026-12-23): farming, foraging and fishing showed every well equipped player the 17M/h (Wheat) of
+/// the best ones, 2.7x what the 75th gear percentile makes. Curve and top rate are the production values of 2026-12-24.
+/// </summary>
+public class OtherGatheringGearRatesTests
+{
+    private const string Wheat = "Wheat Farming";
+    private static readonly MeasuredTaskGear WheatModel = new(Wheat, GearModifierTable.Farming, DateTime.UtcNow, new GearScoreFormulaInfo(), null,
+        new GearLateGame { ScoreFrom = 1100, CoinsPerHour = 14_770_583 }, new GearRateCurve
+        {
+            Points = [Point(10, 110, 693_771), Point(25, 180, 882_601), Point(50, 350, 1_583_677), Point(75, 850, 6_300_000), Point(90, 1100, 6_300_000)]
+        }, [], null, []);
+
+    private static GearCurvePoint Point(int percentile, double score, double common)
+        => new() { ScorePercentile = percentile, Score = score, CommonCoinsPerHour = common, CoinsPerHour = common + 26_018 };
+
+    private static GearPiece Piece(string tag, string type, string stat, double value) => new() { Tag = tag, ItemType = type, Stats = new() { [stat] = value } };
+
+    private static GearSnapshot Gear(string set, string stat, double perPiece, params GearPiece[] tools)
+    {
+        var gear = new GearSnapshot { ArmorAt = DateTime.UtcNow, ToolAt = DateTime.UtcNow, ToolCandidates = [.. tools] };
+        foreach (var slot in GearSnapshot.ArmorSlots)
+            gear.Slots[slot] = Piece($"{set}_{slot.ToUpperInvariant()}", slot.ToUpperInvariant(), stat, perPiece);
+        return gear;
+    }
+
+    private static readonly GearPiece Hoe = Piece("THEORETICAL_HOE_WHEAT_3", "FARMING TOOL", "Farming Fortune", 250);
+    private static GearSnapshot FarmingGear(double perPiece = 90) => Gear("SET", "Farming Fortune", perPiece, Hoe);
+    private static GearSnapshot CombatGear(params GearPiece[] tools) => Gear("POWER_WITHER", "Strength", 40, tools);
+
+    private static StateObject Wearing(GearSnapshot gear)
+    {
+        var state = new StateObject();
+        state.ExtractedInfo.CurrentGear = gear;
+        GatheringGearRates.Remember(state.ExtractedInfo);
+        return state;
+    }
+
+    private static GatheringGearRate WheatRate(StateObject state) => new GatheringGearRates(_ => WheatModel).For(Wheat, state, DateTime.UtcNow)!;
+
+    /// <summary>A score of 850, the 75th percentile, and one above the best cohort's 1100.</summary>
+    [TestCase(150, 6_326_018)]
+    [TestCase(220, 14_770_583)]
+    public void WellGearedFarmer_GetsTheRateOfTheirGear(double fortunePerPiece, double expected)
+    {
+        var rate = WheatRate(Wearing(FarmingGear(fortunePerPiece)));
+
+        rate.OwnGear.Should().BeTrue();
+        rate.CoinsPerHour.Should().BeApproximately(expected, 1);
+    }
+
+    [Test]
+    public void UnknownFarmingGear_GetsTheTypicalRate()
+        => WheatRate(Wearing(CombatGear(Hoe))).Should().Be(new GatheringGearRate(1_609_695, false));
+
+    /// <summary>Each kind is kept apart, also through the state copy and save, and is not replaced by the armor worn later.</summary>
+    [TestCase("Wheat Farming", "FARMING TOOL", "THEORETICAL_HOE_WHEAT_3", "Farming Fortune")]
+    [TestCase("Fig Foraging", "AXE", "FIG_AXE", "Foraging Fortune")]
+    [TestCase("Water Fishing", "FISHING ROD", "CHALLENGE_ROD", "Sea Creature Chance")]
+    [TestCase("Crimson Fishing", "FISHING ROD", "MAGMA_ROD", "Sea Creature Chance")]
+    public void GearOfAKind_IsRememberedWhenOtherArmorIsWorn(string task, string toolType, string tool, string stat)
+    {
+        var rates = new GatheringGearRates(_ => WheatModel with { TaskName = task, Category = GearCategories.ForTask(task)! });
+        var state = Wearing(Gear("SET", stat, 20, Piece(tool, toolType, stat, 20)));
+        var worn = rates.For(task, state, DateTime.UtcNow)!;
+        var info = state.ExtractedInfo;
+        info.CurrentGear = Gear("DIVAN", "Mining Fortune", 100, Piece("TITANIUM_DRILL_4", "DRILL", "Mining Speed", 1000));
+        GatheringGearRates.Remember(info);
+        info.CurrentGear = CombatGear();
+        GatheringGearRates.Remember(info);
+
+        var saved = MessagePack.MessagePackSerializer.Deserialize<ExtractedInfo>(MessagePack.MessagePackSerializer.Serialize(new ExtractedInfo(info)));
+
+        worn.OwnGear.Should().BeTrue();
+        rates.For(task, new StateObject { ExtractedInfo = saved }, DateTime.UtcNow).Should().Be(worn);
+        saved.MiningGear!.Slots[GearSnapshot.Helmet].Tag.Should().Be("DIVAN_HELMET");
+    }
+
+    /// <summary>
+    /// Few carry the hoes of all crops at once: farming carrots must not forget the wheat hoe. A wheat hoe not seen for 30 days (sold)
+    /// is forgotten, also when the carrots were farmed in between.
+    /// </summary>
+    [TestCase(20, true)]
+    [TestCase(40, false)]
+    public void ToolOfAnotherCrop_ExpiresOnItsOwn(int daysSinceWheat, bool known)
+    {
+        var state = Wearing(Gear("SET", "Farming Fortune", 150, Piece("THEORETICAL_HOE_WHEAT_1", "FARMING TOOL", "Farming Fortune", 50), Hoe));
+        var withWheatHoe = WheatRate(state);
+        foreach (var gear in state.ExtractedInfo.GatheringGear!.Values)
+            gear.ToolAt = DateTime.UtcNow.AddDays(-daysSinceWheat);
+        foreach (var daysAgo in new[] { daysSinceWheat / 2, 0 })
+        {
+            state.ExtractedInfo.CurrentGear = Gear("SET", "Farming Fortune", 150, Piece("THEORETICAL_HOE_CARROT_1", "FARMING TOOL", "Farming Fortune", 50));
+            state.ExtractedInfo.CurrentGear.ToolAt = DateTime.UtcNow.AddDays(-daysAgo);
+            GatheringGearRates.Remember(state.ExtractedInfo);
+        }
+
+        var withoutWheatHoe = WheatRate(Wearing(state.ExtractedInfo.CurrentGear!));
+        withoutWheatHoe.CoinsPerHour.Should().BeLessThan(withWheatHoe.CoinsPerHour);
+        WheatRate(state).Should().Be(known ? withWheatHoe : withoutWheatHoe);
+    }
+
+    /// <summary>
+    /// The curve is measured with the hoe made for the crop: a better carrot hoe does not lift the wheat rate. Sunflowers and moonflowers
+    /// share one hoe.
+    /// </summary>
+    [TestCase("Wheat Farming", "THEORETICAL_HOE_WHEAT_3")]
+    [TestCase("Sunflower Farming", "THEORETICAL_HOE_SUNFLOWER_3")]
+    [TestCase("Moonflower Farming", "THEORETICAL_HOE_SUNFLOWER_3")]
+    public void BetterToolOfAnotherCrop_IsNotUsed(string task, string hoe)
+    {
+        var rates = new GatheringGearRates(_ => WheatModel with { TaskName = task });
+        var state = Wearing(Gear("SET", "Farming Fortune", 90, Piece(hoe, "FARMING TOOL", "Farming Fortune", 250)));
+        var own = rates.For(task, state, DateTime.UtcNow);
+        state.ExtractedInfo.CurrentGear = Gear("SET", "Farming Fortune", 90, Piece("THEORETICAL_HOE_CARROT_3", "FARMING TOOL", "Farming Fortune", 600));
+        GatheringGearRates.Remember(state.ExtractedInfo);
+
+        rates.For(task, state, DateTime.UtcNow).Should().Be(own);
+    }
+
+    [Test]
+    public void FarmingSetInTheWardrobe_IsUsed()
+    {
+        var state = Wearing(CombatGear(Hoe));
+        var slots = new List<Item>(Enumerable.Range(0, 54).Select(_ => new Item()));
+        foreach (var (type, row) in new[] { "HELMET", "CHESTPLATE", "LEGGINGS", "BOOTS" }.Select((t, i) => (t, i)))
+            slots[row * 9] = new Item { Tag = $"SET_{type}", Description = $"§7Farming Fortune: §a+90\n\n§6§lLEGENDARY {type}" };
+
+        GatheringGearRates.RememberSets(state, new ChestView { Name = "(1/3) Armor Sets", Items = slots }, DateTime.UtcNow);
+
+        WheatRate(state).Should().Be(WheatRate(Wearing(FarmingGear())));
+    }
+
+    [Test]
+    public void OtherTasks_KeepTheStatBucket()
+        => new GatheringGearRates(_ => WheatModel).For("Blaze Slayer", Wearing(FarmingGear()), DateTime.UtcNow).Should().BeNull();
 }

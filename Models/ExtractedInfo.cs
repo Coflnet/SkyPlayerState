@@ -329,7 +329,8 @@ public class ExtractedInfo
         CurrentProfileName = extractedInfo.CurrentProfileName;
         CurrentGear = extractedInfo.CurrentGear == null ? null : new GearSnapshot(extractedInfo.CurrentGear);
         MiningGear = extractedInfo.MiningGear == null ? null : new GearSnapshot(extractedInfo.MiningGear);
-        MiningArmorSets = extractedInfo.MiningArmorSets?.ToDictionary(p => p.Key, p => p.Value.Select(s => new GearSnapshot(s)).ToList());
+        GatheringGear = extractedInfo.GatheringGear?.ToDictionary(g => g.Key, g => new GearSnapshot(g.Value));
+        GatheringArmorSets = extractedInfo.GatheringArmorSets?.ToDictionary(p => p.Key, p => p.Value.Select(s => new GearSnapshot(s)).ToList());
         LiveStats = extractedInfo.LiveStats == null ? null : new(extractedInfo.LiveStats);
         LiveStatsAt = extractedInfo.LiveStatsAt;
         BaseStats = extractedInfo.BaseStats == null ? null : new BaseStatsReading(extractedInfo.BaseStats);
@@ -607,19 +608,23 @@ public class ExtractedInfo
     [Key(115)]
     public int? BazaarOrderLimitPending { get; set; }
     /// <summary>
-    /// The last <see cref="CurrentGear"/> that was mining gear (see <see cref="Tasks.MiningGearRates.Remember"/>), on the current
+    /// The last <see cref="CurrentGear"/> that was mining gear (see <see cref="Tasks.GatheringGearRates.Remember"/>), on the current
     /// profile; null until seen.
     /// </summary>
     [Key(116)]
     [System.Text.Json.Serialization.JsonIgnore]
     public GearSnapshot? MiningGear { get; set; }
     /// <summary>
-    /// The mining armor stored in the "Armor Sets" menu (the wardrobe) of the current profile per menu page, each set with only
-    /// its armor and when it was seen (see <see cref="Tasks.MiningGearRates.RememberSets"/>).
+    /// The mining, farming, foraging and fishing armor stored in the "Armor Sets" menu (the wardrobe) of the current profile per menu page, each set with only
+    /// its armor and when it was seen (see <see cref="Tasks.GatheringGearRates.RememberSets"/>).
     /// </summary>
     [Key(117)]
     [System.Text.Json.Serialization.JsonIgnore]
-    public Dictionary<int, List<GearSnapshot>>? MiningArmorSets { get; set; }
+    public Dictionary<int, List<GearSnapshot>>? GatheringArmorSets { get; set; }
+    /// <summary>Like <see cref="MiningGear"/> for farming, foraging and fishing: the last worn gear per kind and tool group ("farming/Wheat Farming").</summary>
+    [Key(118)]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Dictionary<string, GearSnapshot>? GatheringGear { get; set; }
 }
 
 /// <summary>
