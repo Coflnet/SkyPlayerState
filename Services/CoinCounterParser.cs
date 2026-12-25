@@ -24,9 +24,9 @@ public class CoinCounterParser
         @"^ \+ ([\d,\.kmb]+) coins?",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-    // Auction House sold: "[Auction] Your Auction for Aspect of the Dragons sold for 5,000,000 coins!"
-    private static readonly Regex AuctionHouseSoldRegex = new Regex(
-        @"\[Auction\] .+ sold for ([\d,\.kmb]+) coins?!",
+    // Auction House spent: "You purchased Hyperion for 970,000,000 coins!" or "Bid of 197 coins placed for Stick!"
+    private static readonly Regex AuctionHouseSpentRegex = new Regex(
+        @"^(?:You purchased .+ for|Bid of) ([\d,\.kmb]+) coins?",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     /// <summary>
@@ -71,8 +71,8 @@ public class CoinCounterParser
             return true;
         }
 
-        // Try Auction House sold
-        match = AuctionHouseSoldRegex.Match(chatMessage);
+        // Try Auction House purchase or bid
+        match = AuctionHouseSpentRegex.Match(chatMessage);
         if (match.Success)
         {
             type = CoinCounterType.AuctionHouse;

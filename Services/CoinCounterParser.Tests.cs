@@ -130,30 +130,24 @@ public class CoinCounterParserTests
         ClassicAssert.AreEqual(50000000, amount);
     }
 
-    [Test]
-    public void ParseAuctionHouseSoldMessage()
+    [TestCase("You purchased Hyperion for 970,000,000 coins!", 9_700_000_000)]
+    [TestCase("Bid of 197 coins placed for Stick!", 1_970)]
+    public void ParseAuctionHousePurchaseAndBid(string message, long expected)
     {
-        var message = "[Auction] Your Auction for Aspect of the Dragons sold for 5,000,000 coins!";
-        
         var success = parser.TryParse(message, out var type, out var amount);
         
         ClassicAssert.IsTrue(success);
         ClassicAssert.AreEqual(CoinCounterType.AuctionHouse, type);
-        // Core.CoinParser returns 5000000 as 50000000 (multiplies by 10)
-        ClassicAssert.AreEqual(50000000, amount);
+        // Core.CoinParser returns tenths of a coin (multiplies by 10)
+        ClassicAssert.AreEqual(expected, amount);
     }
 
-    [Test]
-    public void ParseAuctionHouseSoldMessageShort()
+    [TestCase("[Auction] Someone bought Atmospheric Filter for 2,650,000 coins CLICK")]
+    [TestCase("[Auction] Your Auction for Aspect of the Dragons sold for 5,000,000 coins!")]
+    [TestCase("[Bazaar] Bought 64x Enchanted Wheat for 20,000 coins!")]
+    public void ShouldNotParseAsAuctionHouseSpending(string message)
     {
-        var message = "[Auction] Your item sold for 100k coins!";
-        
-        var success = parser.TryParse(message, out var type, out var amount);
-        
-        ClassicAssert.IsTrue(success);
-        ClassicAssert.AreEqual(CoinCounterType.AuctionHouse, type);
-        // Core.CoinParser returns 100000 as 1000000 (multiplies by 10)
-        ClassicAssert.AreEqual(1000000, amount);
+        ClassicAssert.IsFalse(parser.TryParse(message, out _, out _));
     }
 
     [Test]
