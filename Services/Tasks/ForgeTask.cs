@@ -66,13 +66,14 @@ public class ForgeTask : ProfitTask
             };
         }
 
+        var duration = best.Duration + best.CraftData.Ingredients.Sum(i => i.ForgeDuration);
         return new TaskResult
         {
             ProfitPerHour = (int)best.ProfitPerHour,
             Type = TaskType.Passive, MostlyPassive = true,
-            Message = $"Forge {best.CraftData.ItemName}, takes {parameters.Formatter.FormatTime(TimeSpan.FromSeconds(best.Duration))}",
+            Message = $"Forge {best.CraftData.ItemName}, takes {parameters.Formatter.FormatTime(TimeSpan.FromSeconds(duration))}",
             Details = $"Ingredients required:\n" +
-                      string.Join("\n", best.CraftData.Ingredients.Select(i => $"{i.ItemId} x{i.Count} ({parameters.Formatter.FormatPrice(i.Cost)})"))
+                      string.Join("\n", best.CraftData.Ingredients.Select(i => $"{LabelOf(i.ItemId, parameters)} x{i.Count} ({parameters.Formatter.FormatPrice(i.Cost)})"))
                       + $"\nClick to warp to forge",
             OnClick = WarpCommand,
             ForgePicks = ranked.Take(MaxPicks).Select(f => ToPick(f, parameters)).ToList(),
@@ -107,6 +108,8 @@ public class ForgeTask : ProfitTask
     /// <summary>The items-names api name of a tag, null without one.</summary>
     internal static string NameOf(string tag, TaskParams parameters)
         => parameters?.Names != null && tag != null && parameters.Names.TryGetValue(tag, out var name) && !string.IsNullOrWhiteSpace(name) ? name : null;
+
+    private static string LabelOf(string tag, TaskParams parameters) => NameOf(tag, parameters) ?? TaskItemNames.Readable(tag);
 
     public override string Description => "Forge the most profitable item in the Forge of the Dwarven Mines (/warp forge, needs Heart of the Mountain 2) and sell it on the Bazaar or Auction House. Crafts run for minutes to days, so it is mostly passive.";
 }

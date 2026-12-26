@@ -479,6 +479,37 @@ public class ForgeKatPolishTests
         ForgeTask.ToPick(flip, null).RequiredHotMLevel.Should().Be(5);
     }
 
+    [Test]
+    public async Task ForgeTask_NamesTheDrillToBuy_AndCountsTheForgeTimeOfTheIngredients()
+    {
+        var flip = new ForgeFlip
+        {
+            CraftData = new ProfitableCraft
+            {
+                ItemName = "Mithril Drill SX-R326",
+                Ingredients =
+                [
+                    new() { ItemId = "ENCHANTED_MITHRIL", Count = 3, Cost = 6_593 },
+                    new() { ItemId = "MITHRIL_DRILL_1", Count = 1, Cost = 4_887_362, BuyOrderCost = 10_500_000, ForgeDuration = 90 }
+                ]
+            },
+            Duration = 30, ProfitPerHour = 38_060
+        };
+        var service = new Mock<IForgeFlipService>();
+        service.Setup(s => s.GetForgeFlips(It.IsAny<TaskParams>())).ReturnsAsync([flip]);
+
+        var result = await new ForgeTask().Execute(new TaskParams
+        {
+            ExtractedInfo = new ExtractedInfo { ForgeItems = [new ForgeItem()] },
+            Formatter = new SimpleTaskFormatProvider(),
+            Names = new Dictionary<string, string> { ["MITHRIL_DRILL_1"] = "Mithril Drill SX-R226" },
+            ServiceProvider = Mock.Of<IServiceProvider>(s => s.GetService(typeof(IForgeFlipService)) == service.Object)
+        });
+
+        result.Message.Should().Be("Forge Mithril Drill SX-R326, takes 2m");
+        result.Details.Should().Contain("Mithril Drill SX-R226 x1 (4.88M)").And.Contain("Enchanted Mithril x3 (6.59K)");
+    }
+
     private sealed class CachedProfile(int tier) : ProfileForgeClient(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), Microsoft.Extensions.Logging.Abstractions.NullLogger<ProfileForgeClient>.Instance)
     {
         public override ForgeData GetForgeDataIfCached(string playerId, string profile, Guid profileId = default) => new() { HotMLevel = tier };

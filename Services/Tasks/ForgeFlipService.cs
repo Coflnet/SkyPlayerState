@@ -64,6 +64,8 @@ public class ForgeFlipService : IForgeFlipService
             if (unlocked.QuickForgeSpeed != 0)
             {
                 item.Duration = (int)((float)item.Duration * unlocked.QuickForgeSpeed);
+                foreach (var ingredient in item.CraftData.Ingredients ?? [])
+                    ingredient.ForgeDuration = (long)(ingredient.ForgeDuration * unlocked.QuickForgeSpeed);
             }
             if (item.ProfitPerHour > 1_000_000_000) // probably a calculation error, use daily volume instead
                 item.ProfitPerHour = (item.CraftData.SellPrice - item.CraftData.CraftCost) * item.CraftData.Volume;
