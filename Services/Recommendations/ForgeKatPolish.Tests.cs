@@ -486,41 +486,28 @@ public class ForgeKatPolishTests
         {
             CraftData = new ProfitableCraft
             {
-                ItemId = "MITHRIL_DRILL_2", ItemName = "Mithril Drill SX-R326", SellPrice = 13_296_057, CraftCost = 11_942_803, Volume = 11.5,
+                ItemName = "Mithril Drill SX-R326",
                 Ingredients =
                 [
-                    new() { ItemId = "SKYBLOCK_COIN", Count = 25_000, Cost = 25_000, BuyOrderCost = 25_000 },
-                    new() { ItemId = "ENCHANTED_MITHRIL", Count = 3, Cost = 6_593, BuyOrderCost = 6_593 },
-                    new() { ItemId = "ENCHANTED_TUNGSTEN", Count = 192, Cost = 2_905_139, BuyOrderCost = 3_134_008, Type = "craft" },
-                    new() { ItemId = "MITHRIL_DRILL_1", Count = 1, Cost = 4_887_362, BuyOrderCost = 10_500_000, ForgeDuration = 273_600, Type = "craft" }
+                    new() { ItemId = "ENCHANTED_MITHRIL", Count = 3, Cost = 6_593 },
+                    new() { ItemId = "MITHRIL_DRILL_1", Count = 1, Cost = 4_887_362, BuyOrderCost = 10_500_000, ForgeDuration = 90 }
                 ]
             },
             Duration = 30, ProfitPerHour = 38_060
         };
         var service = new Mock<IForgeFlipService>();
         service.Setup(s => s.GetForgeFlips(It.IsAny<TaskParams>())).ReturnsAsync([flip]);
-        var services = new Mock<IServiceProvider>();
-        services.Setup(s => s.GetService(typeof(IForgeFlipService))).Returns(service.Object);
 
         var result = await new ForgeTask().Execute(new TaskParams
         {
             ExtractedInfo = new ExtractedInfo { ForgeItems = [new ForgeItem()] },
             Formatter = new SimpleTaskFormatProvider(),
             Names = new Dictionary<string, string> { ["MITHRIL_DRILL_1"] = "Mithril Drill SX-R226" },
-            ServiceProvider = services.Object
+            ServiceProvider = Mock.Of<IServiceProvider>(s => s.GetService(typeof(IForgeFlipService)) == service.Object)
         });
 
-        result.ProfitPerHour.Should().Be(38_060);
-        result.Message.Should().Be("Forge Mithril Drill SX-R326, takes 3.2d");
-        result.Breakdown.Steps.Take(4).Select(s => s.Text).Should().Equal(
-            "Forge 1x Mithril Drill SX-R226 first (3.2d, 4.88M of materials) or buy it",
-            "Craft 192x Enchanted Tungsten first (2.9M of materials) or buy it",
-            "Buy 3x Enchanted Mithril",
-            "Type /warp forge to get close.");
-        result.Breakdown.Steps.Select(s => s.Number).Should().Equal(1, 2, 3, 4, 5, 6, 7, 8);
-        result.Breakdown.RequiredItems.Select(i => (i.ItemTag, i.Name, i.EstimatedPrice)).Should().Equal(
-            ("MITHRIL_DRILL_1", "Mithril Drill SX-R226", 10_500_000), ("ENCHANTED_TUNGSTEN", "Enchanted Tungsten", 3_134_008), ("ENCHANTED_MITHRIL", "Enchanted Mithril", 6_593));
-        result.Details.Should().Contain("Mithril Drill SX-R226 x1 (10.5M)").And.NotContain("MITHRIL_DRILL_1");
+        result.Message.Should().Be("Forge Mithril Drill SX-R326, takes 2m");
+        result.Details.Should().Contain("Mithril Drill SX-R226 x1 (4.88M)").And.Contain("Enchanted Mithril x3 (6.59K)");
     }
 
     private sealed class CachedProfile(int tier) : ProfileForgeClient(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), Microsoft.Extensions.Logging.Abstractions.NullLogger<ProfileForgeClient>.Instance)

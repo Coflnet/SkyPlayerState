@@ -66,7 +66,6 @@ public class ForgeTask : ProfitTask
             };
         }
 
-        // the hourly profit includes forging the ingredients, so the shown time has to as well
         var duration = best.Duration + best.CraftData.Ingredients.Sum(i => i.ForgeDuration);
         return new TaskResult
         {
@@ -74,43 +73,12 @@ public class ForgeTask : ProfitTask
             Type = TaskType.Passive, MostlyPassive = true,
             Message = $"Forge {best.CraftData.ItemName}, takes {parameters.Formatter.FormatTime(TimeSpan.FromSeconds(duration))}",
             Details = $"Ingredients required:\n" +
-                      string.Join("\n", best.CraftData.Ingredients.Select(i => $"{LabelOf(i.ItemId, parameters)} x{i.Count} ({parameters.Formatter.FormatPrice(i.BuyOrderCost)})"))
+                      string.Join("\n", best.CraftData.Ingredients.Select(i => $"{LabelOf(i.ItemId, parameters)} x{i.Count} ({parameters.Formatter.FormatPrice(i.Cost)})"))
                       + $"\nClick to warp to forge",
             OnClick = WarpCommand,
             ForgePicks = ranked.Take(MaxPicks).Select(f => ToPick(f, parameters)).ToList(),
-            Breakdown = BreakdownWithIngredients(best, parameters)
+            Breakdown = NewGuidanceBreakdown("Forge", "formula")
         };
-    }
-
-    /// <summary>The guidance with a step per ingredient in front, most expensive first because the task list only shows the first steps.</summary>
-    private MethodBreakdown BreakdownWithIngredients(ForgeFlip flip, TaskParams parameters)
-    {
-        var breakdown = NewGuidanceBreakdown("Forge", "formula");
-        var ingredients = flip.CraftData.Ingredients.Where(i => i.ItemId != "SKYBLOCK_COIN").OrderByDescending(i => i.BuyOrderCost).ToList();
-        // SkyModCommands makes a step clickable to buy the required item it names
-        breakdown.RequiredItems = ingredients.Select(i => new RequiredItem
-        {
-            ItemTag = i.ItemId,
-            Name = LabelOf(i.ItemId, parameters),
-            Reason = $"{i.Count}x",
-            EstimatedPrice = (long)i.BuyOrderCost
-        }).ToList();
-        breakdown.Steps = ingredients.Select(i => IngredientStep(i, parameters)).Concat(breakdown.Steps).ToList();
-        for (var i = 0; i < breakdown.Steps.Count; i++)
-            breakdown.Steps[i].Number = i + 1;
-        return breakdown;
-    }
-
-    private static TaskStep IngredientStep(Ingredient ingredient, TaskParams parameters)
-    {
-        var item = $"{ingredient.Count}x {LabelOf(ingredient.ItemId, parameters)}";
-        if (ingredient.Type != "craft")
-            return new() { Text = $"Buy {item}" };
-        var materials = $"{parameters.Formatter.FormatPrice(ingredient.Cost)} of materials";
-        if (ingredient.ForgeDuration <= 0)
-            return new() { Text = $"Craft {item} first ({materials}) or buy it" };
-        var time = parameters.Formatter.FormatTime(TimeSpan.FromSeconds(ingredient.ForgeDuration));
-        return new() { Text = $"Forge {item} first ({time}, {materials}) or buy it" };
     }
 
     /// <summary>Enough alternatives to fill every slot of a player (up to 7) with items of a limited market.</summary>
