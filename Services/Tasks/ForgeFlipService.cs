@@ -50,6 +50,9 @@ public class ForgeFlipService : IForgeFlipService
         // live Heart of the Mountain tier and no quick forge, while the lookup runs in the background for the next build
         var unlocked = mcUuid == null ? null : profileClient.GetForgeDataIfCached(mcUuid, profile, profileId) ?? new ProfileForgeClient.ForgeData();
         var forgeFlips = await forgeApi.GetAllForgeAsync();
+        // SkyCrafts' Duration is the own recipe only, its profit per hour counts the forged ingredients too
+        foreach (var flip in forgeFlips)
+            flip.Duration += flip.CraftData?.Ingredients?.Sum(i => i.ForgeDuration) ?? 0;
         if (unlocked == null)
             return forgeFlips;
         unlocked.HotMLevel = Math.Max(unlocked.HotMLevel, MenuTier(extractedInfo, unlocked.HotMLevel));

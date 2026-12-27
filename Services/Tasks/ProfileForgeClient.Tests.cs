@@ -84,7 +84,15 @@ public class ProfileForgeClientTests
     public async Task PerCraftProfit_IsTakenFromTheDurationBeforeQuickForge()
     {
         // SkyCrafts: rate = per craft / max(duration + 100, 300) * 3600; quick forge shortens Duration but not the rate
-        var served = await Served(() => Flip("QUICK", 1), quickForgeSpeed: 0.5f);
+        ForgeFlip WithForgedIngredient()
+        {
+            var flip = Flip("QUICK", 1); // 3000 s own recipe + 600 s ingredient = 3600 s
+            flip.Duration = 3000;
+            flip.CraftData.Ingredients = [new() { ForgeDuration = 600 }];
+            return flip;
+        }
+
+        var served = await Served(WithForgedIngredient, quickForgeSpeed: 0.5f);
 
         served.Duration.Should().Be(1800);
         ForgeFlipProfit.PerCraft(served).Should().BeApproximately(1_000.0 * 3700 / 3600, 0.001);
