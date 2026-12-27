@@ -29,6 +29,15 @@ public class AhBrowserListener : UpdateListener
 
         if (args.msg.Chest.Name == null || !args.msg.Chest.Name.Contains("Auction"))
             return;
+        var soldNames = args.msg.Chest.Items.Where(i => i?.Description?.Contains("Sold for") == true)
+                .SelectMany(i => i.Description.Split('\n'))
+                .Where(x => x.StartsWith("§7Seller: ") || x.StartsWith("§7Buyer: "))
+                .Select(x => System.Text.RegularExpressions.Regex.Replace(x.Split(' ').Last(), "§[0-9a-f]", "").Trim())
+                // the name api client throws ArgumentException on an empty name
+                .Where(name => !string.IsNullOrWhiteSpace(name) && name != args.msg.PlayerId)
+                .Distinct();
+        // in parallel so a hanging name service costs one timeout, not one per name
+        await Task.WhenAll(soldNames.Select(name => CacheIfUnknown(args, name)));
         foreach (var item in args.msg.Chest.Items)
         {
             if (item?.Description == null)
@@ -57,45 +66,36 @@ public class AhBrowserListener : UpdateListener
                 // await args.GetService<IBaseApi>().BaseAhPlayerIdPostAsync(uuid, $"player: {args.msg.PlayerId}");
             }
             Activity.Current?.AddTag("name", args.msg.Chest.Name);
-            if (item.Description.Contains("Sold for"))
-            {
-                var parts = item.Description.Split('\n');
-                var buyer = parts.Where(x => x.StartsWith("§7Buyer:")).FirstOrDefault()?.Replace("§7Buyer: ", "");
-                Logger.LogDebug("Item from {seller} sold to: {buyer}",
-                        parts.Where(x => x.StartsWith("§7Seller:")).FirstOrDefault()?.Replace("§7Seller: ", ""), buyer);
-                var clearedBuyer = buyer == null ? null : System.Text.RegularExpressions.Regex.Replace(buyer.Split(' ').Last(), "§[0-9a-f]", "").Trim();
-                if (string.IsNullOrWhiteSpace(clearedBuyer))
-                {
-                    // the name api client throws ArgumentException on an empty name, which would fail the whole update
-                    Logger.LogDebug("Skipping sold item {itemName} without buyer name", item.ItemName);
-                    continue;
-                }
-                var found = await args.GetService<IPlayerNameApi>().PlayerNameUuidNameGetAsync(clearedBuyer); // trigger caching
-                if (string.IsNullOrEmpty(found))
-                {
-                    // the cache endpoint takes a uuid, the menu only shows the name
-                    var buyerUuid = System.Guid.TryParse(clearedBuyer, out _) ? clearedBuyer : await ResolveUuid(args, clearedBuyer);
-                    if (buyerUuid == null)
-                    {
-                        Logger.LogDebug("Not caching buyer {name}, no account found (nicked?)", clearedBuyer);
-                        continue;
-                    }
-                    try
-                    {
-                        await args.GetService<IPlayerApi>().ApiPlayerPlayerUuidNamePostAsync(buyerUuid);
-                        Logger.LogInformation("Cached missing buyer name {name} {uuid}", clearedBuyer, buyerUuid);
-                    }
-                    catch (System.Exception e) when (e.Message.Contains("invalid_uuid"))
-                    {
-                        Logger.LogDebug(e, "Buyer {name} rejected as invalid uuid", clearedBuyer);
-                    }
-                    catch (System.Exception e)
-                    {
-                        Logger.LogError(e, "Failed to cache missing buyer name {name}", clearedBuyer);
-                    }
-                    continue;
-                }
-            }
+        }
+    }
+
+    /// <summary>
+    /// Requests a refresh if the name service doesn't know the name, eg. because the player changed it.
+    /// </summary>
+    private async Task CacheIfUnknown(UpdateArgs args, string name)
+    {
+        var found = await args.GetService<IPlayerNameApi>().PlayerNameUuidNameGetAsync(name); // trigger caching
+        if (!string.IsNullOrEmpty(found))
+            return;
+        // the cache endpoint takes a uuid, the menu only shows the name
+        var uuid = System.Guid.TryParse(name, out _) ? name : await ResolveUuid(args, name);
+        if (uuid == null)
+        {
+            Logger.LogDebug("Not caching {name}, no account found (nicked?)", name);
+            return;
+        }
+        try
+        {
+            await args.GetService<IPlayerApi>().ApiPlayerPlayerUuidNamePostAsync(uuid);
+            Logger.LogInformation("Cached missing name {name} {uuid}", name, uuid);
+        }
+        catch (System.Exception e) when (e.Message.Contains("invalid_uuid"))
+        {
+            Logger.LogDebug(e, "{name} rejected as invalid uuid", name);
+        }
+        catch (System.Exception e)
+        {
+            Logger.LogError(e, "Failed to cache missing name {name}", name);
         }
     }
 
@@ -113,7 +113,7 @@ public class AhBrowserListener : UpdateListener
         catch (System.Exception e)
         {
             // player_not_found for nicked names
-            Logger.LogDebug(e, "Could not resolve uuid for buyer {name}", name);
+            Logger.LogDebug(e, "Could not resolve uuid for {name}", name);
             return null;
         }
     }
