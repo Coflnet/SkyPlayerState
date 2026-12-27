@@ -84,7 +84,15 @@ public class ProfileForgeClientTests
     public async Task PerCraftProfit_IsTakenFromTheDurationBeforeQuickForge()
     {
         // SkyCrafts: rate = per craft / max(duration + 100, 300) * 3600; quick forge shortens Duration but not the rate
-        var served = await Served(() => Flip("QUICK", 1), quickForgeSpeed: 0.5f);
+        ForgeFlip WithForgedIngredient()
+        {
+            var flip = Flip("QUICK", 1); // 3000 s own recipe + 600 s ingredient = 3600 s
+            flip.Duration = 3000;
+            flip.CraftData.Ingredients = [new() { ForgeDuration = 600 }];
+            return flip;
+        }
+
+        var served = await Served(WithForgedIngredient, quickForgeSpeed: 0.5f);
 
         served.Duration.Should().Be(1800);
         ForgeFlipProfit.PerCraft(served).Should().BeApproximately(1_000.0 * 3700 / 3600, 0.001);
@@ -199,11 +207,9 @@ public class ProfileForgeClientTests
         // regression: a cold plan/focus build waited up to 2 s for sky-profiles (1.4 s in the production trace)
         var answer = new TaskCompletionSource<ProfileForgeClient.ForgeData>();
         var client = new FakeProfileClient(_ => answer.Task);
-        var high = Flip("HIGH", 5);
-        high.CraftData.Ingredients = [new() { ForgeDuration = 600 }];
         var forgeApi = new Mock<IForgeApi>();
         forgeApi.Setup(a => a.GetAllForgeAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => new List<ForgeFlip> { Flip("LOW", 1), high });
+            .ReturnsAsync(() => new List<ForgeFlip> { Flip("LOW", 1), Flip("HIGH", 5) });
         var service = new ForgeFlipService(forgeApi.Object, client);
         var info = new ExtractedInfo { HeartOfTheMountain = new HeartOfThe { Tier = 3 } };
 
@@ -220,7 +226,6 @@ public class ProfileForgeClientTests
 
         warm.Select(f => f.CraftData.ItemId).Should().Equal("LOW", "HIGH");
         warm[0].Duration.Should().Be(1800, "quick forge from the landed lookup applies");
-        warm[1].CraftData.Ingredients.Single().ForgeDuration.Should().Be(300);
         client.Requests.Should().Be(1);
     }
 

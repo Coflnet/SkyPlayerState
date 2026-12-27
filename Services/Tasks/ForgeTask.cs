@@ -66,12 +66,11 @@ public class ForgeTask : ProfitTask
             };
         }
 
-        var duration = best.Duration + best.CraftData.Ingredients.Sum(i => i.ForgeDuration);
         return new TaskResult
         {
             ProfitPerHour = (int)best.ProfitPerHour,
             Type = TaskType.Passive, MostlyPassive = true,
-            Message = $"Forge {best.CraftData.ItemName}, takes {parameters.Formatter.FormatTime(TimeSpan.FromSeconds(duration))}",
+            Message = $"Forge {best.CraftData.ItemName}, takes {parameters.Formatter.FormatTime(TimeSpan.FromSeconds(best.Duration))}",
             Details = $"Ingredients required:\n" +
                       string.Join("\n", best.CraftData.Ingredients.Select(i => $"{LabelOf(i.ItemId, parameters)} x{i.Count} ({parameters.Formatter.FormatPrice(i.Cost)})"))
                       + $"\nClick to warp to forge",

@@ -495,15 +495,16 @@ public class ForgeKatPolishTests
             },
             Duration = 30, ProfitPerHour = 38_060
         };
-        var service = new Mock<IForgeFlipService>();
-        service.Setup(s => s.GetForgeFlips(It.IsAny<TaskParams>())).ReturnsAsync([flip]);
+        var api = new Mock<IForgeApi>();
+        api.Setup(a => a.GetAllForgeAsync(It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync([flip]);
+        var service = new ForgeFlipService(api.Object, null); // without a player uuid no profile is looked up
 
         var result = await new ForgeTask().Execute(new TaskParams
         {
             ExtractedInfo = new ExtractedInfo { ForgeItems = [new ForgeItem()] },
             Formatter = new SimpleTaskFormatProvider(),
             Names = new Dictionary<string, string> { ["MITHRIL_DRILL_1"] = "Mithril Drill SX-R226" },
-            ServiceProvider = Mock.Of<IServiceProvider>(s => s.GetService(typeof(IForgeFlipService)) == service.Object)
+            ServiceProvider = Mock.Of<IServiceProvider>(s => s.GetService(typeof(IForgeFlipService)) == service)
         });
 
         result.Message.Should().Be("Forge Mithril Drill SX-R326, takes 2m");
