@@ -1026,7 +1026,7 @@ public class BazaarOrderListener : UpdateListener
                 args.GetService<ILogger<BazaarOrderListener>>().LogInformation(
                     "Recorded bazaar flip for {player}: {amount}x {item}, profit: {profit} coins",
                     args.currentState.McInfo.Name, flip.Amount, flip.ItemName, flip.Profit / 10.0);
-                UnlockBazaarAchievements(args, flip.Profit);
+                UnlockBazaarAchievements(args, flip);
                 try
                 {
                     // export the completed round trip for downstream oracles (all-users push stream)
@@ -1064,13 +1064,16 @@ public class BazaarOrderListener : UpdateListener
     /// Unlocks the bazaar related achievements for a just completed flip.
     /// Profit is in tenths of coins (coins * 10), matching <see cref="CompletedBazaarFlip.Profit"/>.
     /// </summary>
-    private static void UnlockBazaarAchievements(UpdateArgs args, long profit)
+    private static void UnlockBazaarAchievements(UpdateArgs args, CompletedBazaarFlip flip)
     {
         try
         {
             // 100M coins of profit, stored in tenths of a coin
             const long whaleThreshold = 100_000_000L * 10;
             var achievements = args.GetService<IAchievementService>();
+            if (flip.SoldAt != default && flip.SoldAt.Hour < 4)
+                achievements.Unlock(args.currentState, Achievement.NightOwl);
+            var profit = flip.Profit;
             if (profit > 0)
                 achievements.Unlock(args.currentState, Achievement.BazaarFlipProfit);
             else if (profit < 0)

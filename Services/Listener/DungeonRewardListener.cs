@@ -333,6 +333,8 @@ public class DungeonRewardListener : UpdateListener
         info.LastDungeonFloorAt = now;
         info.LastDungeonRunCompletedAt = now;
         Tasks.ItemCountMath.Add(args.currentState.ItemsCollectedRecently, Tasks.PseudoItems.DUNGEON_RUN, 1);
+        if (zone == "The Catacombs (M7)" && !IsAlphaNetwork(args))
+            args.GetService<IAchievementService>().Unlock(args.currentState, Achievement.DungeonMaster);
         Logger.LogDebug("Dungeon run completed for {playerId} on {floor}", key, zone);
         return true;
     }

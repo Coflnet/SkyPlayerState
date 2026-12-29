@@ -392,6 +392,30 @@ public class TradeDetectTests
         Assert.That(PurchaseLogs(logger), Is.Empty);
     }
 
+    [TestCase(10, Achievement.LowballsTen)]
+    [TestCase(50, Achievement.LowballsFifty)]
+    [TestCase(200, Achievement.LowballsTwoHundred)]
+    public async Task VerifiedBundleCountsOnceAcrossReloads(int threshold, Achievement award)
+    {
+        var (args, _) = CreateLowballPurchase();
+        args.msg.UserId = "buyer";
+        args.currentState.McInfo.Uuid = Guid.NewGuid();
+        args.AddService<IAchievementService>(new AchievementService());
+        args.currentState.LowballPurchases = Enumerable.Range(1, threshold - 1).Select(i => (long)i).ToHashSet();
+        args.msg.ChatBatch = ["Trade completed with VakarisRu!", " - 97M coins", " + 13x Raw Beef", " + 1x Diamond"];
+        var detector = new TradeDetect(Mock.Of<ILogger<TradeDetect>>());
+        args.currentState.ExtractedInfo.OnAlphaNetwork = true;
+        await detector.Process(args);
+        Assert.That(args.currentState.UnlockedAchievements, Is.Empty);
+        args.currentState.ExtractedInfo.OnAlphaNetwork = false;
+        await detector.Process(args);
+        var saved = MessagePack.MessagePackSerializer.Serialize(new StateObject(args.currentState));
+        args.currentState = MessagePack.MessagePackSerializer.Deserialize<StateObject>(saved);
+        await detector.Process(args);
+        Assert.That(args.currentState.LowballPurchases, Has.Count.EqualTo(threshold));
+        Assert.That(args.currentState.UnlockedAchievements, Does.Contain(award));
+    }
+
     private (MockedUpdateArgs Args, ChestView Inventory) CreateLowballPurchase()
     {
         var args = GetUpdateArgs(ChatUpdate);

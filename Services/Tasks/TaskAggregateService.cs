@@ -145,6 +145,7 @@ public class TaskAggregateService
     private Table<TaskPlayerStatRow> playerTable;
     private Table<TaskZoneAggregateRow> zoneTable;
     private Table<TaskRealizedDailyRow> realizedTable;
+    private Table<TaskAchievementProgress> achievementTable;
     private readonly ISession session;
     private readonly ILogger<TaskAggregateService> logger;
     private readonly string instanceId = Environment.MachineName;
@@ -773,6 +774,38 @@ public class TaskAggregateService
         return (await playerTable!.Where(r => r.PlayerUuid == playerUuid).ExecuteAsync()).ToList();
     }
 
+    private async Task<Table<TaskAchievementProgress>> AchievementTable()
+    {
+        if (achievementTable != null)
+            return achievementTable;
+        var mapping = new MappingConfiguration().Define(new Map<TaskAchievementProgress>()
+            .TableName("task_achievement_progress").PartitionKey(r => r.PlayerUuid));
+        var created = new Table<TaskAchievementProgress>(session, mapping);
+        await created.CreateIfNotExistsAsync();
+        return achievementTable = created;
+    }
+
+    internal virtual async Task RecordAchievementProgress(string playerUuid, DateTime start, DateTime end, IReadOnlyCollection<string> methods)
+    {
+        if (methods.Count == 0 || !Guid.TryParse(playerUuid, out var uuid) || uuid == Guid.Empty)
+            return;
+        var key = uuid.ToString("N");
+        var table = await AchievementTable();
+        var progress = (await table.Where(r => r.PlayerUuid == key).SetConsistencyLevel(ConsistencyLevel.LocalQuorum).ExecuteAsync()).FirstOrDefault()
+            ?? new TaskAchievementProgress { PlayerUuid = key };
+        // PeriodQueue serializes folds per player. Read and write at quorum so the next fold sees the previous total.
+        if (progress.Record(start, end, methods))
+            await table.Insert(progress).SetConsistencyLevel(ConsistencyLevel.LocalQuorum).ExecuteAsync();
+    }
+
+    public async Task<IReadOnlyCollection<Models.Achievement>> GetTaskAchievements(Guid uuid)
+    {
+        var table = await AchievementTable();
+        var key = uuid.ToString("N");
+        var progress = (await table.Where(r => r.PlayerUuid == key).SetConsistencyLevel(ConsistencyLevel.LocalQuorum).ExecuteAsync()).FirstOrDefault();
+        return progress?.Unlocked() ?? Array.Empty<Models.Achievement>();
+    }
+
     /// <summary>
     /// Drops the per player task stats. The day bucket aggregates the player was folded into still
     /// list the uuid in their Players set and hold their seconds and coins in the PlayerSeconds/PlayerCoins maps, but those
@@ -783,6 +816,8 @@ public class TaskAggregateService
         if (playerTable == null)
             await Setup();
         await playerTable!.Where(r => r.PlayerUuid == playerUuid).Delete().ExecuteAsync();
+        var achievements = await AchievementTable();
+        await achievements.Where(r => r.PlayerUuid == playerUuid).Delete().SetConsistencyLevel(ConsistencyLevel.LocalQuorum).ExecuteAsync();
     }
 
     // ── Realized value ledger (what folded periods actually earned, for per user profit stats) ──

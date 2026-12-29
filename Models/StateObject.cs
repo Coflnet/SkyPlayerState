@@ -91,6 +91,10 @@ public class StateObject
     /// </summary>
     [Key(13)]
     public HashSet<Achievement> UnlockedAchievements = new();
+    // The trade detector identifies each completed purchase by its trade window's opening time.
+    [Key(25)]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public HashSet<long>? LowballPurchases;
     /// <summary>
     /// Bounded, oldest-first set of 64-bit hashes of item uuids (<see cref="Item.ExtraAttributes"/>
     /// <c>["uuid"]</c>) this player has been seen to own, across the player's own inventory AND
@@ -198,6 +202,8 @@ public class StateObject
             ItemsCollectedRecently = new Dictionary<string, int>(other.ItemsCollectedRecently);
         if (other.UnlockedAchievements != null)
             UnlockedAchievements = new HashSet<Achievement>(other.UnlockedAchievements);
+        if (other.LowballPurchases != null)
+            LowballPurchases = new(other.LowballPurchases);
         if (other.KnownItemUuids != null)
             KnownItemUuids = new Queue<long>(other.KnownItemUuids);
         AuthenticatedSince = other.AuthenticatedSince;

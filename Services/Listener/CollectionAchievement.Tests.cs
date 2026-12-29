@@ -89,6 +89,40 @@ public class CollectionAchievementTests
     }
 
     [Test]
+    public void PurchasesCurrencyAndSpentItemsDoNotCountAsCollections()
+    {
+        var args = ArgsFor(new StateObject());
+        var items = Enumerable.Range(0, 49).ToDictionary(i => $"ITEM_{i}", i => 1);
+        items[Tasks.PseudoItems.COPPER] = 30_000;
+        items[Tasks.PseudoItems.BAZAAR_PURCHASE] = 100_000;
+        items["WHEAT"] = -1;
+        CollectionListener.UnlockCollectionAchievements(args, items);
+        Assert.That(args.currentState.UnlockedAchievements, Is.Empty);
+    }
+
+    [TestCase(999_999_999L, 0)]
+    [TestCase(1_000_000_000L, 1)]
+    [TestCase(9_999_999_999L, 1)]
+    [TestCase(10_000_000_000L, 2)]
+    [TestCase(49_999_999_999L, 2)]
+    [TestCase(50_000_000_000L, 3)]
+    public async System.Threading.Tasks.Task DeepPocketsKeepsAllEarnedTiers(long purse, int tiers)
+    {
+        var args = ArgsFor(new StateObject());
+        args.msg = new UpdateMessage { Kind = UpdateMessage.UpdateKind.Scoreboard,
+            Scoreboard = [CollectionListener.AlphaFooter, "Purse: 50,000,000,000"] };
+        var listener = new CollectionListener();
+        await listener.Process(args);
+        Assert.That(args.currentState.UnlockedAchievements, Is.Empty);
+        args.msg.Scoreboard = [CollectionListener.MainFooter, $"Purse: {purse}"];
+        await listener.Process(args);
+        args.msg.Scoreboard = ["Purse: 0"];
+        await listener.Process(args);
+        var all = new[] { Achievement.DeepPockets, Achievement.DeepPocketsTenBillion, Achievement.DeepPocketsFiftyBillion };
+        Assert.That(args.currentState.UnlockedAchievements, Is.EquivalentTo(all.Take(tiers)));
+    }
+
+    [Test]
     public void BothThresholdsMet_UnlocksBothAchievements()
     {
         var args = ArgsFor(new StateObject());
