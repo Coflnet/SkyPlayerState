@@ -169,13 +169,29 @@ public class BazaarAchievementStorageTests
         await AssertConsumer(Player, false);
     }
 
-    private async Task AssertConsumer(Guid player, bool expected)
+    [Test]
+    public async Task TrackingAchievementsSurviveReloadAndRespectPlayerDeletion()
+    {
+        var tasks = new Tasks.TaskAggregateService(session, NullLogger<Tasks.TaskAggregateService>.Instance);
+        var key = Player.ToString("N");
+        var start = DateTime.UtcNow.Date;
+        await tasks.RecordAchievementProgress(key, start, start.AddHours(5), Enumerable.Range(1, 9).Select(i => "Task " + i).ToArray());
+        await tasks.RecordAchievementProgress(key, start.AddHours(5), start.AddHours(10), new[] { "Task 10" });
+        await AssertConsumer(Player, true, Achievement.Explorer);
+        await AssertConsumer(Player, true, Achievement.Researcher);
+        await AssertConsumer(Other, false, Achievement.Explorer);
+        await tasks.DeletePlayerStats(key);
+        await AssertConsumer(Player, false, Achievement.Researcher);
+    }
+
+    private async Task AssertConsumer(Guid player, bool expected, Achievement achievement = Achievement.BazaarFlipProfit)
     {
         // A fresh HTTP host and persistence service: no consumer cache or live state instance.
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton<IPersistenceService>(Persistence());
         builder.Services.AddSingleton(names.Object);
+        builder.Services.AddSingleton(new Tasks.TaskAggregateService(session, NullLogger<Tasks.TaskAggregateService>.Instance));
         builder.Services.AddControllers().AddApplicationPart(typeof(PlayerStateController).Assembly)
             .AddJsonOptions(o => o.JsonSerializerOptions.IncludeFields = true).AddControllersAsServices();
         builder.Services.AddTransient(_ => new PlayerStateController(_.GetRequiredService<IPersistenceService>(), null!));
@@ -186,7 +202,6 @@ public class BazaarAchievementStorageTests
         using var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
         var json = await http.GetStringAsync($"/PlayerState/{player:N}/achievements");
         var unlocked = JsonConvert.DeserializeObject<HashSet<string>>(json)!;
-        Assert.That(unlocked.Contains("BazaarFlipProfit"), Is.EqualTo(expected),
-            "Uncached EmblemService UUID HTTP lookup must satisfy menu/equip Contains(\"BazaarFlipProfit\"); response: " + json);
+        Assert.That(unlocked.Contains(achievement.ToString()), Is.EqualTo(expected), "Uncached UUID lookup returned " + json);
     }
 }

@@ -541,6 +541,19 @@ public class DungeonChatTests
         state.ItemsCollectedRecently[PseudoItems.DUNGEON_RUN].Should().Be(1);
     }
 
+    [TestCase("Master Mode The Catacombs - Floor VII", false, true)]
+    [TestCase("Master Mode The Catacombs - Floor VII", true, false)]
+    [TestCase("The Catacombs - Floor VII", false, false)]
+    [TestCase("Master Mode The Catacombs - Floor VI", false, false)]
+    public async Task DungeonMasterRequiresMainNetworkM7Completion(string header, bool alpha, bool expected)
+    {
+        var args = Chat(new StateObject(), header);
+        args.currentState.ExtractedInfo.OnAlphaNetwork = alpha;
+        args.AddService<IAchievementService>(new AchievementService());
+        await new DungeonRewardListener().Process(args);
+        Assert.That(args.currentState.UnlockedAchievements.Contains(Achievement.DungeonMaster), Is.EqualTo(expected));
+    }
+
     [Test]
     public async Task MasterModeHeader_GivesM5()
     {

@@ -23,12 +23,23 @@ public enum Achievement
     BazaarFlipLoss = 3,
     /// <summary>Landed a single bazaar flip worth 100M+ coins of profit.</summary>
     Whale = 4,
-    /// <summary>Reserved - not granted yet (mysterious emblem on the mod side).</summary>
+    /// <summary>Closed a Bazaar flip between midnight and 04:00 UTC.</summary>
     NightOwl = 5,
-    /// <summary>Reserved - not granted yet (mysterious emblem on the mod side).</summary>
+    /// <summary>Sold an auction flip at a profit after holding it for at least seven days.</summary>
     DiamondHands = 6,
     /// <summary>Collected 50 or more different item kinds in one grinding session.</summary>
     Collector = 7,
     /// <summary>Collected more than 20,000 of a single item kind in one grinding session.</summary>
     Farmer = 8,
+    Explorer = 9,
+    Champion = 10,
+    Researcher = 11,
+    DeepPockets = 12,
+    DeepPocketsTenBillion = 13,
+    DeepPocketsFiftyBillion = 14,
+    DungeonMaster = 15,
+    FullCircle = 16,
+    LowballsTen = 17,
+    LowballsFifty = 18,
+    LowballsTwoHundred = 19,
 }

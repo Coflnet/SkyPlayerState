@@ -180,6 +180,20 @@ public class BazaarProfitTests
         ), Times.Once);
     }
 
+    [TestCase(0, 0, true)]
+    [TestCase(3, 59, true)]
+    [TestCase(4, 0, false)]
+    [TestCase(23, 59, false)]
+    public async Task NightOwlUsesCompletedFlipTimeInUtc(int hour, int minute, bool expected)
+    {
+        var args = CreateArgs("[Bazaar] Claimed 303.7 coins from selling 64x Coal at 4.8 each!");
+        args.AddService<IAchievementService>(new AchievementService());
+        _profitTracker.Setup(p => p.RecordSellOrder(It.IsAny<Guid>(), "COAL", "Coal", 64, 3037, It.IsAny<DateTime>()))
+            .ReturnsAsync(new CompletedBazaarFlip { Amount = 64, SoldAt = new DateTime(2026, 12, 1, hour, minute, 0, DateTimeKind.Utc) });
+        await _listener.Process(args);
+        Assert.That(_currentState.UnlockedAchievements.Contains(Achievement.NightOwl), Is.EqualTo(expected));
+    }
+
     [Test]
     public async Task ClaimSellOrderCalculatesProfit()
     {

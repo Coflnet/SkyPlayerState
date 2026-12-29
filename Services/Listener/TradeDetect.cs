@@ -183,6 +183,24 @@ public class TradeDetect : UpdateListener
         logger.LogInformation("LowballPurchase {Snapshot} {PaidCoins} {Items} {Offers}", snapshot, paidCoins,
             JsonConvert.SerializeObject(items), JsonConvert.SerializeObject(offers));
 
+        var state = args.currentState;
+        if (!IsAlphaNetwork(args) && state.McInfo.Uuid != Guid.Empty && !string.IsNullOrWhiteSpace(args.msg.UserId))
+        {
+            var purchases = state.LowballPurchases ??= new();
+            if (purchases.Count < 200 && purchases.Add(tradeView.OpenedAt.Ticks))
+            {
+                var milestone = purchases.Count switch
+                {
+                    10 => Achievement.LowballsTen,
+                    50 => Achievement.LowballsFifty,
+                    200 => Achievement.LowballsTwoHundred,
+                    _ => (Achievement?)null
+                };
+                if (milestone.HasValue)
+                    args.GetService<IAchievementService>().Unlock(state, milestone.Value);
+            }
+        }
+
         if (publisher?.Enabled == true && !string.IsNullOrWhiteSpace(args.msg.UserId) && args.currentState.McInfo.Uuid != Guid.Empty)
         {
             var label = received.Count == 1 ? StripMinecraftFormatting(received[0].ItemName) : $"{received.Count} stacks";

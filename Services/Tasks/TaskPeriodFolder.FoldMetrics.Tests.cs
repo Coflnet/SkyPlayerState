@@ -19,6 +19,12 @@ public class TaskPeriodFolderFoldMetricsTests
     private class FakeAggregates : TaskAggregateService
     {
         public TaskPlayerStatRow Stored;
+        public TaskAchievementProgress Progress = new();
+        internal override System.Threading.Tasks.Task RecordAchievementProgress(string playerUuid, DateTime start, DateTime end, IReadOnlyCollection<string> methods)
+        {
+            Progress.Record(start, end, methods);
+            return System.Threading.Tasks.Task.CompletedTask;
+        }
         public FakeAggregates() : base(new Moq.Mock<global::Cassandra.ISession>().Object,
             NullLogger<TaskAggregateService>.Instance) { }
         public override System.Threading.Tasks.Task AddRealized(string playerUuid, string task, DateTime foldTime, long value)
@@ -66,7 +72,7 @@ public class TaskPeriodFolderFoldMetricsTests
     [Test]
     public async Task TooShort_IncrementsTooShortLabels()
     {
-        var (folder, _) = Make();
+        var (folder, aggregates) = Make();
         var count = FoldMetrics.CountOf(Task, FoldMetrics.TooShort);
         var seconds = FoldMetrics.SecondsOf(Task, FoldMetrics.TooShort);
         var value = FoldMetrics.ValueOf(Task, FoldMetrics.TooShort);
@@ -76,6 +82,7 @@ public class TaskPeriodFolderFoldMetricsTests
         FoldMetrics.CountOf(Task, FoldMetrics.TooShort).Should().Be(count + 1);
         FoldMetrics.SecondsOf(Task, FoldMetrics.TooShort).Should().BeApproximately(seconds + 60, 1e-6);
         FoldMetrics.ValueOf(Task, FoldMetrics.TooShort).Should().BeApproximately(value + 3000, 1e-6);
+        aggregates.Progress.Seconds.Should().Be(0);
     }
 
     [Test]
@@ -90,6 +97,7 @@ public class TaskPeriodFolderFoldMetricsTests
         FoldMetrics.CountOf(Task, FoldMetrics.Afk).Should().Be(afk + 1);
         FoldMetrics.CountOf(Task, FoldMetrics.Folded).Should().Be(folded);
         aggregates.Stored.Should().BeNull();
+        aggregates.Progress.Seconds.Should().Be(0);
     }
 
     [Test]
@@ -116,6 +124,8 @@ public class TaskPeriodFolderFoldMetricsTests
         FoldMetrics.CountOf(Task, FoldMetrics.Folded).Should().Be(folded + 1);
         FoldMetrics.CountOf(Task, FoldMetrics.Afk).Should().Be(afk);
         aggregates.Stored.Should().NotBeNull();
+        aggregates.Progress.Seconds.Should().Be(1800);
+        aggregates.Progress.Methods.Should().Contain(Task);
     }
 
     [Test]

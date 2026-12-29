@@ -70,8 +70,19 @@ public class TaskPeriodFolder
     /// </summary>
     public async Task Fold(Period period, StateObject state, Dictionary<string, double> prices)
     {
+        var accepted = new List<string>();
         foreach (var part in FoldParts(period, prices))
-            await FoldCore(part, state, prices, false);
+            await FoldCore(part, state, prices, false, accepted);
+        try
+        {
+            // Split parts can describe the same played time. Credit the original interval once.
+            if (accepted.Count > 0)
+                await aggregates.RecordAchievementProgress(period.PlayerUuid, period.StartTime, period.EndTime, accepted);
+        }
+        catch (Exception e)
+        {
+            logger.LogError(e, "failed to record tracking achievements for {player}", period.PlayerUuid);
+        }
     }
 
     /// <summary>
@@ -115,7 +126,8 @@ public class TaskPeriodFolder
         return true;
     }
 
-    private async Task FoldCore(Period period, StateObject state, Dictionary<string, double> prices, bool lateReward)
+    private async Task FoldCore(Period period, StateObject state, Dictionary<string, double> prices, bool lateReward,
+        List<string>? accepted = null)
     {
         using var span = TaskTelemetry.Source.StartActivity("task-period-fold");
         // a session still running under a retired task's name at deploy time folds into its successor
@@ -255,6 +267,8 @@ public class TaskPeriodFolder
             if (!lateReward)
                 await FoldDerivedTasks(task, commonCounts, hours, minutes, seconds, weight, period.PlayerUuid, state, prices, span);
             FoldMetrics.Record(task, lateReward ? FoldMetrics.LateReward : FoldMetrics.Folded, seconds, itemValue + promotedCoins);
+            if (methodTask is { IsHidden: false, DerivedFromForTest: null })
+                accepted?.Add(task);
         }
         catch (Exception e)
         {

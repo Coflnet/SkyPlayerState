@@ -1463,6 +1463,15 @@ public class CollectionListener : UpdateListener
                 if (previousPurseAt >= switchedAt)
                     KillCoinTracker.Track(args, purse.Value, ServerChanged(server, previousServer), Logger);
                 args.currentState.ExtractedInfo.Purse = purse.Value;
+                if (purse.Value >= 1_000_000_000)
+                {
+                    var achievements = args.GetService<IAchievementService>();
+                    achievements.Unlock(args.currentState, Models.Achievement.DeepPockets);
+                    if (purse.Value >= 10_000_000_000)
+                        achievements.Unlock(args.currentState, Models.Achievement.DeepPocketsTenBillion);
+                    if (purse.Value >= 50_000_000_000)
+                        achievements.Unlock(args.currentState, Models.Achievement.DeepPocketsFiftyBillion);
+                }
             }
         }
         var bits = ScoreboardParser.ParseBits(args.msg.Scoreboard);
@@ -2219,10 +2228,12 @@ public class CollectionListener : UpdateListener
             const int farmerThreshold = 20_000;
             const int collectorDistinctKindsThreshold = 50;
             var achievements = args.GetService<IAchievementService>();
-            // coin counts (purchases, purse gains) are no farmed items
-            if (itemsCollected.Any(kv => kv.Value > farmerThreshold && !Tasks.PseudoItems.IsNoActivity(kv.Key)))
+            // The ledger also carries spent items, currencies and accounting markers.
+            var collected = itemsCollected.Where(kv => kv.Value > 0 && !Tasks.PseudoItems.IsPseudo(kv.Key)
+                && kv.Key != Tasks.PseudoItems.COPPER && kv.Key != Tasks.PseudoItems.KILL_COINS);
+            if (collected.Any(kv => kv.Value > farmerThreshold))
                 achievements.Unlock(args.currentState, Models.Achievement.Farmer);
-            if (itemsCollected.Count >= collectorDistinctKindsThreshold)
+            if (itemsCollected.Count >= collectorDistinctKindsThreshold && collected.Count() >= collectorDistinctKindsThreshold)
                 achievements.Unlock(args.currentState, Models.Achievement.Collector);
         }
         catch (Exception e)

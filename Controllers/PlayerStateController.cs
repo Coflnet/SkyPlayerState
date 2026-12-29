@@ -93,7 +93,8 @@ namespace Coflnet.Sky.PlayerState.Controllers
         [HttpGet]
         [Route("{playerId}/achievements")]
         public async Task<List<Achievement>> GetAchievements(string playerId,
-            [FromServices] IPlayerNameApi names, [FromServices] ILogger<PlayerStateController> logger)
+            [FromServices] IPlayerNameApi names, [FromServices] ILogger<PlayerStateController> logger,
+            [FromServices] Tasks.TaskAggregateService tasks)
         {
             var data = await service.GetStateObject(playerId);
             var unlocked = new HashSet<Achievement>(data?.UnlockedAchievements ?? new());
@@ -109,6 +110,14 @@ namespace Coflnet.Sky.PlayerState.Controllers
             catch (Exception ex)
             {
                 logger.LogWarning(ex, "Could not read name-keyed achievements for {playerId}", playerId);
+            }
+            try
+            {
+                unlocked.UnionWith(await tasks.GetTaskAchievements(uuid));
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Could not read tracking achievements for {playerId}", playerId);
             }
             return unlocked.ToList();
         }
