@@ -79,6 +79,49 @@ public class TradeDetectTests
         )), Times.Once);
     }
 
+    [Test]
+    public async Task CountsCoinsAddedInSeveralPilesOnce()
+    {
+        // coins added in two steps are two piles that both show the 97M total in their lore,
+        // reading every pile stored 194M and the flip tracker charged twice the purchase price
+        var service = new TradeDetect(NullLogger<TradeDetect>.Instance);
+        var inventory = JsonConvert.DeserializeObject<UpdateMessage>(Inventory)!.Chest!;
+        const string totalLore = "§7Lump-sum amount\n\n§6Total Coins Offered:\n§797M\n§8(97,000,000)";
+        inventory.Items[5] = new Models.Item { ItemName = "§650M coins", Description = totalLore, Count = 1 };
+        inventory.Items[6] = new Models.Item { ItemName = "§647M coins", Description = totalLore, Count = 1 };
+        var args = GetUpdateArgs(ChatUpdate);
+        var transactionService = new Mock<ITransactionService>();
+        var nameService = new Mock<IPlayerNameApi>();
+        var itemDetails = new ItemDetails(null);
+        nameService.Setup(s => s.PlayerNameUuidNameGetAsync(It.IsAny<string>(), 0, default)).ReturnsAsync(Guid.Empty.ToString());
+        args.AddService(transactionService.Object);
+        args.AddService(nameService.Object);
+        args.AddService(itemDetails);
+        args.currentState.RecentViews.Enqueue(inventory);
+        itemDetails.TagLookup["RAW_BEEF"] = 5;
+
+        await service.Process(args);
+
+        var receive = Transaction.TransactionType.TRADE | Transaction.TransactionType.RECEIVE;
+        transactionService.Verify(t => t.AddTransactions(It.Is<IEnumerable<Transaction>>(t =>
+            t.Count(x => x.ItemId == TradeDetect.IdForCoins && x.Type == receive) == 1
+            && t.Single(x => x.ItemId == TradeDetect.IdForCoins && x.Type == receive).Amount == 970_000_000
+        )), Times.Once);
+    }
+
+    [Test]
+    public void SumsPileNamesWithoutExactLore()
+    {
+        var side = new List<Models.Item>
+        {
+            new() { ItemName = "§650M coins", Description = "§6Total Coins Offered:\n§750M" },
+            new() { ItemName = "§620M coins", Description = "§6Total Coins Offered:\n§770M" }
+        };
+        TradeDetect.MergeCoinPiles(side);
+        Assert.That(side, Has.Count.EqualTo(1));
+        Assert.That(new CoinParser().GetCoinAmount(side[0]), Is.EqualTo(700_000_000));
+    }
+
     [TestCase("""["Trade completed with VakarisRu!"," + 110M coins"," - 13x Raw Beef"]""", 1, TestName = "AddsReceivedCoinsFromChatWhenSnapshotPredatesOffer")]
     [TestCase("""["Trade completed with VakarisRu!"," + 110M coins"," - 1x Ancient Maxor's Boots","Trade completed with VakarisRu!"," - 13x Raw Beef"]""", 0, TestName = "IgnoresCoinsOfEarlierTradeInSameChatBatch")]
     public async Task ReconcilesReceivedCoinsWithLatestTradeCompletedChat(string chatBatch, int expectedCoinReceives)

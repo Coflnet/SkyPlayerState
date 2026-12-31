@@ -26,6 +26,19 @@ public class CoinParser
         return ParseCoinAmount(ExtractAmountFromName(item.ItemName!));
     }
 
+    /// <summary>
+    /// Amount in tenths of a coin offered by several coin piles of one trade side. Each pile's lore lists
+    /// the total of all piles, so the largest one is the side's total (an older snapshot can lag behind).
+    /// Without exact lore the pile names are summed.
+    /// </summary>
+    public long GetTradeSideTotal(IReadOnlyCollection<Item> piles)
+    {
+        var exactTotal = piles.Select(p => TryParseExactAmount(p.Description, out var coins) ? coins * 10 : 0).DefaultIfEmpty(0).Max();
+        if (exactTotal > 0)
+            return exactTotal;
+        return piles.Sum(p => ParseCoinAmount(ExtractAmountFromName(p.ItemName!)));
+    }
+
     private static bool TryParseExactAmount(string? description, out long coins)
     {
         coins = 0;

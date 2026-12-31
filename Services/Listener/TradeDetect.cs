@@ -2,6 +2,7 @@ using System.Threading.Tasks;
 using Coflnet.Sky.PlayerState.Models;
 using System.Linq;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using Coflnet.Sky.PlayerName.Client.Api;
@@ -68,6 +69,8 @@ public class TradeDetect : UpdateListener
         var completedLines = GetLatestTradeCompletedLines(args.msg.ChatBatch);
         AddCoinsMissingFromWindow(completedLines, " - ", spent);
         AddCoinsMissingFromWindow(completedLines, " + ", received);
+        MergeCoinPiles(spent);
+        MergeCoinPiles(received);
         foreach (var item in spent)
         {
             Logger.LogDebug("sent {itemName}", item.ItemName);
@@ -267,6 +270,27 @@ public class TradeDetect : UpdateListener
         };
         if (parser.GetCoinAmount(coinItem) > 0)
             side.Add(coinItem);
+    }
+
+    /// <summary>
+    /// Coins added in several steps show up as several piles that each list the total offered in their
+    /// lore, so storing every pile counted that total once per pile (2 piles of a 97M offer became 194M).
+    /// Replaces the piles with a single coin item holding the total.
+    /// </summary>
+    internal static void MergeCoinPiles(List<Item> side)
+    {
+        var piles = side.Where(parser.IsCoins).ToList();
+        if (piles.Count <= 1)
+            return;
+        var coins = (parser.GetTradeSideTotal(piles) / 10).ToString("N0", CultureInfo.InvariantCulture);
+        var index = side.IndexOf(piles[0]);
+        side.RemoveAll(parser.IsCoins);
+        side.Insert(index, new Item()
+        {
+            ItemName = $"§6{coins} coins",
+            Description = $"§7Lump-sum amount\n\n§6Total Coins Offered:\n§8({coins})",
+            Count = 1
+        });
     }
 
     /// <summary>
