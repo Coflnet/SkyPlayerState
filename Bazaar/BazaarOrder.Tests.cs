@@ -348,6 +348,30 @@ public class BazaarOrderTests
         Assert.That(currentState.BazaarOffers.Single().PricePerUnit, Is.EqualTo(4.7));
     }
 
+    /// <summary>
+    /// The confirm menu is often uploaded without the price. At another tax rate than the assumed one the estimate from
+    /// chat was 0.125% off, SkyBazaar took the still open offer for filled. First case recorded 2027-01-01.
+    /// </summary>
+    [TestCase("4,765,764.1", "28,308,639", 0.01)]
+    [TestCase("4,765,764.1", "28,272,896", 0.01125)]
+    [TestCase("4,765,764.1", "28,237,152", 0.0125)]
+    [TestCase("13.5", "80", 0.01125, Description = "rounded total looks like 1.25%")]
+    [TestCase(null, null, 0.01125)]
+    public async Task SellOfferEstimateUsesTaxShownInPriceMenu(string? unitPrice, string? total, double tax)
+    {
+        const double price = 1_000_000;
+        var chatTotal = (price * 100 * (1 - tax)).ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+        UpdateArgs args = CreateArgs($"[Bazaar] Sell Offer Setup! 100x Tungsten Plate for {chatTotal} coins.");
+        var menu = new ChestView { Name = "At what price are you selling?" };
+        menu.Items.Add(new Item { ItemName = "Best Offer -0.1", Count = 1,
+            Description = $"Sell Offer Setup\n\nBeat the price of the best offer so\nyours is filled first.\n\n§7Selling: §a6§7x\n§7Unit price: §6{unitPrice} coins\n\n§7Total: §6{total} coins\n\nClick to proceed!" });
+        args.currentState.RecentViews.Enqueue(menu);
+        args.currentState.RecentViews.Enqueue(ConfirmView("Confirm Sell Offer", "§cCancel Sell Offer", ""));
+        await listener.Process(args);
+
+        Assert.That(currentState.BazaarOffers.Single().PricePerUnit, Is.EqualTo(price).Within(0.1));
+    }
+
     [TestCase("674,713.6", 6747136)]
     [TestCase("1,084,165.9", 10841659)]
     [TestCase("12,085.9", 120859)]

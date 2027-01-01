@@ -150,7 +150,7 @@ public class BazaarOrderListener : UpdateListener
             price = ParseCoins(parts[3].Value);
             if (isSell)
             {
-                price = (long)(price / (1 - 0.01125) - 0.1); // include tax (estimate)
+                price = (long)(price / (1 - BazaarSellTax.FromRecentViews(args.currentState)) - 0.1); // include tax (estimate)
                 args.GetService<ILogger<BazaarOrderListener>>().LogDebug("Adjusted price for tax {price} ({perUnit} per unit) for {amount}x {item}", price, (double)price / amount / 10, amount, itemName);
             }
             if (isCurrentProfile)
