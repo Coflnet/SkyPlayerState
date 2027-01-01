@@ -2256,6 +2256,64 @@ public class CollectionListenerInventoryTests
             ?.TaskName.Should().NotBe("Zealots (FD)");
     }
 
+    // ── Corpse keys used in a Glacite Mineshaft ──
+
+    private static ChestView Inventory(string name, string tag, int count) => View(name, new(), count == 0
+        ? [StackableItem("ENDER_PEARL", 16)]
+        : [StackableItem("ENDER_PEARL", 16), StackableItem(tag, count)]);
+
+    [TestCase("SKELETON_KEY", 1, 0, -1, Description = "the last key: its tag is gone from the current view")]
+    [TestCase("UMBER_KEY", 2, 0, -2)]
+    [TestCase("TUNGSTEN_KEY", 3, 1, -2, Description = "booked once, not by both paths")]
+    public async Task CorpseKeyUsedInAMineshaft_IsBookedAsCost(string key, int before, int after, int expected)
+    {
+        var state = StateAt("Glacite Mineshafts");
+        await ProcessView(state, Inventory("", key, before));
+        await ProcessView(state, Inventory("", key, after));
+
+        state.ItemsCollectedRecently.Should().BeEquivalentTo(new Dictionary<string, int> { { key, expected } });
+    }
+
+    [TestCase("Dwarven Base Camp", "", "")]
+    [TestCase("Glacite Mineshafts", "Ender Chest (1/9)", "")]
+    [TestCase("Glacite Mineshafts", "", "Ender Chest (1/9)")]
+    [TestCase("Glacite Mineshafts", "", "Bazaar Orders")]
+    [TestCase("Glacite Mineshafts", "Bazaar Orders", "", Description = "no purchase known: it may have been sold there")]
+    public async Task CorpseKeyStashedOrSold_IsNoCost(string location, string firstView, string secondView)
+    {
+        var state = StateAt(location);
+        await ProcessView(state, Inventory(firstView, "SKELETON_KEY", 1));
+        await ProcessView(state, Inventory(secondView, "SKELETON_KEY", 0));
+
+        state.ItemsCollectedRecently.Should().NotContainKey("SKELETON_KEY");
+    }
+
+    /// <summary>Bought inside the shaft and used before the next upload: only the bought key is a cost, and only once.</summary>
+    [Test]
+    public async Task CorpseKeyBoughtOnTheBazaarAndUsedAtOnce_IsBookedAsCost()
+    {
+        var state = StateAt("Glacite Mineshafts");
+        var now = DateTime.UtcNow;
+        Tasks.PurchaseDiscount.ApplyChatPurchase(state.ItemsCollectedRecently, state.ExtractedInfo, "SKELETON_KEY", 1, now);
+        await ProcessView(state, Inventory("Bazaar ➜ Skeleton Key", "SKELETON_KEY", 2), now);
+        await ProcessView(state, Inventory("", "SKELETON_KEY", 0), now);
+
+        state.ItemsCollectedRecently.Should().BeEquivalentTo(new Dictionary<string, int> { { "SKELETON_KEY", -1 } });
+        state.ExtractedInfo.PendingPurchaseDiscounts.Should().BeEmpty("a key dropped next is loot, not the bought one");
+    }
+
+    /// <summary>"Cactus" is also the name of the decoration BUILDER_CACTUS: the sack message means the crop.</summary>
+    [TestCase("BUILDER_CACTUS", "CACTUS", "Cactus")]
+    [TestCase("BUILDER_BROWN_MUSHROOM", "BROWN_MUSHROOM", "Brown Mushroom")]
+    public void ItemsSharingAName_ResolveToTheOneASackHolds(string decoration, string crop, string name)
+    {
+        var first = new Coflnet.Sky.Items.Client.Model.ItemPreview { Name = name, Tag = decoration };
+        var second = new Coflnet.Sky.Items.Client.Model.ItemPreview { Name = name, Tag = crop };
+
+        CollectionListener.TagsByName([first, second]).Should().Contain(name, crop);
+        CollectionListener.TagsByName([second, first]).Should().Contain(name, crop);
+    }
+
     // ── Critter Safari: the game swaps the inventory, the real one returns on exit ──
 
     [Test]

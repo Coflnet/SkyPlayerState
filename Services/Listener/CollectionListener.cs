@@ -515,8 +515,17 @@ public class CollectionListener : UpdateListener
             return;
         var itemApi = args.GetService<Items.Client.Api.IItemsApi>();
         var names = await itemApi.ItemNamesGetAsync();
-        NametoTagLookup = names.Where(g => g.Name != null).GroupBy(g => g.Name).Select(g => g.First()).ToDictionary(n => n.Name, n => n.Tag);
+        NametoTagLookup = TagsByName(names);
     }
+
+    /// <summary>
+    /// Item name to tag. Several items can share a name; the one a sack holds wins, because the sack messages only give the
+    /// name: "Cactus" is also the decoration <c>BUILDER_CACTUS</c> (one auction at 110,000 coins), which valued harvested
+    /// cactus at 13M coins per hour (2027-01-01). "Brown Mushroom", "Apple", "Hay Bale" and "Nether Star" have such a twin too.
+    /// </summary>
+    internal static Dictionary<string, string> TagsByName(IEnumerable<Items.Client.Model.ItemPreview> names)
+        => names.Where(n => n.Name != null).GroupBy(n => n.Name)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(n => Tasks.SackItems.Contains(n.Tag)).First().Tag);
 
     /// <summary>The (tag, signed count) pairs of a sack notification whose item names are known.</summary>
     private List<(string Tag, long Count)> ParseSackLedgerEntries(string uploadedLine, out int unmatchedNames)
@@ -756,6 +765,8 @@ public class CollectionListener : UpdateListener
                 // items move between it and the inventory, no loot), we don't want to track items collected -
                 // but the known-uuid set must still learn this view's items regardless (see
                 // RegisterKnownItemUuids's docs), so register before returning.
+                if (IsBazaarWindow(previousInventory))
+                    BookBoughtCorpseKeys(args, mapOfItems, GetLookupItemsByTag(args.msg.Chest));
                 args.GetService<ILogger<CollectionListener>>().LogDebug("Skipping item collection tracking for storage chest {chestName} for player {playerId}", previousInventory.Name, args.currentState.PlayerId);
                 RegisterKnownItemUuids(args.currentState, args.msg.Chest);
                 return;
@@ -927,6 +938,7 @@ public class CollectionListener : UpdateListener
                 : VisitorHandIn.AbsorbInventoryDecrease(CurrentVisitors(args), tag, (int)Math.Max(diff, int.MinValue)));
         }
         BookPlacedSummoningEyes(args, previousInventory, mapOfItems, currentInventory);
+        BookLastCorpseKeys(args, mapOfItems, currentInventory);
         RegisterKnownItemUuids(args.currentState, args.msg.Chest);
 
         static Dictionary<string, List<Models.Item>> GetLookupItemsByTag(Models.ChestView? previousInventory)
@@ -963,21 +975,72 @@ public class CollectionListener : UpdateListener
     private static void BookPlacedSummoningEyes(UpdateArgs args, Models.ChestView previousInventory,
         Dictionary<string, List<Models.Item>> previousItems, Dictionary<string, List<Models.Item>> currentItems)
     {
-        var info = args.currentState.ExtractedInfo;
-        if (Tasks.SkyblockZones.Canonical(info.CurrentLocation) != DragonZone)
+        if (!CanOnlyBeUsedIn(DragonZone, args))
             return;
-        var current = args.msg.Chest;
-        if (IsTransferView(current) || (current.Name != null && !StorageListener.IsNotStorage(current)) || IsLocationStale(info, UpdateClock.Now(args)))
-            return;
-        long Count(Dictionary<string, List<Models.Item>> items) =>
-            items.TryGetValue(SummoningEyeTag, out var list) ? list.Sum(i => (long)(i.Count ?? 0)) : 0;
-        var placed = Count(previousItems) - Count(currentItems);
+        var placed = CountOf(previousItems, SummoningEyeTag) - CountOf(currentItems, SummoningEyeTag);
         if (placed <= 0)
             return;
         Tasks.ItemCountMath.Add(args.currentState.ItemsCollectedRecently, SummoningEyeTag, -(int)Math.Min(placed, int.MaxValue));
         args.GetService<ILogger<CollectionListener>>().LogInformation(
             "Placed {count} Summoning Eye(s) for {playerId}", placed, args.currentState.PlayerId);
     }
+
+    private const string MineshaftZone = "Glacite Mineshafts";
+    /// <summary>Each opens one Frozen Corpse and is used up: https://hypixelskyblock.minecraft.wiki/w/Frozen_Corpses</summary>
+    private static readonly string[] CorpseKeyTags = ["UMBER_KEY", "TUNGSTEN_KEY", "SKELETON_KEY"];
+
+    /// <summary>
+    /// Books the last key of a kind used on a corpse: its tag is gone from the current view, which the loop in
+    /// <see cref="HandleInventory"/> never visits. Skeleton Keys are mostly carried one at a time, so their cost was
+    /// missing completely while the keys corpses drop counted as income (4.8M coins per hour, 2027-01-01).
+    /// </summary>
+    private static void BookLastCorpseKeys(UpdateArgs args, Dictionary<string, List<Models.Item>> previousItems,
+        Dictionary<string, List<Models.Item>> currentItems)
+    {
+        if (!CanOnlyBeUsedIn(MineshaftZone, args))
+            return;
+        foreach (var tag in CorpseKeyTags.Where(tag => !currentItems.ContainsKey(tag)))
+            BookUsedKeys(args, tag, CountOf(previousItems, tag));
+    }
+
+    /// <summary>
+    /// A key bought on the bazaar inside the shaft and used before the next upload: the view before is the bazaar window, whose
+    /// changes are no loot. Only as many keys as the chat says were just bought, others may have been sold there.
+    /// </summary>
+    private static void BookBoughtCorpseKeys(UpdateArgs args, Dictionary<string, List<Models.Item>> bazaarItems,
+        Dictionary<string, List<Models.Item>> currentItems)
+    {
+        if (!CanOnlyBeUsedIn(MineshaftZone, args))
+            return;
+        foreach (var tag in CorpseKeyTags)
+        {
+            var gone = (int)Math.Max(0, CountOf(bazaarItems, tag) - CountOf(currentItems, tag));
+            BookUsedKeys(args, tag, Tasks.PurchaseDiscount.TakePending(args.currentState.ExtractedInfo, tag, gone, args.msg.ReceivedAt));
+        }
+    }
+
+    private static void BookUsedKeys(UpdateArgs args, string tag, long used)
+    {
+        if (used > 0)
+            Tasks.ItemCountMath.Add(args.currentState.ItemsCollectedRecently, tag, -(int)Math.Min(used, int.MaxValue));
+    }
+
+    /// <summary>
+    /// The player is known to be in <paramref name="zone"/> and the current view is no storage or transfer view: an item
+    /// missing from it was used there, not stashed or sold.
+    /// </summary>
+    private static bool CanOnlyBeUsedIn(string zone, UpdateArgs args)
+    {
+        var info = args.currentState.ExtractedInfo;
+        var current = args.msg.Chest;
+        return Tasks.SkyblockZones.Canonical(info.CurrentLocation) == zone
+            && !IsTransferView(current)
+            && (current.Name == null || StorageListener.IsNotStorage(current))
+            && !IsLocationStale(info, UpdateClock.Now(args));
+    }
+
+    private static long CountOf(Dictionary<string, List<Models.Item>> items, string tag)
+        => items.TryGetValue(tag, out var list) ? list.Sum(i => (long)(i.Count ?? 0)) : 0;
 
     /// <summary>
     /// The Critter Safari shows another (production: an empty) inventory and the real one returns on exit, which
