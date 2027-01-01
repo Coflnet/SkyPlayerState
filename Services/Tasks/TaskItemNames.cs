@@ -83,8 +83,9 @@ public static class TaskItemNames
     /// <summary>"ULTIMATE_LEGION_1" is the Legion 1 book; Ultimate Wise and Ultimate Jerry carry the word in their name.</summary>
     private static string Enchantment(string suffix)
     {
-        // renamed in the game, the ids kept the old words: Strong Mana is Strong Vitality, Mana Vampire is Vampiric Vitality
-        suffix = suffix.Replace("MANA_VAMPIRE", "VAMPIRIC_VITALITY").Replace("_MANA_", "_VITALITY_");
+        // renamed in the game, the ids kept the old words: https://hypixelskyblock.minecraft.wiki/w/Vivacious_Vitality and the three others
+        suffix = suffix.Replace("MANA_VAMPIRE", "VAMPIRIC_VITALITY").Replace("FEROCIOUS_MANA", "VIVACIOUS_VITALITY")
+            .Replace("_MANA_", "_VITALITY_");
         bool Starts(string prefix) => suffix.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
         if (!Starts(UltimatePrefix) || Starts("ULTIMATE_WISE") || Starts("ULTIMATE_JERRY"))
             return Title(suffix);
