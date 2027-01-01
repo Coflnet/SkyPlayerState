@@ -78,7 +78,7 @@ public class HuntingTrapTask : MethodTask
     // carries that shard's rate (a fixed Rare time disagreed with it whenever another rarity paid the most).
     // Small Huntrap item ID verified against the Hypixel items API.
     protected override List<RequiredItem> RequiredItems =>
-        [new() { ItemTag = "RETIA_BASICA", Reason = "Place a Small Huntrap or better" }];
+        [new() { ItemTag = "RETIA_BASICA", Name = "Small Huntrap", Reason = "Place a Small Huntrap or better" }];
 
     /// <summary>The shard paying the most per hour of capture time at <paramref name="priceOf"/>; ShardTag null when none has a price.</summary>
     private static (string ShardTag, string[] Locations, double Price, double Hours) BestShard(Func<string, double> priceOf)
@@ -156,7 +156,6 @@ public class HuntingTrapTask : MethodTask
         });
     }
     protected override string HowTo => HuntingText.Steps(
-        "Get a Huntrap; they unlock with the Tender Wood collection.",
         "Place it in the suggested spot and follow the required land or underwater placement rules; Bambuleaf requires Spring or Summer.",
         "Come back after the capture time, collect the shard and place the trap again.");
     public override string Description =>

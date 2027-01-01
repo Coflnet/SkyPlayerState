@@ -120,7 +120,7 @@ public class CombatTaskAuditTests
     {
         foreach (var task in new[] { "Blaze Slayer", "Inferno Demonlord" })
         {
-            Steps(task).Should().Contain("daggers").And.Contain("attunement").And.Contain("Wolf Slayer III");
+            Steps(task).Should().Contain("daggers").And.Contain("attunement").And.Contain("Zombie Slayer III");
             Steps(task).Should().NotContain("buy a Maddox Batphone").And.NotContain("Juju Shortbow");
         }
     }

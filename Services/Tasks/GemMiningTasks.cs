@@ -203,6 +203,7 @@ public class RedstoneMiningTask : BaseMiningTask
     protected override HashSet<string> Locations => ["Dwarven Mines", "Deep Caverns", "Redstone Caverns", "Piglin's Den", "Pigmen's Den"];
     protected override HashSet<string> DetectionItems => ["REDSTONE", "ENCHANTED_REDSTONE", "ENCHANTED_REDSTONE_BLOCK"];
     protected override List<MethodDrop> FormulaDrops => [new("ENCHANTED_REDSTONE", 400), new("ENCHANTED_REDSTONE_BLOCK", 20)];
+    protected override string Where => "Redstone Caverns";
     protected override string HowTo => "Mine redstone ore blocks in the Redstone Caverns (with the Piglin's Den) of the Deep Caverns with a pickaxe.";
     protected override double ActionsPerHour => 3800;
 }

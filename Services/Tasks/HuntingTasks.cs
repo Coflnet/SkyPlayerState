@@ -605,6 +605,8 @@ public class BirriesHuntingTask : BaseHuntingTask
 /// </summary>
 public class CritterSafariTask : MethodTask
 {
+    // https://hypixelskyblock.minecraft.wiki/w/Critter_Safari
+    protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("hunting", 15)];
     protected override string MethodName => "Critter Safari";
     protected override string Category => "Hunting";
     protected override string ActionUnit => "runs";

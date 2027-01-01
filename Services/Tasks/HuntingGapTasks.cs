@@ -135,6 +135,8 @@ public class HelixHoneyLatheringTask : HoneyLatheringTask
 
 public class LotusLilyPadCrittersTask : CritterHuntingTask
 {
+    // https://hypixelskyblock.minecraft.wiki/w/Lotus_Atoll
+    protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("fishing", 10)];
     protected override string MethodName => "Lotus Lily Pad Critters";
     protected override List<RequiredItem> CatchGear => [HuntingGear.MediumNet("Catch the Flipflopper and Seashine")];
     // Island key, same as LotusAtollTask. The explosion's Lotus stays with Lotus Atoll when no critter shard dropped.
@@ -157,6 +159,8 @@ public class LotusLilyPadCrittersTask : CritterHuntingTask
 
 public class TewtilHuntingTask : CritterHuntingTask
 {
+    // https://hypixelskyblock.minecraft.wiki/w/Lotus_Atoll
+    protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("fishing", 10)];
     protected override string MethodName => "Tewtil (Hunting)";
     protected override HashSet<string> Locations => ["Lotus Atoll"];
     protected override string Where => "Tewtil Tunnel";
@@ -178,6 +182,8 @@ public class TewtilHuntingTask : CritterHuntingTask
 
 public class LotumHuntingTask : CritterHuntingTask
 {
+    // https://hypixelskyblock.minecraft.wiki/w/Lotus_Atoll
+    protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("fishing", 10)];
     protected override string MethodName => "Lotum (Hunting)";
     protected override HashSet<string> Locations => ["Lotus Atoll"];
     protected override HashSet<string> DetectionItems => ["SHARD_LOTUM"];
@@ -352,6 +358,8 @@ internal static class CritterSafariLootShare
 /// </summary>
 public abstract class CritterSafariBiomeTask : MethodTask
 {
+    // https://hypixelskyblock.minecraft.wiki/w/Critter_Safari
+    protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("hunting", 15)];
     protected override string Category => "Hunting";
     protected override string ActionUnit => "catches";
     protected override HashSet<string> Locations => ["Critter Safari"];

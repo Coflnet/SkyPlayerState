@@ -9,7 +9,19 @@ public abstract class BaseKuudraTask : MethodTask
     protected override string Category => "Kuudra";
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Kuudra";
     protected override string ActionUnit => "runs";
-    protected override string WarpCommand => "/warp kuudra";
+    // https://hypixelskyblock.minecraft.wiki/w/Travel_Scrolls
+    protected override string WarpCommand => "/warp isle";
+    private const string SkullStep = "Walk to the Forgotten Skull on the Crimson Isle. With MVP+ and the scroll that drops from Kuudra, /warp kuudra is a shortcut.";
+    protected override List<TaskStep> Steps => WithSkullStep(base.Steps);
+
+    private static List<TaskStep> WithSkullStep(List<TaskStep> steps)
+    {
+        var warp = steps.FindIndex(s => s.OnClick == "/warp isle");
+        steps.Insert(warp + 1, new TaskStep { Text = SkullStep });
+        for (var i = 0; i < steps.Count; i++)
+            steps[i].Number = i + 1;
+        return steps;
+    }
     /// <summary>Kuudra tier this task covers, 1 (Basic) to 5 (Infernal); 0 for tasks not tied to one tier.</summary>
     protected virtual int KuudraTier => 0;
     protected override IEnumerable<TaskBreakdownLine> BreakdownLinesFor(TaskEstimate estimate, MayorSnapshot mayor)

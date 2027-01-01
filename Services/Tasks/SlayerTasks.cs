@@ -38,7 +38,7 @@ public abstract class IndividualSlayerTask : ProfitTask
             var warp = EffectiveWarpCommand;
             if (warp != null)
                 Add($"Type {warp} to get close.", warp);
-            Add("Visit Maddox in the Hub Tavern to start quests. At Wolf Slayer III you earn a Maddox Batphone and unlock its recipe for remote calls.",
+            Add("Visit Maddox in the Hub Tavern to start quests. At Zombie Slayer III you earn a Maddox Batphone and unlock its recipe for remote calls.",
                 "https://hypixelskyblock.minecraft.wiki/w/Maddox_Batphone");
             Add($"Talk to Maddox (or use your Batphone) and start a {SlayerName} quest.", "https://hypixelskyblock.minecraft.wiki/w/Maddox_the_Slayer");
             if (Where != null)
@@ -207,7 +207,7 @@ internal static class InfernoDemonlordGuide
         var steps = new List<TaskStep>();
         void Add(string text, string onClick = null) => steps.Add(new TaskStep { Number = steps.Count + 1, Text = text, OnClick = onClick });
 
-        Add("Start the quest at Maddox in the Hub Tavern, or use a Maddox Batphone after unlocking it at Wolf Slayer III.",
+        Add("Start the quest at Maddox in the Hub Tavern, or use a Maddox Batphone after unlocking it at Zombie Slayer III.",
             "https://hypixelskyblock.minecraft.wiki/w/Maddox_Batphone");
         Add("Type /warp isle to get close.", "/warp isle");
         Add($"Talk to Maddox (or use your Batphone) and start a Blaze Slayer quest at Tier {tier}.",

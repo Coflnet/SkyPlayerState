@@ -136,7 +136,7 @@ public abstract class ProfitTask
     /// top-earner tasks override further with hand-written steps.
     /// </summary>
     protected virtual List<TaskStep> Steps => BuildGenericDefaultSteps();
-    public List<TaskStep> StepsForTest => Steps;
+    public List<TaskStep> StepsForTest => TaskStepTexts.WithScrollHints(Steps);
 
     private List<TaskStep> BuildGenericDefaultSteps()
     {
@@ -165,7 +165,8 @@ public abstract class ProfitTask
         breakdown.WhereWikiUrl = WhereWikiUrl;
         breakdown.Warp = EffectiveWarpCommand;
         breakdown.Zones = AreaZones.ToList();
-        breakdown.Steps = Steps;
+        breakdown.Steps = TaskStepTexts.WithTopDrops(StepsForTest,
+            breakdown.Drops?.Select(d => (d.ItemTag, d.RatePerHour, d.ContributionPerHour)));
     }
 
     /// <summary>

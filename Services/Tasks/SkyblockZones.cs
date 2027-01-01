@@ -461,7 +461,8 @@ public static class SkyblockZones
             ["Golemforge"] = ("/warp golem", WikiPageUrl("Golemforge")),
             ["Rift"] = ("/warp rift", WikiPageUrl("The Rift")),
             ["Dungeon Hub"] = ("/warp dungeon_hub", WikiPageUrl("Dungeon Hub")),
-            ["Kuudra"] = ("/warp kuudra", WikiPageUrl("Kuudra's Hollow")),
+            // /warp kuudra needs MVP+ and a scroll: https://hypixelskyblock.minecraft.wiki/w/Travel_Scrolls
+            ["Kuudra"] = ("/warp isle", WikiPageUrl("Kuudra's Hollow")),
             ["Jerry"] = ("/warp jerry", WikiPageUrl("Jerry's Workshop")),
         };
 

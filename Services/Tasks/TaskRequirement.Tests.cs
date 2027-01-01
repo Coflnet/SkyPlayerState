@@ -172,6 +172,30 @@ public class TaskRequirementTests
         (await service.Get("Ekwav")).Should().BeNull();
     }
 
+    [TestCase("Lotus Atoll")]
+    [TestCase("Lotus Lily Pad Critters")]
+    [TestCase("Tewtil (Hunting)")]
+    [TestCase("Lotum (Hunting)")]
+    public void LotusTasks_NeedFishing10(string name)
+        => new TaskRegistry().GetByName(name).AllRequirements
+            .Should().Contain(r => r.Key == "fishing" && r.Target == 10 && r.Hard);
+
+    /// <summary>The Hunting level is not read from the profile: shown, but it never locks the task.</summary>
+    [Test]
+    public async Task CritterSafari_ShowsHunting15_WithoutLockingAnUnknownLevel()
+    {
+        var safari = new TaskRegistry().Tasks.OfType<MethodTask>()
+            .Where(t => t is CritterSafariTask or CritterSafariBiomeTask).ToList();
+        safari.Should().HaveCount(5);
+        foreach (var task in safari)
+        {
+            var result = await task.ExecuteWithRequirements(Params(Veteran()));
+
+            result.Breakdown.Requirements.Single(r => r.Key == "hunting" && r.Target == 15).Met.Should().BeNull(task.Name);
+            (result.InaccessibleReason ?? "").Should().NotContain("Hunting", task.Name);
+        }
+    }
+
     // ── Dungeons ──
 
     [Test]

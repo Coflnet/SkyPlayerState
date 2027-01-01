@@ -628,6 +628,8 @@ public class TorrhusFishingTask : BaseFishingTask
 }
 public class LotusAtollTask : BaseFishingTask
 {
+    // https://hypixelskyblock.minecraft.wiki/w/Lotus_Atoll
+    protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("fishing", 10)];
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Lotus_Atoll";
     protected override string MethodName => "Lotus Atoll";
     // the Frog Prince's crown jewel (NEU lore: thrown into the Lotus Eater's pond)

@@ -1,6 +1,11 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using AwesomeAssertions;
+using Coflnet.Sky.PlayerState.Models;
+using Microsoft.Extensions.Logging.Abstractions;
 using NUnit.Framework;
 
 namespace Coflnet.Sky.PlayerState.Tasks;
@@ -184,5 +189,140 @@ public class TaskGuidanceTests
             .Where(t => t is not MethodTask && t.Description.Length < MinimumHandWrittenDescription)
             .Select(t => $"{t.Name}: {t.Description}");
         thin.Should().BeEmpty();
+    }
+
+    private static readonly Dictionary<string, long> BladesoulPrices = new()
+    {
+        ["COAL"] = 5, ["ENCHANTED_COAL"] = 800, ["HALLOWED_SKULL"] = 10_000, ["MAGMA_URCHIN"] = 10_000_000, ["RAGNAROCK_AXE"] = 500_000_000
+    };
+
+    private const string BladesoulByValue =
+        "You're doing it right when you start collecting: Ragnarock Axe (rare), Magma Urchin (rare), Hallowed Skull. That's what we track for your coins/hour.";
+
+    /// <summary>Regression: the step named the most frequent items (Coal), not the ones making the money.</summary>
+    [Test]
+    public async Task DoingItRightStep_OfAnExecutedTask_NamesTheMostValuableDrops()
+    {
+        var result = await new BladesoulTask().Execute(new TaskParams
+        {
+            TestTime = new DateTime(2025, 7, 24, 17, 0, 0), ExtractedInfo = new ExtractedInfo(),
+            Formatter = new SimpleTaskFormatProvider(), Cache = new(), LocationProfit = [],
+            CleanPrices = BladesoulPrices, BazaarPrices = [], Names = []
+        });
+
+        result.Breakdown.Steps.Select(s => s.Text).Should().Contain(BladesoulByValue);
+    }
+
+    [Test]
+    public async Task DoingItRightStep_OfAPublicEstimate_NamesTheMostValuableDrops()
+    {
+        var registry = new TaskRegistry();
+        var session = new Moq.Mock<global::Cassandra.ISession>().Object;
+        var estimator = new TaskEstimator(registry, new TaskAggregateService(session, NullLogger<TaskAggregateService>.Instance),
+            new StatScoreService(null, NullLogger<StatScoreService>.Instance),
+            new TaskActivityService(new Moq.Mock<StackExchange.Redis.IConnectionMultiplexer>().Object, registry,
+                NullLogger<TaskActivityService>.Instance),
+            new CoinValueRegistry(session, NullLogger<CoinValueRegistry>.Instance), NullLogger<TaskEstimator>.Instance);
+
+        var estimates = await estimator.EstimateCommunity(BladesoulPrices.ToDictionary(p => p.Key, p => (double)p.Value), default);
+
+        estimates.Single(e => e.TaskName == "Bladesoul").Steps.Select(s => s.Text).Should().Contain(BladesoulByValue);
+    }
+
+    private static (string, double, double) Drop(string tag, double rate, double coins) => (tag, rate, coins);
+
+    private static List<TaskStep> DoingItRightSteps() =>
+    [
+        new() { Number = 1, Text = "Go.", FromRequiredItem = true },
+        new() { Number = 2, Text = "You're doing it right when you start collecting: Suspicious Scrap. That's what we track for your coins/hour.", OnClick = "/x" }
+    ];
+
+    [Test]
+    public void TopDrops_AreByCoins_WithoutCostsOrCurrencies_AndLeaveTheOriginalAlone()
+    {
+        var steps = DoingItRightSteps();
+
+        var result = TaskStepTexts.WithTopDrops(steps,
+        [
+            Drop("SUSPICIOUS_SCRAP", 900, 1_000), Drop("SHARD_LOTUM", 0.5, 9_000_000), Drop("UMBER_KEY", -3, -5_000_000),
+            Drop("GLACITE_POWDER", 5_000, 99_000_000), Drop(PseudoItems.COPPER, 50, 99_000_000), Drop("SPELL_POWDER", 2, 2_000)
+        ]);
+
+        result[1].Text.Should().Be("You're doing it right when you start collecting: Lotum Shard (rare), Spell Powder, Suspicious Scrap. That's what we track for your coins/hour.");
+        result[1].OnClick.Should().Be("/x");
+        result[0].FromRequiredItem.Should().BeTrue();
+        result.Select(s => s.Number).Should().Equal(1, 2);
+        steps[1].Text.Should().Contain("collecting: Suspicious Scrap.");
+    }
+
+    [Test]
+    public void TopDrops_WithoutADropWorthNaming_OrWithoutTheStep_ChangeNothing()
+    {
+        var texts = DoingItRightSteps().Select(s => s.Text);
+
+        TaskStepTexts.WithTopDrops(DoingItRightSteps(), []).Select(s => s.Text).Should().Equal(texts);
+        TaskStepTexts.WithTopDrops(DoingItRightSteps(), [Drop("COAL", 10, 0)]).Select(s => s.Text).Should().Equal(texts);
+        TaskStepTexts.WithTopDrops([new() { Number = 1, Text = "Go." }], [Drop("COAL", 10, 5)]).Single().Text.Should().Be("Go.");
+    }
+
+    [Test]
+    public void TopDrops_KeepTheFollowingHint_AndSentencesWithOwnFigures()
+    {
+        var lunar = TaskStepTexts.WithTopDrops(new LunarMothTrappingTask().StepsForTest, [Drop("SHARD_LUNAR_MOTH", 12, 5)]);
+        lunar[3].Text.Should().StartWith("You're doing it right when you collect: Lunar Moth Shard. That's what we track for your coins/hour: the traps fill");
+
+        var m7 = TaskStepTexts.WithTopDrops(new M7Task().StepsForTest, [Drop("ESSENCE_WITHER", 100, 5)]);
+        m7.Select(s => s.Text).Should().Equal(new M7Task().StepsForTest.Select(s => s.Text));
+    }
+
+    [Test]
+    public void WarpNeedingATravelScroll_SaysSoOnce_AndKeepsTheClick()
+    {
+        var step = new LapisMiningTask().StepsForTest.Single(s => s.OnClick == "/warp deep");
+
+        step.Text.Should().Be("Type /warp deep to get close. /warp deep needs its Travel Scroll.");
+        TaskStepTexts.WithScrollHints([step]).Single().Text.Should().Be(step.Text);
+        new ObsidianMiningTask().StepsForTest.Should().Contain(s => s.Text.Contains("/warp end needs its Travel Scroll."));
+    }
+
+    [Test]
+    public void WarpAlreadyExplained_OrFree_GetsNoScrollHint()
+    {
+        string.Join(" ", new MithrilMiningTask().StepsForTest.Select(s => s.Text)).Should().Contain("/warp mines needs its Travel Scroll.");
+        TaskStepTexts.WithScrollHints([new() { Text = "Type /warp hub to get close." }]).Single().Text.Should().Be("Type /warp hub to get close.");
+        TaskStepTexts.WithScrollHints([new() { Text = "Type /warp basecamp to get close." }, new() { Text = "Use /warp basecamp once you have consumed the Travel Scroll." }])
+            .Select(s => s.Text).Should().NotContain(t => t.Contains("needs its"));
+    }
+
+    [Test]
+    public void Kuudra_WarpsToTheCrimsonIsle_AndMentionsTheShortcut()
+    {
+        var task = new KuudraT1Task();
+
+        task.EffectiveWarpCommandForTest.Should().Be("/warp isle");
+        task.StepsForTest.Select(s => s.OnClick).Should().Contain("/warp isle").And.NotContain("/warp kuudra");
+        StepText(task).Should().Contain("Forgotten Skull").And.Contain("/warp kuudra is a shortcut");
+        task.StepsForTest.Select(s => s.Number).Should().Equal(Enumerable.Range(1, task.StepsForTest.Count));
+    }
+
+    [Test]
+    public void RedstoneMining_WarpsToTheDeepCaverns()
+    {
+        var task = new RedstoneMiningTask();
+
+        task.WhereForTest.Should().Be("Redstone Caverns");
+        task.EffectiveWarpCommandForTest.Should().Be("/warp deep");
+    }
+
+    [Test]
+    public void Bladesoul_NeedsTheDamageTheWikiNames()
+        => StepText(new BladesoulTask()).Should().Contain("250,000 damage").And.NotContain("1M+");
+
+    [Test]
+    public void HuntingTrap_NamesTheSmallHuntrapOnce()
+    {
+        var text = StepText(new HuntingTrapTask());
+
+        text.Should().Contain("Small Huntrap").And.NotContain("Retia Basica").And.NotContain("Get a Huntrap");
     }
 }

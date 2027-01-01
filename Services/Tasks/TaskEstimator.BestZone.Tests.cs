@@ -124,4 +124,13 @@ public class TaskEstimatorBestZoneTests
         // no coin figure such as "1.6M", "1,681,000,000" or "21 coins" - a zone name like "Mines of Divan" must not trip this
         System.Text.RegularExpressions.Regex.IsMatch(result[1].Text, @"\d+(\.\d+)?\s*[kKmMbB]\b|\d{1,3}(,\d{3})+").Should().BeFalse();
     }
+
+    [Test]
+    public void BestSpotStep_KeepsTheRequiredItemMark()
+    {
+        var result = TaskEstimator.WithBestSpotStep([new() { Number = 1, Text = "Get a rod first.", FromRequiredItem = true }],
+            [new("Forest", 1_500_000, 3)]);
+
+        result[0].FromRequiredItem.Should().BeTrue();
+    }
 }
