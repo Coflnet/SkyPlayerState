@@ -24,11 +24,11 @@ public static class RetiredTasks
         { "Bayou Fishing (Hunting)", "Bayou Fishing" }
     };
 
-    /// <summary>Retired tasks whose stat buckets were made from other stats than their successor's (e.g. the Hunting level).</summary>
-    private static readonly HashSet<string> OtherStatBuckets = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "Ghost (Hunting)", "Bayou Fishing (Hunting)"
-    };
+    /// <summary>
+    /// Retired tasks whose stat buckets were made from other stats than their successor's: hunting gear and level here,
+    /// Combat and Mining level in the successor. The other retired tasks share their successor's stats.
+    /// </summary>
+    private static readonly HashSet<string> OtherStatBuckets = new(StringComparer.OrdinalIgnoreCase) { "Ghost (Hunting)" };
 
     /// <summary>
     /// The stat bucket a stored row counts for. A bucket made from other stats says nothing about the successor's, so the row
