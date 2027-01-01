@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Coflnet.Sky.PlayerState.Tasks.Gear;
 
@@ -7,8 +8,8 @@ namespace Coflnet.Sky.PlayerState.Tasks.Gear;
 /// How a task's NET revenue splits by what drives it, as signed fractions summing to 1 (the community rate is
 /// net of costs, so the shares must be too): Bulk is common drops minus the recipe cost they need (scales with the
 /// bulk factor), Rare the magic find affected drops, Throughput the unitemized coins minus consumed items such as
-/// keys or bait (scales with actions per hour), Fixed the drops no gear stat changes, such as mob and
-/// chest loot. Taken from the merged all-bucket aggregate, so it holds even when the community estimate publishes no drop list (fewer than 3 contributors). Itemized is false without
+/// keys or bait (scales with actions per hour), Fixed the drops taken as the same with every setup, such as mob, chest and
+/// corpse loot. Taken from the merged all-bucket aggregate, so it holds even when the community estimate publishes no drop list (fewer than 3 contributors). Itemized is false without
 /// observed revenue;
 /// NetPositive is false when the aggregate nets nothing or a loss, so no setup can be scaled from it.
 /// </summary>
@@ -50,9 +51,17 @@ public readonly record struct RevenueShares(double Bulk, double Rare, double Thr
             else
                 bulkItems += value;
         }
-        return FromComponents(bulkItems, rareItems, parts.ScaledRareCoins, parts.ScaledResidualCoins,
-            parts.FormulaCost, itemCosts, fixedItems);
+        var fixedPool = FixedPoolCoins(task, aggregate, prices, parts, fixedTags);
+        return FromComponents(bulkItems, rareItems, parts.ScaledRareCoins - fixedPool, parts.ScaledResidualCoins,
+            parts.FormulaCost, itemCosts, fixedItems + fixedPool);
     }
+
+    /// <summary>The part of the rare pool, where expensive drops such as a Shattered Locket are kept, that is fixed loot.</summary>
+    private static double FixedPoolCoins(MethodTask? task, BucketAggregate aggregate, Dictionary<string, double>? prices,
+        TaskEstimator.AggregateRateParts parts, HashSet<string> fixedTags)
+        => fixedTags.Count == 0 ? 0
+            : parts.RareEvidenceScale * TaskEstimator.RarePoolItemCoins(aggregate, prices!, parts.DriftScale, task)
+                .Where(e => fixedTags.Contains(e.Key)).Sum(e => e.Value);
 
     /// <summary>The share math on coin totals (any common time basis); costs are positive numbers.</summary>
     public static RevenueShares FromComponents(double bulkItems, double rareItems, double rarePool, double residualPool,

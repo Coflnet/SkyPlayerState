@@ -205,6 +205,8 @@ public static class GearSetupEstimator
     {
         if (!context.Input.Shares.Itemized)
             assumptions.Add("No drop breakdown is tracked for this task yet, so all revenue is assumed to scale with drop amount.");
+        if (context.Input.Shares.Fixed > 0)
+            assumptions.Add("Mob, chest and corpse loot is taken as the same in every setup; mining faster can still raise some of it.");
         if (context.Model.Kind == GearModelKinds.Fixed)
             assumptions.Add("The multiplier is a fixed research estimate, not derived from stats.");
         if (clamped)

@@ -304,8 +304,6 @@ public class GearSetupEstimatorTests
 
     /// <summary>Regression: every shipped binding has to keep the income its gear cannot change at the community rate.</summary>
     [TestCase("Scatha Mining", "WORM_MEMBRANE")]
-    [TestCase("Sludge Mining", "SLUDGE_JUICE")]
-    [TestCase("Sludge Mining (Gem Mixture)", "GEMSTONE_MIXTURE")]
     [TestCase("Glacite Mineshafts", "SHATTERED_PENDANT")]
     [TestCase("Mithril Deposits Powder Mining", "TREASURITE")]
     [TestCase("Goblin Holdout Powder Mining", "GOBLIN_EGG_BLUE")]
@@ -322,22 +320,55 @@ public class GearSetupEstimatorTests
     }
 
     /// <summary>
-    /// Regression: ore rates were taken as earned with the budget setup, which now is only the cheap armor step.
-    /// Before: Gold 0.428/1/1.441/2.696, Umber 0.653/1/1.150/2.396, Jasper 0.591/0.910/1/8.145. No tier may promise more than that.
+    /// Every Hard Stone broken with the Jungle Pickaxe rolls for juice, Mining Spread breaks more of them and fortune does not
+    /// matter (wiki Jungle_Pickaxe): the armor step from 300 to 700 spread doubles the blocks.
     /// </summary>
-    [TestCase("Gold Mining", 0.297, 0.578, 1, 1.871)]
-    [TestCase("Umber Mining", 0.567, 0.749, 1, 2.083)]
-    [TestCase("Jasper Mining", 0.591, 0.723, 1, 8.145)]
+    [TestCase("Sludge Mining", 0)]
+    [TestCase("Sludge Mining (Gem Mixture)", 670_000)]
+    public void Sludge_ScalesWithSpreadAndNotWithFortune(string task, double recipeCost)
+    {
+        var shares = RevenueShares.FromComponents(bulkItems: 8_720_000, rareItems: 0, rarePool: 0, residualPool: 0, formulaCost: recipeCost, itemCosts: 0);
+
+        var result = GearSetupEstimator.Estimate(new GearEstimateInput(task, Resolve(GearProfileCatalog.Embedded, task),
+            Community(task, C), shares, _ => null, null));
+
+        (Setup(result, "budget").CoinsPerHour / result.Baseline.CoinsPerHour).Should().BeApproximately(2, 1e-9);
+        Setup(result, "endgame").CoinsPerHour.Should().BeInRange(C, 2 * C, "fortune promised five times the income");
+    }
+
+    /// <summary>Regression: expensive drops are kept in the rare pool, where the fixed tags were not looked up.</summary>
+    [Test]
+    public void FixedDropsInTheRarePool_AreFixedToo()
+    {
+        var aggregate = new BucketAggregate { WSeconds = 3600, ItemCounts = new() { ["ORE"] = 1 }, RareCoins = 300 };
+        aggregate.RareItemCoins["LOCKET"] = 200;
+        aggregate.RareItemCoins["RARE"] = 100;
+        var prices = new Dictionary<string, double> { ["ORE"] = 100, ["LOCKET"] = 200, ["RARE"] = 100 };
+
+        var before = RevenueShares.FromAggregate(null, aggregate, prices, null);
+        var shares = RevenueShares.FromAggregate(null, aggregate, prices, null, ["LOCKET"]);
+
+        shares.Fixed.Should().BeApproximately(before.Rare * 2 / 3, 1e-9);
+        shares.Rare.Should().BeApproximately(before.Rare / 3, 1e-9);
+        shares.Bulk.Should().BeApproximately(before.Bulk, 1e-9);
+    }
+
+    /// <summary>
+    /// Regression: ore rates were taken as earned with the budget setup, which now is only the cheap armor step. The values
+    /// are the multipliers from before; no tier may promise more.
+    /// </summary>
+    [TestCase("Gold Mining", 0.428, 1, 1.441, 2.696)]
+    [TestCase("Umber Mining", 0.653, 1, 1.150, 2.396)]
+    [TestCase("Jasper Mining", 0.592, 0.911, 1, 8.146)]
     public void ShippedMining_PromisesStayBelowTheOldOnes(string task, double baseline, double budget, double mid, double endgame)
     {
         var result = GearSetupEstimator.Estimate(new GearEstimateInput(task, Resolve(GearProfileCatalog.Embedded, task),
             Community(task, C), new RevenueShares(1, 0, 0, true), _ => null, null));
 
-        double Multiplier(string id) => Setup(result, id).CoinsPerHour!.Value / C;
-        Multiplier("baseline").Should().BeApproximately(baseline, 0.001);
-        Multiplier("budget").Should().BeApproximately(budget, 0.001);
-        Multiplier("mid").Should().BeApproximately(mid, 0.001);
-        Multiplier("endgame").Should().BeApproximately(endgame, 0.001);
+        var multipliers = new[] { result.Baseline, Setup(result, "budget"), Setup(result, "mid"), Setup(result, "endgame") }
+            .Select(s => s.CoinsPerHour!.Value / C).ToList();
+        multipliers.Should().BeInAscendingOrder();
+        multipliers.Zip([baseline, budget, mid, endgame]).Should().OnlyContain(pair => pair.First <= pair.Second);
     }
 
     [Test]

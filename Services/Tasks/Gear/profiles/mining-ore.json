@@ -1115,12 +1115,9 @@
       "modelOverrides": {
         "blockStrength": 50,
         "instamineFactor": 60,
-        "fortuneStats": [
-          "Mining Fortune",
-          "Block Fortune"
-        ]
+        "fortuneStats": []
       },
-      "fixedDropTags": ["TREASURITE", "SLUDGE_JUICE", "GOBLIN_EGG", "GOBLIN_EGG_GREEN", "GOBLIN_EGG_YELLOW", "GOBLIN_EGG_RED", "GOBLIN_EGG_BLUE", "SYNTHETIC_HEART", "CONTROL_SWITCH", "ELECTRON_TRANSMITTER", "ROBOTRON_REFLECTOR", "FTX_3070", "SUPERLITE_MOTOR"],
+      "fixedDropTags": ["TREASURITE", "GOBLIN_EGG_BLUE"],
       "itemOverrides": {
         "tool": {
           "tag": "JUNGLE_PICKAXE",
@@ -1152,12 +1149,8 @@
       "modelOverrides": {
         "blockStrength": 50,
         "instamineFactor": 60,
-        "fortuneStats": [
-          "Mining Fortune",
-          "Block Fortune"
-        ]
+        "fortuneStats": []
       },
-      "fixedDropTags": ["TREASURITE", "SLUDGE_JUICE", "GOBLIN_EGG", "GOBLIN_EGG_GREEN", "GOBLIN_EGG_YELLOW", "GOBLIN_EGG_RED", "GOBLIN_EGG_BLUE", "SYNTHETIC_HEART", "CONTROL_SWITCH", "ELECTRON_TRANSMITTER", "ROBOTRON_REFLECTOR", "FTX_3070", "SUPERLITE_MOTOR", "GEMSTONE_MIXTURE"],
       "itemOverrides": {
         "tool": {
           "tag": "JUNGLE_PICKAXE",
@@ -1194,7 +1187,7 @@
           "Block Fortune"
         ]
       },
-      "fixedDropTags": ["TREASURITE", "SLUDGE_JUICE", "GOBLIN_EGG", "GOBLIN_EGG_GREEN", "GOBLIN_EGG_YELLOW", "GOBLIN_EGG_RED", "GOBLIN_EGG_BLUE", "SYNTHETIC_HEART", "CONTROL_SWITCH", "ELECTRON_TRANSMITTER", "ROBOTRON_REFLECTOR", "FTX_3070", "SUPERLITE_MOTOR"]
+      "fixedDropTags": ["TREASURITE", "SLUDGE_JUICE"]
     },
     {
       "task": "Goblin Holdout Powder Mining",
@@ -1206,7 +1199,7 @@
           "Block Fortune"
         ]
       },
-      "fixedDropTags": ["TREASURITE", "SLUDGE_JUICE", "GOBLIN_EGG", "GOBLIN_EGG_GREEN", "GOBLIN_EGG_YELLOW", "GOBLIN_EGG_RED", "GOBLIN_EGG_BLUE", "SYNTHETIC_HEART", "CONTROL_SWITCH", "ELECTRON_TRANSMITTER", "ROBOTRON_REFLECTOR", "FTX_3070", "SUPERLITE_MOTOR"]
+      "fixedDropTags": ["SLUDGE_JUICE", "GOBLIN_EGG", "GOBLIN_EGG_GREEN", "GOBLIN_EGG_YELLOW", "GOBLIN_EGG_RED", "GOBLIN_EGG_BLUE"]
     },
     {
       "task": "Precursor City Powder Mining",
@@ -1218,7 +1211,7 @@
           "Block Fortune"
         ]
       },
-      "fixedDropTags": ["TREASURITE", "SLUDGE_JUICE", "GOBLIN_EGG", "GOBLIN_EGG_GREEN", "GOBLIN_EGG_YELLOW", "GOBLIN_EGG_RED", "GOBLIN_EGG_BLUE", "SYNTHETIC_HEART", "CONTROL_SWITCH", "ELECTRON_TRANSMITTER", "ROBOTRON_REFLECTOR", "FTX_3070", "SUPERLITE_MOTOR"]
+      "fixedDropTags": ["TREASURITE", "SLUDGE_JUICE", "SYNTHETIC_HEART", "CONTROL_SWITCH", "ELECTRON_TRANSMITTER", "ROBOTRON_REFLECTOR", "FTX_3070", "SUPERLITE_MOTOR"]
     },
     {
       "task": "Crystal Hollows Powder Mining",
@@ -1230,7 +1223,7 @@
           "Block Fortune"
         ]
       },
-      "fixedDropTags": ["TREASURITE", "SLUDGE_JUICE", "GOBLIN_EGG", "GOBLIN_EGG_GREEN", "GOBLIN_EGG_YELLOW", "GOBLIN_EGG_RED", "GOBLIN_EGG_BLUE", "SYNTHETIC_HEART", "CONTROL_SWITCH", "ELECTRON_TRANSMITTER", "ROBOTRON_REFLECTOR", "FTX_3070", "SUPERLITE_MOTOR"]
+      "fixedDropTags": ["TREASURITE", "SLUDGE_JUICE"]
     },
     {
       "task": "Scatha Mining",
@@ -1377,7 +1370,7 @@
           "Mining Spread": 300
         }
       },
-      "fixedDropTags": ["TREASURITE", "SLUDGE_JUICE", "GOBLIN_EGG", "GOBLIN_EGG_GREEN", "GOBLIN_EGG_YELLOW", "GOBLIN_EGG_RED", "GOBLIN_EGG_BLUE", "SYNTHETIC_HEART", "CONTROL_SWITCH", "ELECTRON_TRANSMITTER", "ROBOTRON_REFLECTOR", "FTX_3070", "SUPERLITE_MOTOR"]
+      "fixedDropTags": ["TREASURITE", "SLUDGE_JUICE"]
     },
     {
       "task": "Glacite Mineshafts",
@@ -1531,7 +1524,7 @@
           "Mining Spread": 300
         }
       },
-      "fixedDropTags": ["SHATTERED_PENDANT", "SKELETON_KEY", "ENCHANTMENT_ICE_COLD_1", "GLACITE_AMALGAMATION"],
+      "fixedDropTags": ["SHATTERED_PENDANT", "SKELETON_KEY", "ENCHANTMENT_ICE_COLD_1", "GLACITE_AMALGAMATION", "GLACITE_JEWEL", "BEJEWELED_HANDLE", "DWARVEN_OS_METALLIC_MINIS", "FROZEN_SCUTE", "GOBLIN_EGG_YELLOW", "UMBER_KEY", "TUNGSTEN_KEY"],
       "rareDropTags": ["SUSPICIOUS_SCRAP"]
     }
   ]

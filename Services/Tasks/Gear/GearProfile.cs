@@ -112,7 +112,10 @@ public record GearBinding
     public Dictionary<string, GearItem>? ItemOverrides { get; init; }
     /// <summary>Drop tags whose revenue scales with the rare factor (magic find) instead of the bulk factor.</summary>
     public List<string>? RareDropTags { get; init; }
-    /// <summary>Drop tags whose revenue is the same with every setup (mob, chest or corpse loot).</summary>
+    /// <summary>
+    /// Tags whose revenue (or cost, such as corpse keys) is taken as the same with every setup: mob, chest and corpse loot.
+    /// A little Sludge Juice mined on the side counts here too; the Sludge tasks scale it with blocks and spread instead.
+    /// </summary>
     public List<string>? FixedDropTags { get; init; }
     /// <summary>Model parameters replacing the profile's ones for this task (e.g. another block hardness).</summary>
     public Dictionary<string, JsonElement>? ModelOverrides { get; init; }
