@@ -36,16 +36,15 @@
     {
       "id": "budget",
       "tier": "budget",
-      "name": "Unstable Dragon armor with Super or Hyper Cleaver (rate of the best floor up to F5)",
+      "name": "Unstable Dragon armor with a Cleaver (Combat XVI, for floors up to F5)",
       "items": [
-        { "slot": "helmet", "tag": "UNSTABLE_DRAGON_HELMET", "name": "Unstable Dragon Helmet", "reason": "Crit Chance and Crit Damage without a floor requirement" },
-        { "slot": "chestplate", "tag": "UNSTABLE_DRAGON_CHESTPLATE", "name": "Unstable Dragon Chestplate", "reason": "Crit Chance and Crit Damage without a floor requirement" },
-        { "slot": "leggings", "tag": "UNSTABLE_DRAGON_LEGGINGS", "name": "Unstable Dragon Leggings", "reason": "Crit Chance and Crit Damage without a floor requirement" },
-        { "slot": "boots", "tag": "UNSTABLE_DRAGON_BOOTS", "name": "Unstable Dragon Boots", "reason": "Crit Chance and Crit Damage without a floor requirement" },
+        { "slot": "helmet", "tag": "UNSTABLE_DRAGON_HELMET", "name": "Unstable Dragon Helmet", "reason": "Crit Chance and Crit Damage without a floor requirement; needs Combat XVI, and Catacombs X as a dungeon item" },
+        { "slot": "chestplate", "tag": "UNSTABLE_DRAGON_CHESTPLATE", "name": "Unstable Dragon Chestplate", "reason": "Crit Chance and Crit Damage without a floor requirement; needs Combat XVI, and Catacombs X as a dungeon item" },
+        { "slot": "leggings", "tag": "UNSTABLE_DRAGON_LEGGINGS", "name": "Unstable Dragon Leggings", "reason": "Crit Chance and Crit Damage without a floor requirement; needs Combat XVI, and Catacombs X as a dungeon item" },
+        { "slot": "boots", "tag": "UNSTABLE_DRAGON_BOOTS", "name": "Unstable Dragon Boots", "reason": "Crit Chance and Crit Damage without a floor requirement; needs Combat XVI, and Catacombs X as a dungeon item" },
         { "slot": "weapon", "tag": "SUPER_CLEAVER", "name": "Super Cleaver", "reason": "Recommended first Berserk sword; becomes Hyper Cleaver after an F3 clear" }
       ],
       "stats": {},
-      "requiredSkillLevels": { "combat": 16 },
       "unlocksTask": "F5",
       "sources": [
         "https://hypixelskyblock.minecraft.wiki/w/Unstable_Dragon_Armor",
@@ -54,14 +53,14 @@
       ],
       "assumptions": [
         "Which floors a setup realistically supports is a progression guide opinion, not a measurement.",
-        "Unstable Dragon armor needs a Combat level to wear; converting it into a dungeon item also needs a Catacombs level.",
+        "Unstable Dragon armor needs Combat XVI; once converted into a dungeon item it also needs Catacombs X.",
         "Super Cleaver upgrades into Hyper Cleaver after an F3 clear. Each floor needs a Catacombs level."
       ]
     },
     {
       "id": "mid",
       "tier": "mid",
-      "name": "Shadow Assassin armor with Hyper Cleaver (after an F5 clear; rate of the best floor up to F6)",
+      "name": "Shadow Assassin armor with Hyper Cleaver (after an F5 clear, for floors up to F6)",
       "items": [
         { "slot": "helmet", "tag": "SHADOW_ASSASSIN_HELMET", "name": "Shadow Assassin Helmet", "reason": "Berserker armor that needs an F5 clear" },
         { "slot": "chestplate", "tag": "SHADOW_ASSASSIN_CHESTPLATE", "name": "Shadow Assassin Chestplate", "reason": "Berserker armor that needs an F5 clear" },
@@ -85,27 +84,77 @@
     {
       "id": "endgame",
       "tier": "endgame",
-      "name": "Necron's armor with Giant's Sword (after an F7 clear; rate of the best floor up to M3)",
+      "name": "Necron's armor, Diamond Necron Head and Terminator",
       "items": [
-        { "slot": "helmet", "tag": "POWER_WITHER_HELMET", "name": "Necron's Helmet", "reason": "Dungeon armor for early Master Mode after a Floor VII clear" },
-        { "slot": "chestplate", "tag": "POWER_WITHER_CHESTPLATE", "name": "Necron's Chestplate", "reason": "Dungeon armor for early Master Mode after a Floor VII clear" },
-        { "slot": "leggings", "tag": "POWER_WITHER_LEGGINGS", "name": "Necron's Leggings", "reason": "Dungeon armor for early Master Mode after a Floor VII clear" },
-        { "slot": "boots", "tag": "POWER_WITHER_BOOTS", "name": "Necron's Boots", "reason": "Dungeon armor for early Master Mode after a Floor VII clear" },
-        { "slot": "weapon", "tag": "GIANTS_SWORD", "name": "Giant's Sword", "reason": "High base damage melee weapon that requires a Floor VI clear" }
+        {
+          "slot": "helmet",
+          "tag": "DIAMOND_NECRON_HEAD",
+          "tradeable": false,
+          "name": "Diamond Necron Head",
+          "reason": "Archer helmet with doubled stats on Floor VII and M7"
+        },
+        {
+          "slot": "chestplate",
+          "tag": "POWER_WITHER_CHESTPLATE",
+          "name": "Necron's Chestplate",
+          "reason": "Necron armor piece for the Wither lord floors"
+        },
+        {
+          "slot": "leggings",
+          "tag": "POWER_WITHER_LEGGINGS",
+          "name": "Necron's Leggings",
+          "reason": "Necron armor piece for the Wither lord floors"
+        },
+        {
+          "slot": "boots",
+          "tag": "POWER_WITHER_BOOTS",
+          "name": "Necron's Boots",
+          "reason": "Necron armor piece for the Wither lord floors"
+        },
+        {
+          "slot": "weapon",
+          "tag": "TERMINATOR",
+          "name": "Terminator",
+          "reason": "Archer weapon for Master Mode; requires Enderman Slayer 7"
+        },
+        {
+          "slot": "support_weapon",
+          "tag": "HYPERION",
+          "name": "Hyperion",
+          "reason": "Wither Impact support for healing and mobility; requires Floor VII completion"
+        },
+        {
+          "slot": "scroll_1",
+          "tag": "IMPLOSION_SCROLL",
+          "name": "Implosion",
+          "reason": "Hyperion ability scroll"
+        },
+        {
+          "slot": "scroll_2",
+          "tag": "SHADOW_WARP_SCROLL",
+          "name": "Shadow Warp",
+          "reason": "Hyperion ability scroll"
+        },
+        {
+          "slot": "scroll_3",
+          "tag": "WITHER_SHIELD_SCROLL",
+          "name": "Wither Shield",
+          "reason": "Hyperion ability scroll"
+        }
       ],
       "stats": {},
-      "unlocksTask": "M3",
+      "unlocksTask": "M7",
       "sources": [
         "https://www.youtube.com/watch?v=zpxxPsxficc",
         "https://www.youtube.com/watch?v=XFhs_W60c60",
-        "https://hypixelskyblock.minecraft.wiki/w/Giant_Cleaver",
-        "https://hypixelskyblock.minecraft.wiki/w/Tutorial:Catacombs_Guide"
+        "https://hypixelskyblock.minecraft.wiki/w/Hyperion",
+        "https://hypixelskyblock.minecraft.wiki/w/Terminator"
       ],
       "assumptions": [
         "Which floors a setup realistically supports is a progression guide opinion, not a measurement.",
-        "Master Mode unlocks after the final normal floor and each master floor needs a high Catacombs level.",
-        "Class changes the weapon needed; this setup follows the berserker path.",
-        "Necron’s armor requires a Floor VII clear. For a first F7, keep Shadow Assassin armor and consider Giant Cleaver, available from Ophelia after an F6 clear."
+        "Hyperion requires a Floor VII clear. Dungeonized Terminator has Catacombs and Enderman Slayer requirements.",
+        "Diamond Necron Head is earned through the Floor VII boss collection and its doubled stats apply on F7 and M7. Use the matching head on other floors.",
+        "Gear alone does not clear the hardest floors; skill and a good party matter just as much."
       ]
     }
   ],
