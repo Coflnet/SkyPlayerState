@@ -7,7 +7,8 @@ using Coflnet.Sky.PlayerState.Tasks.Gear;
 namespace Coflnet.Sky.PlayerState.Services.Gear;
 
 /// <summary>
-/// The gear category of a task: the id of the gear profile bound to it (farming, mining-gem, ...). Depends on
+/// The gear category of a task: the id of the gear profile bound to it (farming, mining-gem, ...), or the category that
+/// profile shares with another one. Depends on
 /// <see cref="GearProfileCatalog"/> and the profile json files on purpose: WP2 keeps the catalog, the profiles and their
 /// task bindings (the curated "researched, not yet measured" fallback) and only deletes the modelled rate parts.
 /// </summary>
@@ -19,15 +20,26 @@ public static class GearCategories
         "Combat", "Slayer", "Mob Farming", "Dungeon", "Kuudra"
     };
 
+    /// <summary>
+    /// Profiles that only suggest other gear for some tasks of an existing category. Gear models are stored and compared per
+    /// category, so their tasks must keep it.
+    /// </summary>
+    private static readonly Dictionary<string, string> SharedCategories = new(StringComparer.Ordinal)
+    {
+        ["dungeon-early"] = GearModifierTable.Dungeon
+    };
+
     private static readonly Lazy<HashSet<string>> CombatTasks = new(LoadCombatTasks);
     private static readonly Lazy<Dictionary<string, IReadOnlyCollection<string>>> TaskLocations = new(LoadLocations);
 
-    /// <summary>The bound profile's id, <see cref="GearModifierTable.Other"/> for unbound tasks, null without a task.</summary>
+    /// <summary>The bound profile's category (usually its id), <see cref="GearModifierTable.Other"/> for unbound tasks, null without a task.</summary>
     public static string? ForTask(string? task)
     {
         if (string.IsNullOrEmpty(task))
             return null;
-        return GearProfileCatalog.Embedded.TryGet(task, out var bound) ? bound.Profile.Id : GearModifierTable.Other;
+        if (!GearProfileCatalog.Embedded.TryGet(task, out var bound))
+            return GearModifierTable.Other;
+        return SharedCategories.GetValueOrDefault(bound.Profile.Id, bound.Profile.Id);
     }
 
     /// <summary>

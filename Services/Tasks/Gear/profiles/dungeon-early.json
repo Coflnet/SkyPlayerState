@@ -1,0 +1,123 @@
+{
+  "id": "dungeon-early",
+  "name": "Catacombs floors before the first F5 clear",
+  "anchor": "baseline",
+  "researchedAt": "2027-01-01",
+  "sources": [
+    "https://hypixelskyblock.minecraft.wiki/w/Catacombs",
+    "https://hypixelskyblock.minecraft.wiki/w/Tutorial:Catacombs_Guide",
+    "https://api.hypixel.net/v2/resources/skyblock/items"
+  ],
+  "model": { "kind": "tierUnlock" },
+  "tiers": ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "M1", "M2", "M3", "M4", "M5", "M6", "M7"],
+  "modelConfidence": "medium",
+  "baseline": {
+    "id": "baseline",
+    "name": "Mercenary armor with Super Cleaver",
+    "items": [
+      { "slot": "helmet", "tag": "MERCENARY_HELMET", "name": "Mercenary Helmet", "reason": "Starter combat armor with no dungeon floor completion requirement" },
+      { "slot": "chestplate", "tag": "MERCENARY_CHESTPLATE", "name": "Mercenary Chestplate", "reason": "Starter combat armor with no dungeon floor completion requirement" },
+      { "slot": "leggings", "tag": "MERCENARY_LEGGINGS", "name": "Mercenary Leggings", "reason": "Starter combat armor with no dungeon floor completion requirement" },
+      { "slot": "boots", "tag": "MERCENARY_BOOTS", "name": "Mercenary Boots", "reason": "Starter combat armor with no dungeon floor completion requirement" },
+      { "slot": "weapon", "tag": "SUPER_CLEAVER", "name": "Super Cleaver", "reason": "Starter Dungeon sword with area damage and no floor completion requirement" }
+    ],
+    "stats": {},
+    "assumptions": [
+      "Mercenary armor has an early Combat requirement. Ophelia sells Super Cleaver for coins and a Cleaver.",
+      "Aspect of the End remains an optional mobility tool. The rates come from community runs."
+    ],
+    "sources": [
+      "https://hypixelskyblock.minecraft.wiki/w/Super_Cleaver",
+      "https://hypixelskyblock.minecraft.wiki/w/Mercenary_Armor",
+      "https://hypixelskyblock.minecraft.wiki/w/Tutorial:Catacombs_Guide"
+    ]
+  },
+  "setups": [
+    {
+      "id": "budget",
+      "tier": "budget",
+      "name": "Unstable Dragon armor with Super or Hyper Cleaver (rate of the best floor up to F5)",
+      "items": [
+        { "slot": "helmet", "tag": "UNSTABLE_DRAGON_HELMET", "name": "Unstable Dragon Helmet", "reason": "Crit Chance and Crit Damage without a floor requirement" },
+        { "slot": "chestplate", "tag": "UNSTABLE_DRAGON_CHESTPLATE", "name": "Unstable Dragon Chestplate", "reason": "Crit Chance and Crit Damage without a floor requirement" },
+        { "slot": "leggings", "tag": "UNSTABLE_DRAGON_LEGGINGS", "name": "Unstable Dragon Leggings", "reason": "Crit Chance and Crit Damage without a floor requirement" },
+        { "slot": "boots", "tag": "UNSTABLE_DRAGON_BOOTS", "name": "Unstable Dragon Boots", "reason": "Crit Chance and Crit Damage without a floor requirement" },
+        { "slot": "weapon", "tag": "SUPER_CLEAVER", "name": "Super Cleaver", "reason": "Recommended first Berserk sword; becomes Hyper Cleaver after an F3 clear" }
+      ],
+      "stats": {},
+      "requiredSkillLevels": { "combat": 16 },
+      "unlocksTask": "F5",
+      "sources": [
+        "https://hypixelskyblock.minecraft.wiki/w/Unstable_Dragon_Armor",
+        "https://hypixelskyblock.minecraft.wiki/w/Hyper_Cleaver",
+        "https://hypixelskyblock.minecraft.wiki/w/Tutorial:Catacombs_Guide"
+      ],
+      "assumptions": [
+        "Which floors a setup realistically supports is a progression guide opinion, not a measurement.",
+        "Unstable Dragon armor needs a Combat level to wear; converting it into a dungeon item also needs a Catacombs level.",
+        "Super Cleaver upgrades into Hyper Cleaver after an F3 clear. Each floor needs a Catacombs level."
+      ]
+    },
+    {
+      "id": "mid",
+      "tier": "mid",
+      "name": "Shadow Assassin armor with Hyper Cleaver (after an F5 clear; rate of the best floor up to F6)",
+      "items": [
+        { "slot": "helmet", "tag": "SHADOW_ASSASSIN_HELMET", "name": "Shadow Assassin Helmet", "reason": "Berserker armor that needs an F5 clear" },
+        { "slot": "chestplate", "tag": "SHADOW_ASSASSIN_CHESTPLATE", "name": "Shadow Assassin Chestplate", "reason": "Berserker armor that needs an F5 clear" },
+        { "slot": "leggings", "tag": "SHADOW_ASSASSIN_LEGGINGS", "name": "Shadow Assassin Leggings", "reason": "Berserker armor that needs an F5 clear" },
+        { "slot": "boots", "tag": "SHADOW_ASSASSIN_BOOTS", "name": "Shadow Assassin Boots", "reason": "Berserker armor that needs an F5 clear" },
+        { "slot": "weapon", "tag": "HYPER_CLEAVER", "name": "Hyper Cleaver", "reason": "Berserk sword that Ophelia sells after an F3 clear" }
+      ],
+      "stats": {},
+      "unlocksTask": "F6",
+      "sources": [
+        "https://www.youtube.com/watch?v=zpxxPsxficc",
+        "https://hypixelskyblock.minecraft.wiki/w/Hyper_Cleaver",
+        "https://hypixelskyblock.minecraft.wiki/w/Tutorial:Catacombs_Guide"
+      ],
+      "assumptions": [
+        "Which floors a setup realistically supports is a progression guide opinion, not a measurement.",
+        "Shadow Assassin armor requires an F5 clear, Hyper Cleaver an F3 clear.",
+        "Each floor needs a Catacombs level; the higher floors need a high level."
+      ]
+    },
+    {
+      "id": "endgame",
+      "tier": "endgame",
+      "name": "Necron's armor with Giant's Sword (after an F7 clear; rate of the best floor up to M3)",
+      "items": [
+        { "slot": "helmet", "tag": "POWER_WITHER_HELMET", "name": "Necron's Helmet", "reason": "Dungeon armor for early Master Mode after a Floor VII clear" },
+        { "slot": "chestplate", "tag": "POWER_WITHER_CHESTPLATE", "name": "Necron's Chestplate", "reason": "Dungeon armor for early Master Mode after a Floor VII clear" },
+        { "slot": "leggings", "tag": "POWER_WITHER_LEGGINGS", "name": "Necron's Leggings", "reason": "Dungeon armor for early Master Mode after a Floor VII clear" },
+        { "slot": "boots", "tag": "POWER_WITHER_BOOTS", "name": "Necron's Boots", "reason": "Dungeon armor for early Master Mode after a Floor VII clear" },
+        { "slot": "weapon", "tag": "GIANTS_SWORD", "name": "Giant's Sword", "reason": "High base damage melee weapon that requires a Floor VI clear" }
+      ],
+      "stats": {},
+      "unlocksTask": "M3",
+      "sources": [
+        "https://www.youtube.com/watch?v=zpxxPsxficc",
+        "https://www.youtube.com/watch?v=XFhs_W60c60",
+        "https://hypixelskyblock.minecraft.wiki/w/Giant_Cleaver",
+        "https://hypixelskyblock.minecraft.wiki/w/Tutorial:Catacombs_Guide"
+      ],
+      "assumptions": [
+        "Which floors a setup realistically supports is a progression guide opinion, not a measurement.",
+        "Master Mode unlocks after the final normal floor and each master floor needs a high Catacombs level.",
+        "Class changes the weapon needed; this setup follows the berserker path.",
+        "Necron’s armor requires a Floor VII clear. For a first F7, keep Shadow Assassin armor and consider Giant Cleaver, available from Ophelia after an F6 clear."
+      ]
+    }
+  ],
+  "bindings": [
+    { "task": "F1" },
+    { "task": "F2" },
+    { "task": "F3" },
+    {
+      "task": "F4",
+      "itemOverrides": {
+        "budget:weapon": { "tag": "HYPER_CLEAVER", "name": "Hyper Cleaver", "reason": "Berserk sword that Ophelia sells after an F3 clear" }
+      }
+    }
+  ]
+}
