@@ -676,9 +676,10 @@ public class TaskAggregateService
         var taskName = RetiredTasks.Current(row.TaskName);
         if (TaskDataResets.IsBeforeReset(taskName, row.DayBucket))
             return;
-        var key = (taskName, (byte)row.Bucket);
+        var bucket = RetiredTasks.BucketOf(row.TaskName, row.Bucket);
+        var key = (taskName, bucket);
         if (!merged.TryGetValue(key, out var agg))
-            merged[key] = agg = new BucketAggregate { TaskName = taskName, Bucket = (byte)row.Bucket };
+            merged[key] = agg = new BucketAggregate { TaskName = taskName, Bucket = bucket };
         AddRow(agg, row, weight);
     }
 

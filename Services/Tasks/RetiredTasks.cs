@@ -24,6 +24,19 @@ public static class RetiredTasks
         { "Bayou Fishing (Hunting)", "Bayou Fishing" }
     };
 
+    /// <summary>Retired tasks whose stat buckets were made from other stats than their successor's (e.g. the Hunting level).</summary>
+    private static readonly HashSet<string> OtherStatBuckets = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Ghost (Hunting)", "Bayou Fishing (Hunting)"
+    };
+
+    /// <summary>
+    /// The stat bucket a stored row counts for. A bucket made from other stats says nothing about the successor's, so the row
+    /// only counts for the successor's overall rate.
+    /// </summary>
+    public static byte BucketOf(string task, int bucket)
+        => OtherStatBuckets.Contains(task) ? StatScoreService.UnknownBucket : (byte)bucket;
+
     /// <summary>The name <paramref name="task"/> is stored and read under now: its successor when it was retired, else itself.</summary>
     public static string Current(string task)
         => task != null && Successors.TryGetValue(task, out var successor) ? successor : task;

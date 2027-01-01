@@ -68,6 +68,20 @@ public class ShardSplitMergeTests
         stats["Bayou Fishing"].CumulativeMinutes.Should().Be(90, "100 minutes from 13 days ago count as 28");
     }
 
+    /// <summary>Hunting stats made the old task's stat buckets, combat stats make the successor's.</summary>
+    [Test]
+    public void StoredRows_OfOtherStatBuckets_OnlyCountForTheOverallRate()
+    {
+        var merged = new Dictionary<(string, byte), BucketAggregate>();
+        foreach (var task in new[] { "Ghost (The Mist)", "Ghost (Hunting)" })
+            TaskAggregateService.MergeDayRow(merged,
+                new() { TaskName = task, DayBucket = DateTime.UtcNow.Date, Bucket = 0, InstanceId = "test", WSeconds = 3600 }, 1);
+
+        merged[("Ghost (The Mist)", 0)].WSeconds.Should().Be(3600);
+        merged[("Ghost (The Mist)", StatScoreService.UnknownBucket)].WSeconds.Should().Be(3600);
+        TaskEstimator.MergeBuckets(merged, "Ghost (The Mist)").WSeconds.Should().Be(7200);
+    }
+
     private static TaskPlayerStatRow Row(string task, double minutes, int daysAgo)
         => new() { TaskName = task, CumulativeMinutes = minutes, LastFold = DateTime.UtcNow.AddDays(-daysAgo) };
 
