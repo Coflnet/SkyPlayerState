@@ -142,7 +142,8 @@ public class GearSetupInvestmentSource : IInvestmentSource
         if (!catalog.TryGet(target.TaskName, out var bound))
             return null;
         var profile = GearBindingResolver.Resolve(bound.Profile, bound.Binding);
-        return StatUpgradeModel.For(profile, PlayerRevenueShares.From(target.Estimate, bound.Binding.RareDropTags));
+        return StatUpgradeModel.For(profile, PlayerRevenueShares.From(target.Estimate, bound.Binding.RareDropTags,
+            bound.Binding.FixedDropTags));
     }
 
     /// <summary>The player's stats and their model for one task.</summary>

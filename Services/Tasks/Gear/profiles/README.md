@@ -48,7 +48,8 @@ When researching builds, search community guides for the activity, progression l
       "task": "Wheat Farming",
       "itemOverrides": { "tool": { "tag": "...", "name": "...", "reason": "..." },  // every setup
                          "endgame:tool": { "tag": "...", "name": "...", "reason": "..." } }, // one setup, wins
-      "rareDropTags": ["ITEM_TAG"],   // drops that scale with magic find instead of fortune
+      "rareDropTags": ["ITEM_TAG"],   // drops that scale with magic find instead of fortune; without a rareStat: with blocks or actions only
+      "fixedDropTags": ["ITEM_TAG"],  // drops no setup changes (mob, chest or corpse loot), kept at the community rate
       "modelOverrides": { "blockHardness": 50 },
       "statOverrides": { "endgame": { "Farming Fortune": 1500 } }
     }

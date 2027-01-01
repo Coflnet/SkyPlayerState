@@ -103,6 +103,19 @@ public class GearProfileCatalogTests
         setup.Stats["Sea Creature Chance"].Should().Be(20 + 15 + 4 * 2.5 + 4);
     }
 
+    /// <summary>Regression: the lava setups did not declare the fishing level of their armor, so players who cannot wear it got them.</summary>
+    [TestCase("budget", 36, "XXXVI")]
+    [TestCase("mid", 36, "XXXVI")]
+    [TestCase("endgame", 45, "XLV")]
+    public void LavaFishingSetups_DeclareTheFishingLevelOfTheirArmor(string tier, int level, string shown)
+    {
+        var setup = SetupOf(Shipped("Crimson Fishing"), tier);
+
+        setup.RequiredSkillLevels.Should().NotBeNull();
+        setup.RequiredSkillLevels!["fishing"].Should().Be(level);
+        setup.Name.Should().EndWith($"(Fishing {shown})");
+    }
+
     [Test]
     public void EmbeddedProfiles_AllLoadAndPassValidation()
     {
@@ -655,6 +668,15 @@ public class GearProfileCatalogTests
     }
 
     [Test]
+    public void Invalid_FixedDropTag()
+    {
+        var profile = GearFixtures.Mutable(GearFixtures.Fortune);
+        profile["bindings"]![0]!["fixedDropTags"] = new JsonArray("not a tag");
+
+        ErrorsOf(profile).Should().Contain(e => e.Contains("fixedDropTag 'not a tag'"));
+    }
+
+    [Test]
     public void Invalid_OverrideKeysNamingUnknownSetups()
     {
         var profile = GearFixtures.Mutable(GearFixtures.Fortune);
@@ -784,6 +806,32 @@ public class GearProfileCatalogTests
         SetupOf(mithril, "endgame").Items.Single(i => i.Slot == "helmet").ItemTag.Should().Be("DIVAN_HELMET");
         SetupOf(mithril, "endgame").Name.Should().Be("Endgame mining gear");
         mithril.AllSetups().Select(s => s.Stats["Mining Spread"]).Distinct().Should().ContainSingle();
+    }
+
+    /// <summary>Regression: the cheapest mining step bundled a drill, an artifact and a level 100 Bal with the cheap armor.</summary>
+    [TestCase("Gold Mining", "REFINED_MITHRIL_PICKAXE")]
+    [TestCase("Umber Mining", "GEMSTONE_DRILL_4")]
+    [TestCase("Ruby Mining", "GEMSTONE_DRILL_2")]
+    [TestCase("Jasper Mining", "GEMSTONE_DRILL_4")]
+    public void MiningBudget_LeavesTheExpensivePartsToMid(string task, string tool)
+    {
+        var profile = Shipped(task);
+
+        var budget = SetupOf(profile, "budget").Items.Select(i => i.ItemTag).ToList();
+        budget.Should().Contain(tool).And.NotContain("PET_BAL").And.NotContain("HASTE_ARTIFACT");
+        SetupOf(profile, "mid").Items.Should().Contain(i => i.ItemTag == "PET_BAL");
+    }
+
+    /// <summary>Regression: the juice that makes up most of the income only drops from Hard Stone with the Jungle Pickaxe, the drills lose it.</summary>
+    [TestCase("Sludge Mining")]
+    [TestCase("Sludge Mining (Gem Mixture)")]
+    public void SludgeMining_EverySetupUsesTheJunglePickaxe(string task)
+    {
+        var profile = Shipped(task);
+
+        profile.AllSetups().Should().OnlyContain(s => s.Items.Single(i => i.Slot == "tool").ItemTag == "JUNGLE_PICKAXE");
+        // below the 3000 Mining Speed that breaks Hard Stone in one tick, which only the drills reach
+        profile.AllSetups().Should().OnlyContain(s => s.Stats["Mining Speed"] < 3000);
     }
 
     [TestCase("Birch Foraging")]
