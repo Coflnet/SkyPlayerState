@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 using NUnit.Framework;
 
 namespace Coflnet.Sky.PlayerState.Tasks;
@@ -49,6 +51,21 @@ public class ShardSplitMergeTests
     [TestCase("Bayou Fishing")]
     public void MergedTask_ExplainsHowToGetTheShard(string task)
         => string.Join(" ", Registry.GetByName(task).StepsForTest.Select(s => s.Text)).Should().Contain("Charm Chance");
+
+    [Test]
+    public async Task PersonalStats_OfAMergedTask_AreTheLongerHistory()
+    {
+        List<TaskPlayerStatRow> rows =
+        [
+            new() { TaskName = "Ghost (The Mist)", CumulativeMinutes = 5 }, new() { TaskName = "Ghost (Hunting)", CumulativeMinutes = 60 },
+            new() { TaskName = "Bayou Fishing (Hunting)", CumulativeMinutes = 30 }
+        ];
+
+        var stats = await TaskEstimator.LoadPlayerStats(Guid.NewGuid(), _ => Task.FromResult(rows), TimeSpan.FromSeconds(5), NullLogger.Instance);
+
+        stats.Keys.Should().BeEquivalentTo("Ghost (The Mist)", "Bayou Fishing");
+        stats["Ghost (The Mist)"].CumulativeMinutes.Should().Be(60);
+    }
 
     /// <summary>A hotspot catch still is its own task, with a shard too.</summary>
     [Test]

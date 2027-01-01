@@ -264,8 +264,8 @@ public class TaskEstimator
         try
         {
             var rows = await load(playerUuid.ToString("N")).WaitAsync(timeout, cancellationToken);
-            return rows.GroupBy(s => s.TaskName, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            return rows.GroupBy(s => RetiredTasks.Current(s.TaskName), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.MaxBy(s => s.CumulativeMinutes), StringComparer.OrdinalIgnoreCase);
         }
         catch (TimeoutException e)
         {

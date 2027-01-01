@@ -6,7 +6,8 @@ namespace Coflnet.Sky.PlayerState.Tasks;
 /// <summary>
 /// Tasks merged into another task. Their stored aggregate rows (14 day TTL, read over 8 days) and the sessions still
 /// running under the old name at deploy time are folded and read as the successor's, so the successor shows the merged
-/// history at once instead of only its own part of it. Personal stats (task_player_stats) are not merged.
+/// history at once instead of only its own part of it. Personal stats (task_player_stats) are
+/// not summed: the row with more minutes is read.
 /// An entry can be deleted after 8 days (aggregates are read over 8 days) / 14 days (personal stats TTL) after the deploy
 /// that retired the task.
 /// </summary>
