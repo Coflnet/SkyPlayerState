@@ -584,7 +584,7 @@ public class CollectionListener : UpdateListener
     /// <summary>
     /// Coin value moved by one inventory update: every tag's count change times its price, as absolute
     /// values so a gain and a loss in the same update do not cancel out. Priced like
-    /// <see cref="ComputeProfit"/>.
+    /// <see cref="ComputeProfit"/>. Used corpse keys are left out.
     /// </summary>
     internal static long InventoryChangeValue(Dictionary<string, int> before, Dictionary<string, int> after, Dictionary<string, double> cleanPrices)
     {
@@ -592,7 +592,8 @@ public class CollectionListener : UpdateListener
         foreach (var tag in before.Keys.Union(after.Keys))
         {
             var change = (long)after.GetValueOrDefault(tag) - before.GetValueOrDefault(tag);
-            if (change == 0)
+            // a used key only costs: its loot follows, and a period without any gain would be discarded (TaskSessionService)
+            if (change == 0 || change < 0 && CorpseKeyTags.Contains(tag))
                 continue;
             var price = Tasks.PseudoItems.TryGetCoinValue(tag, out var pseudoValue) ? pseudoValue : cleanPrices.GetValueOrDefault(tag);
             value += Math.Abs(change * price);
@@ -765,8 +766,6 @@ public class CollectionListener : UpdateListener
                 // items move between it and the inventory, no loot), we don't want to track items collected -
                 // but the known-uuid set must still learn this view's items regardless (see
                 // RegisterKnownItemUuids's docs), so register before returning.
-                if (IsBazaarWindow(previousInventory))
-                    BookBoughtCorpseKeys(args, mapOfItems, GetLookupItemsByTag(args.msg.Chest));
                 args.GetService<ILogger<CollectionListener>>().LogDebug("Skipping item collection tracking for storage chest {chestName} for player {playerId}", previousInventory.Name, args.currentState.PlayerId);
                 RegisterKnownItemUuids(args.currentState, args.msg.Chest);
                 return;
@@ -812,6 +811,8 @@ public class CollectionListener : UpdateListener
                 if (item.Tag != null)
                     olderViewTags.Add(CountTag(item));
         }
+        // a used key is booked as a cost, so the next one is a gain even while an older view still shows the used one
+        var keysAreUsedHere = CanOnlyBeUsedIn(MineshaftZone, args);
         foreach (var (tag, currentItems) in currentInventory)
         {
             // Huntraps are tools the player places and picks up hours later, not loot (production 2026-10-11:
@@ -824,7 +825,8 @@ public class CollectionListener : UpdateListener
                 // never-seen uuids via the uuid branch below) - but only when it cannot be a mere swap
                 // from somewhere else, see the guards below. Tags present in both views keep the
                 // plain diff logic.
-                if (!allowFirstTimeCounting || previousTags.Contains(tag) || olderViewTags.Contains(tag))
+                var seenBefore = olderViewTags.Contains(tag) && !(keysAreUsedHere && CorpseKeyTags.Contains(tag));
+                if (!allowFirstTimeCounting || previousTags.Contains(tag) || seenBefore)
                     continue;
                 previousItems = new List<Models.Item>();
             }
@@ -1001,22 +1003,6 @@ public class CollectionListener : UpdateListener
             return;
         foreach (var tag in CorpseKeyTags.Where(tag => !currentItems.ContainsKey(tag)))
             BookUsedKeys(args, tag, CountOf(previousItems, tag));
-    }
-
-    /// <summary>
-    /// A key bought on the bazaar inside the shaft and used before the next upload: the view before is the bazaar window, whose
-    /// changes are no loot. Only as many keys as the chat says were just bought, others may have been sold there.
-    /// </summary>
-    private static void BookBoughtCorpseKeys(UpdateArgs args, Dictionary<string, List<Models.Item>> bazaarItems,
-        Dictionary<string, List<Models.Item>> currentItems)
-    {
-        if (!CanOnlyBeUsedIn(MineshaftZone, args))
-            return;
-        foreach (var tag in CorpseKeyTags)
-        {
-            var gone = (int)Math.Max(0, CountOf(bazaarItems, tag) - CountOf(currentItems, tag));
-            BookUsedKeys(args, tag, Tasks.PurchaseDiscount.TakePending(args.currentState.ExtractedInfo, tag, gone, args.msg.ReceivedAt));
-        }
     }
 
     private static void BookUsedKeys(UpdateArgs args, string tag, long used)

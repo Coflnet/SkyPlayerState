@@ -395,7 +395,7 @@ public class TaskEstimator
         if (bestZones.Count > 0)
             steps = WithBestSpotStep(steps, bestZones);
         steps = TaskStepTexts.WithTopDrops(steps,
-            trackedDrops.Select(d => (d.ItemTag, d.RatePerHour, d.ContributionPerHour)));
+            trackedDrops.Select(d => (d.ItemTag, d.RatePerHour, d.ContributionPerHour)), task.DeclaresDrop);
 
         var estimateResult = new TaskEstimate
         {

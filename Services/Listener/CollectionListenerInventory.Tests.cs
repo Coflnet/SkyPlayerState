@@ -2278,7 +2278,7 @@ public class CollectionListenerInventoryTests
     [TestCase("Glacite Mineshafts", "Ender Chest (1/9)", "")]
     [TestCase("Glacite Mineshafts", "", "Ender Chest (1/9)")]
     [TestCase("Glacite Mineshafts", "", "Bazaar Orders")]
-    [TestCase("Glacite Mineshafts", "Bazaar Orders", "", Description = "no purchase known: it may have been sold there")]
+    [TestCase("Glacite Mineshafts", "Bazaar Orders", "", Description = "it may have been sold there")]
     public async Task CorpseKeyStashedOrSold_IsNoCost(string location, string firstView, string secondView)
     {
         var state = StateAt(location);
@@ -2288,18 +2288,28 @@ public class CollectionListenerInventoryTests
         state.ItemsCollectedRecently.Should().NotContainKey("SKELETON_KEY");
     }
 
-    /// <summary>Bought inside the shaft and used before the next upload: only the bought key is a cost, and only once.</summary>
+    /// <summary>A key dropped after the last one was used is loot, though an older view still shows the used key.</summary>
     [Test]
-    public async Task CorpseKeyBoughtOnTheBazaarAndUsedAtOnce_IsBookedAsCost()
+    public async Task CorpseKeyUsedAndAnotherDropped_BalanceOut()
     {
         var state = StateAt("Glacite Mineshafts");
-        var now = DateTime.UtcNow;
-        Tasks.PurchaseDiscount.ApplyChatPurchase(state.ItemsCollectedRecently, state.ExtractedInfo, "SKELETON_KEY", 1, now);
-        await ProcessView(state, Inventory("Bazaar ➜ Skeleton Key", "SKELETON_KEY", 2), now);
-        await ProcessView(state, Inventory("", "SKELETON_KEY", 0), now);
+        foreach (var count in new[] { 1, 0, 1 })
+            await ProcessView(state, Inventory("", "SKELETON_KEY", count));
 
-        state.ItemsCollectedRecently.Should().BeEquivalentTo(new Dictionary<string, int> { { "SKELETON_KEY", -1 } });
-        state.ExtractedInfo.PendingPurchaseDiscounts.Should().BeEmpty("a key dropped next is loot, not the bought one");
+        state.ItemsCollectedRecently.GetValueOrDefault("SKELETON_KEY").Should().Be(0);
+    }
+
+    /// <summary>
+    /// A key above the large change limit must not end the period: with only the cost in it the session would discard it,
+    /// and the corpse's loot would count without the key.
+    /// </summary>
+    [Test]
+    public void UsedCorpseKey_DoesNotEndThePeriod_ADroppedOneDoes()
+    {
+        var prices = new Dictionary<string, double> { ["SKELETON_KEY"] = 41_800_000, ["LOOT"] = 5 };
+
+        CollectionListener.InventoryChangeValue(new(), new() { ["SKELETON_KEY"] = -1, ["LOOT"] = 2 }, prices).Should().Be(10);
+        CollectionListener.InventoryChangeValue(new(), new() { ["SKELETON_KEY"] = 1 }, prices).Should().Be(41_800_000);
     }
 
     /// <summary>"Cactus" is also the name of the decoration BUILDER_CACTUS: the sack message means the crop.</summary>

@@ -826,7 +826,7 @@ public class FlintMiningTask : BaseMiningTask
         new("skill:Mining", 0.7, 60), new("stat:Mining Speed", 0.3, 4000)
     ];
     protected override string HowTo =>
-        "Craft a Flint Shovel (10 Flint + 2 Sticks, needs Flint Collection II) and dig up Gravel blocks in "
+        "Craft a Flint Shovel (10 Flint + 2 Sticks, needs Gravel Collection II) and dig up Gravel blocks in "
         + "the Gravel Mines for guaranteed Flint.";
     protected override double ActionsPerHour => 3000;
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Flint";
@@ -834,7 +834,7 @@ public class FlintMiningTask : BaseMiningTask
     [
         new() { Number = 1, Text = "Type /warp spider to get close.", OnClick = "/warp spider" },
         new() { Number = 2, Text = "Go to the Gravel Mines.", OnClick = WhereWikiUrl },
-        new() { Number = 3, Text = "Craft a Flint Shovel (10 Flint + 2 Sticks, needs Flint Collection II) - it guarantees a Flint drop from every Gravel block you dig.", OnClick = WikiUrl },
+        new() { Number = 3, Text = "Craft a Flint Shovel (10 Flint + 2 Sticks, needs Gravel Collection II) - it guarantees a Flint drop from every Gravel block you dig.", OnClick = WikiUrl },
         new() { Number = 4, Text = "Dig up the Gravel blocks with your Flint Shovel." },
         new() { Number = 5, Text = $"You're doing it right when you collect: {TaskItemNames.ReadableList(["FLINT", "ENCHANTED_FLINT"])}. That's what we track for your coins/hour." },
         new() { Number = 6, Text = "Sell Flint and Enchanted Flint on the Bazaar." },

@@ -182,30 +182,22 @@ public static class PurchaseDiscount
     {
         if (count <= 0 || string.IsNullOrEmpty(tag))
             return count;
-        count -= TakePending(info, tag, count, now);
+        ExpirePending(info, now);
+        if (info.PendingPurchaseDiscounts != null && info.PendingPurchaseDiscounts.TryGetValue(tag, out var pending))
+        {
+            var taken = Math.Min(count, pending);
+            count -= taken;
+            if (pending - taken <= 0)
+                info.PendingPurchaseDiscounts.Remove(tag);
+            else
+                info.PendingPurchaseDiscounts[tag] = pending - taken;
+        }
         if (count > 0 && info.BazaarProductTag == tag && now - info.BazaarProductSeenAt <= ProductPageGuardWindow)
         {
             info.BazaarGuardSkipped += count;
             return 0;
         }
         return count;
-    }
-
-    /// <summary>
-    /// Uses up at most <paramref name="count"/> of the chat purchases of <paramref name="tag"/> that were not seen arriving yet.
-    /// Returns how many there were.
-    /// </summary>
-    internal static int TakePending(ExtractedInfo info, string tag, int count, DateTime now)
-    {
-        ExpirePending(info, now);
-        if (count <= 0 || info.PendingPurchaseDiscounts == null || !info.PendingPurchaseDiscounts.TryGetValue(tag, out var pending))
-            return 0;
-        var taken = Math.Min(count, pending);
-        if (pending == taken)
-            info.PendingPurchaseDiscounts.Remove(tag);
-        else
-            info.PendingPurchaseDiscounts[tag] = pending - taken;
-        return taken;
     }
 
     private static void ExpirePending(ExtractedInfo info, DateTime now)

@@ -605,8 +605,6 @@ public class BirriesHuntingTask : BaseHuntingTask
 /// </summary>
 public class CritterSafariTask : MethodTask
 {
-    // https://hypixelskyblock.minecraft.wiki/w/Critter_Safari
-    protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("hunting", 15)];
     protected override string MethodName => "Critter Safari";
     protected override string Category => "Hunting";
     protected override string ActionUnit => "runs";
@@ -630,7 +628,7 @@ public class CritterSafariTask : MethodTask
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Critter_Safari";
     protected override string HowTo => HuntingText.Steps(
         "Win a Safari Ticket in Miria's contest; better brackets give 40-56 capsules instead of 32.",
-        "Talk to the Safari Manager in Torrhus Canyon to enter.",
+        "Talk to the Safari Manager in Torrhus Canyon to enter (needs Hunting 15).",
         "Spend capsules on the most valuable critters: legendaries are caught 5% of the time, but the 20th throw is guaranteed.",
         "Pick up floor drops for Safari Essence, Hunting XP, shards or quest items.");
     public override string Description =>

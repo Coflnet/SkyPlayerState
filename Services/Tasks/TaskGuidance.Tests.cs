@@ -246,7 +246,7 @@ public class TaskGuidanceTests
         [
             Drop("SUSPICIOUS_SCRAP", 900, 1_000), Drop("SHARD_LOTUM", 0.5, 9_000_000), Drop("UMBER_KEY", -3, -5_000_000),
             Drop("GLACITE_POWDER", 5_000, 99_000_000), Drop(PseudoItems.COPPER, 50, 99_000_000), Drop("SPELL_POWDER", 2, 2_000)
-        ]);
+        ], _ => true);
 
         result[1].Text.Should().Be("You're doing it right when you start collecting: Lotum Shard (rare), Spell Powder, Suspicious Scrap. That's what we track for your coins/hour.");
         result[1].OnClick.Should().Be("/x");
@@ -255,23 +255,36 @@ public class TaskGuidanceTests
         steps[1].Text.Should().Contain("collecting: Suspicious Scrap.");
     }
 
+    /// <summary>Recorded 2027-01-01: players picked up a Vicious III book and another boss's shard during Bladesoul sessions.</summary>
+    [Test]
+    public void TopDrops_LeaveOutWhatTheTaskDoesNotDrop()
+    {
+        var result = TaskStepTexts.WithTopDrops(DoingItRightSteps(),
+        [
+            Drop("MAGMA_URCHIN", 0.7, 9_666_547), Drop("ENCHANTMENT_VICIOUS_3", 0.3, 2_479_313),
+            Drop("SHARD_BARBARIAN_DUKE_X", 2, 531_382), Drop("HALLOWED_SKULL", 12, 391_335)
+        ], new BladesoulTask().DeclaresDrop);
+
+        result[1].Text.Should().Contain("collecting: Magma Urchin (rare), Hallowed Skull.");
+    }
+
     [Test]
     public void TopDrops_WithoutADropWorthNaming_OrWithoutTheStep_ChangeNothing()
     {
         var texts = DoingItRightSteps().Select(s => s.Text);
 
-        TaskStepTexts.WithTopDrops(DoingItRightSteps(), []).Select(s => s.Text).Should().Equal(texts);
-        TaskStepTexts.WithTopDrops(DoingItRightSteps(), [Drop("COAL", 10, 0)]).Select(s => s.Text).Should().Equal(texts);
-        TaskStepTexts.WithTopDrops([new() { Number = 1, Text = "Go." }], [Drop("COAL", 10, 5)]).Single().Text.Should().Be("Go.");
+        TaskStepTexts.WithTopDrops(DoingItRightSteps(), [], _ => true).Select(s => s.Text).Should().Equal(texts);
+        TaskStepTexts.WithTopDrops(DoingItRightSteps(), [Drop("COAL", 10, 0)], _ => true).Select(s => s.Text).Should().Equal(texts);
+        TaskStepTexts.WithTopDrops([new() { Number = 1, Text = "Go." }], [Drop("COAL", 10, 5)], _ => true).Single().Text.Should().Be("Go.");
     }
 
     [Test]
     public void TopDrops_KeepTheFollowingHint_AndSentencesWithOwnFigures()
     {
-        var lunar = TaskStepTexts.WithTopDrops(new LunarMothTrappingTask().StepsForTest, [Drop("SHARD_LUNAR_MOTH", 12, 5)]);
+        var lunar = TaskStepTexts.WithTopDrops(new LunarMothTrappingTask().StepsForTest, [Drop("SHARD_LUNAR_MOTH", 12, 5)], _ => true);
         lunar[3].Text.Should().StartWith("You're doing it right when you collect: Lunar Moth Shard. That's what we track for your coins/hour: the traps fill");
 
-        var m7 = TaskStepTexts.WithTopDrops(new M7Task().StepsForTest, [Drop("ESSENCE_WITHER", 100, 5)]);
+        var m7 = TaskStepTexts.WithTopDrops(new M7Task().StepsForTest, [Drop("ESSENCE_WITHER", 100, 5)], _ => true);
         m7.Select(s => s.Text).Should().Equal(new M7Task().StepsForTest.Select(s => s.Text));
     }
 

@@ -41,12 +41,14 @@ public static class TaskStepTexts
 
     /// <summary>
     /// Names the items making the most coins in the "You're doing it right when" step, instead of the most frequent ones.
-    /// The step stays as it is without a drop worth naming.
+    /// The step stays as it is without a drop worth naming. <paramref name="isOwnDrop"/> leaves out what players only happened
+    /// to collect meanwhile (a Vicious III book at Bladesoul).
     /// </summary>
-    public static List<TaskStep> WithTopDrops(IEnumerable<TaskStep> steps, IEnumerable<(string Tag, double Rate, double Coins)> drops)
+    public static List<TaskStep> WithTopDrops(IEnumerable<TaskStep> steps, IEnumerable<(string Tag, double Rate, double Coins)> drops,
+        Func<string, bool> isOwnDrop)
     {
         var result = Copy(steps);
-        var names = TopDropNames(drops);
+        var names = TopDropNames(drops?.Where(d => d.Tag != null && isOwnDrop(d.Tag)));
         if (names.Length == 0)
             return result;
         foreach (var step in result)
@@ -87,5 +89,5 @@ public static class TaskStepTexts
             .Take(TopDropCount)
             .Select(d => TaskItemNames.Readable(d.Tag) + (d.Rate < 1 ? " (rare)" : "")));
 
-    private static bool IsCollectable(string tag) => tag != null && !PseudoItems.IsPseudo(tag) && !Currencies.Contains(tag);
+    private static bool IsCollectable(string tag) => !PseudoItems.IsPseudo(tag) && !Currencies.Contains(tag);
 }

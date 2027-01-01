@@ -166,7 +166,8 @@ public abstract class ProfitTask
         breakdown.Warp = EffectiveWarpCommand;
         breakdown.Zones = AreaZones.ToList();
         breakdown.Steps = TaskStepTexts.WithTopDrops(StepsForTest,
-            breakdown.Drops?.Select(d => (d.ItemTag, d.RatePerHour, d.ContributionPerHour)));
+            breakdown.Drops?.Select(d => (d.ItemTag, d.RatePerHour, d.ContributionPerHour)),
+            tag => this is not MethodTask method || method.DeclaresDrop(tag));
     }
 
     /// <summary>

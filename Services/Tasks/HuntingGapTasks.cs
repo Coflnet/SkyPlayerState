@@ -358,8 +358,6 @@ internal static class CritterSafariLootShare
 /// </summary>
 public abstract class CritterSafariBiomeTask : MethodTask
 {
-    // https://hypixelskyblock.minecraft.wiki/w/Critter_Safari
-    protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("hunting", 15)];
     protected override string Category => "Hunting";
     protected override string ActionUnit => "catches";
     protected override HashSet<string> Locations => ["Critter Safari"];
@@ -369,7 +367,7 @@ public abstract class CritterSafariBiomeTask : MethodTask
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Critter_Safari";
     protected override string HowTo => HuntingText.Steps(
         "Win a Safari Ticket in Miria's contest; better brackets give tickets with 40, 48 or 56 capsules instead of 32.",
-        "Talk to the Safari Manager in Torrhus Canyon to enter, then walk to the biome.",
+        "Talk to the Safari Manager in Torrhus Canyon to enter (needs Hunting 15), then walk to the biome.",
         "Throw Critter Capsules at the most valuable critters: commons are always caught, uncommons 75%, rares 50%, epics 25% and legendaries 5% of the time, and the 20th throw at a legendary is guaranteed.",
         "Pick up floor drops (marked by string) for Safari Essence, Hunting XP, shards or quest items.",
         "Sell the shards on the bazaar; every critter anyone catches also gives you its shard.",

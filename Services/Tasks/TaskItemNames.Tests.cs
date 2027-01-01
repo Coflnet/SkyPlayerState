@@ -19,6 +19,11 @@ public class TaskItemNamesTests
     [TestCase("SHARD_TORTOISE", "Tortoise Shard")]
     [TestCase("SHARD_KOMODO_DRAGON", "Komodo Dragon Shard")]
     [TestCase("SHARD_SOMETHING_UNMAPPED", "Something Unmapped Shard")]
+    [TestCase("SHATTERED_PENDANT", "Shattered Locket")]
+    [TestCase("LOG:2", "Birch Log")]
+    [TestCase("ENCHANTMENT_SHARPNESS_7", "Sharpness 7")]
+    [TestCase("ENCHANTMENT_ULTIMATE_LEGION_1", "Legion 1")]
+    [TestCase("ENCHANTMENT_ULTIMATE_WISE_5", "Ultimate Wise 5")]
     public void Readable_TurnsATagIntoAName(string tag, string expected)
         => TaskItemNames.Readable(tag).Should().Be(expected);
 
