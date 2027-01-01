@@ -53,19 +53,23 @@ public class ShardSplitMergeTests
         => string.Join(" ", Registry.GetByName(task).StepsForTest.Select(s => s.Text)).Should().Contain("Charm Chance");
 
     [Test]
-    public async Task PersonalStats_OfAMergedTask_AreTheLongerHistory()
+    public async Task PersonalStats_OfAMergedTask_AreTheHistoryThatStillCountsMost()
     {
         List<TaskPlayerStatRow> rows =
         [
-            new() { TaskName = "Ghost (The Mist)", CumulativeMinutes = 5 }, new() { TaskName = "Ghost (Hunting)", CumulativeMinutes = 60 },
-            new() { TaskName = "Bayou Fishing (Hunting)", CumulativeMinutes = 30 }
+            Row("Ghost (The Mist)", 5, 0), Row("Ghost (Hunting)", 60, 1),
+            Row("Bayou Fishing", 90, 0), Row("Bayou Fishing (Hunting)", 100, 13)
         ];
 
         var stats = await TaskEstimator.LoadPlayerStats(Guid.NewGuid(), _ => Task.FromResult(rows), TimeSpan.FromSeconds(5), NullLogger.Instance);
 
         stats.Keys.Should().BeEquivalentTo("Ghost (The Mist)", "Bayou Fishing");
         stats["Ghost (The Mist)"].CumulativeMinutes.Should().Be(60);
+        stats["Bayou Fishing"].CumulativeMinutes.Should().Be(90, "100 minutes from 13 days ago count as 28");
     }
+
+    private static TaskPlayerStatRow Row(string task, double minutes, int daysAgo)
+        => new() { TaskName = task, CumulativeMinutes = minutes, LastFold = DateTime.UtcNow.AddDays(-daysAgo) };
 
     /// <summary>A hotspot catch still is its own task, with a shard too.</summary>
     [Test]
