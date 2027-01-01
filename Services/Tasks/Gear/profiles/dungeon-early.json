@@ -36,7 +36,7 @@
     {
       "id": "budget",
       "tier": "budget",
-      "name": "Unstable Dragon armor with a Cleaver (Combat XVI, for floors up to F5)",
+      "name": "Unstable Dragon armor (Combat XVI, for floors up to F5)",
       "items": [
         { "slot": "helmet", "tag": "UNSTABLE_DRAGON_HELMET", "name": "Unstable Dragon Helmet", "reason": "Crit Chance and Crit Damage without a floor requirement; needs Combat XVI, and Catacombs X as a dungeon item" },
         { "slot": "chestplate", "tag": "UNSTABLE_DRAGON_CHESTPLATE", "name": "Unstable Dragon Chestplate", "reason": "Crit Chance and Crit Damage without a floor requirement; needs Combat XVI, and Catacombs X as a dungeon item" },
