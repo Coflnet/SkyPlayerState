@@ -114,7 +114,8 @@ public static class GearSetupEstimator
     public static double RawMultiplier(RevenueShares shares, RateFactors setup, RateFactors anchor) =>
         shares.Bulk * Ratio(setup.Bulk, anchor.Bulk)
         + shares.Rare * Ratio(setup.Rare, anchor.Rare)
-        + shares.Throughput * Ratio(setup.Throughput, anchor.Throughput);
+        + shares.Throughput * Ratio(setup.Throughput, anchor.Throughput)
+        + shares.Fixed;
 
     private static double Ratio(double value, double anchor) => anchor > 0 ? value / anchor : 1;
 
@@ -204,6 +205,8 @@ public static class GearSetupEstimator
     {
         if (!context.Input.Shares.Itemized)
             assumptions.Add("No drop breakdown is tracked for this task yet, so all revenue is assumed to scale with drop amount.");
+        if (context.Input.Shares.Fixed > 0)
+            assumptions.Add("Mob, chest and corpse loot is taken as the same in every setup; mining faster can still raise some of it.");
         if (context.Model.Kind == GearModelKinds.Fixed)
             assumptions.Add("The multiplier is a fixed research estimate, not derived from stats.");
         if (clamped)

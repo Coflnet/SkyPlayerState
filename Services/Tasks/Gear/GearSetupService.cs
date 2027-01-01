@@ -102,7 +102,7 @@ public class GearSetupService
         {
             var name = TaskEstimator.GetTaskName(task);
             var shares = RevenueShares.FromAggregate(task, TaskEstimator.MergeBuckets(snapshot, name), priceLookup,
-                bound.Binding.RareDropTags);
+                bound.Binding.RareDropTags, bound.Binding.FixedDropTags);
             var input = new GearEstimateInput(name, GearBindingResolver.Resolve(bound.Profile, bound.Binding),
                 community.GetValueOrDefault(name), shares, community.GetValueOrDefault, priceLookup);
             return GearSetupEstimator.Estimate(input);

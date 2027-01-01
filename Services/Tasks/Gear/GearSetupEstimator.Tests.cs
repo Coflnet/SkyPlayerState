@@ -286,6 +286,107 @@ public class GearSetupEstimatorTests
         (TaskEstimator.RateParts(null!, aggregate, prices).Rate).Should().BeApproximately(600, 1e-9);
     }
 
+    /// <summary>Regression: mob and chest loot was scaled with fortune, so better tools promised more of it.</summary>
+    [Test]
+    public void FixedDrops_KeepTheirValueInEverySetup()
+    {
+        var aggregate = new BucketAggregate { WSeconds = 3600, ItemCounts = new() { ["ORE"] = 3, ["MOB_LOOT"] = 7 } };
+        var prices = new Dictionary<string, double> { ["ORE"] = 100, ["MOB_LOOT"] = 100 };
+
+        var mixed = RevenueShares.FromAggregate(null, aggregate, prices, null, ["MOB_LOOT"]);
+        var onlyFixed = RevenueShares.FromAggregate(null, aggregate, prices, null, ["ORE", "MOB_LOOT"]);
+
+        mixed.Fixed.Should().BeApproximately(0.7, 1e-12);
+        var better = new RateFactors(4, 4, 4);
+        GearSetupEstimator.RawMultiplier(mixed, better, RateFactors.Neutral).Should().BeApproximately(0.3 * 4 + 0.7, 1e-12);
+        GearSetupEstimator.RawMultiplier(onlyFixed, better, RateFactors.Neutral).Should().BeApproximately(1, 1e-12);
+    }
+
+    /// <summary>Regression: every shipped binding has to keep the income its gear cannot change at the community rate.</summary>
+    [TestCase("Scatha Mining", "WORM_MEMBRANE")]
+    [TestCase("Glacite Mineshafts", "SHATTERED_PENDANT")]
+    [TestCase("Mithril Deposits Powder Mining", "TREASURITE")]
+    [TestCase("Goblin Holdout Powder Mining", "GOBLIN_EGG_BLUE")]
+    [TestCase("Precursor City Powder Mining", "SYNTHETIC_HEART")]
+    public void ShippedMining_LootThatIgnoresFortuneIsNotScaled(string task, string drop)
+    {
+        var profile = Resolve(GearProfileCatalog.Embedded, task);
+        var aggregate = new BucketAggregate { WSeconds = 3600, ItemCounts = new() { [drop] = 1 } };
+        var shares = RevenueShares.FromAggregate(null, aggregate, new() { [drop] = 100 }, profile.Binding.RareDropTags, profile.Binding.FixedDropTags);
+
+        var result = GearSetupEstimator.Estimate(new GearEstimateInput(task, profile, Community(task, C), shares, _ => null, null));
+
+        result.Setups.Append(result.Baseline).Should().OnlyContain(s => s.CoinsPerHour == C);
+    }
+
+    /// <summary>
+    /// Every Hard Stone broken with the Jungle Pickaxe rolls for juice, Mining Spread breaks more of them and fortune does not
+    /// matter (wiki Jungle_Pickaxe): the armor step from 300 to 700 spread doubles the blocks.
+    /// </summary>
+    [TestCase("Sludge Mining", 0)]
+    [TestCase("Sludge Mining (Gem Mixture)", 670_000)]
+    public void Sludge_ScalesWithSpreadAndNotWithFortune(string task, double recipeCost)
+    {
+        var shares = RevenueShares.FromComponents(bulkItems: 8_720_000, rareItems: 0, rarePool: 0, residualPool: 0, formulaCost: recipeCost, itemCosts: 0);
+
+        var result = GearSetupEstimator.Estimate(new GearEstimateInput(task, Resolve(GearProfileCatalog.Embedded, task),
+            Community(task, C), shares, _ => null, null));
+
+        (Setup(result, "budget").CoinsPerHour / result.Baseline.CoinsPerHour).Should().BeApproximately(2, 1e-9);
+        Setup(result, "endgame").CoinsPerHour.Should().BeInRange(C, 2 * C, "fortune promised five times the income");
+    }
+
+    /// <summary>Regression: expensive drops are kept in the rare pool, where the fixed tags were not looked up.</summary>
+    [Test]
+    public void FixedDropsInTheRarePool_AreFixedToo()
+    {
+        var aggregate = new BucketAggregate { WSeconds = 3600, ItemCounts = new() { ["ORE"] = 1 }, RareCoins = 300 };
+        aggregate.RareItemCoins["LOCKET"] = 200;
+        aggregate.RareItemCoins["RARE"] = 100;
+        var prices = new Dictionary<string, double> { ["ORE"] = 100, ["LOCKET"] = 200, ["RARE"] = 100 };
+
+        var before = RevenueShares.FromAggregate(null, aggregate, prices, null);
+        var shares = RevenueShares.FromAggregate(null, aggregate, prices, null, ["LOCKET"]);
+
+        shares.Fixed.Should().BeApproximately(before.Rare * 2 / 3, 1e-9);
+        shares.Rare.Should().BeApproximately(before.Rare / 3, 1e-9);
+        shares.Bulk.Should().BeApproximately(before.Bulk, 1e-9);
+        RevenueShares.FromAggregate(null, aggregate, prices, null, ["LOCKET", "RARE"]).Rare.Should().BeApproximately(0, 1e-9);
+    }
+
+    /// <summary>Regression: the estimated corpse keys scaled with the blocks mined while the corpse loot they open did not.</summary>
+    [Test]
+    public void EstimatedKeysOfFixedLoot_AreFixedToo()
+    {
+        var task = TaskCatalog.Create().Values.OfType<MethodTask>().Distinct().Single(t => TaskEstimator.GetTaskName(t) == "Glacite Mineshafts");
+        var aggregate = new BucketAggregate { WSeconds = 3600, ItemCounts = new() { ["GLACITE_JEWEL"] = 16 } };
+        var prices = new Dictionary<string, double> { ["GLACITE_JEWEL"] = 100_000, ["UMBER_KEY"] = 500_000, ["TUNGSTEN_KEY"] = 500_000 };
+
+        TaskEstimator.RateParts(task, aggregate, prices).FormulaCost.Should().BeGreaterThan(1_000_000);
+        var shares = RevenueShares.FromAggregate(task, aggregate, prices, null, ["GLACITE_JEWEL", "UMBER_KEY", "TUNGSTEN_KEY"]);
+
+        shares.Fixed.Should().BeApproximately(1, 1e-9);
+        shares.Bulk.Should().BeApproximately(0, 1e-9);
+    }
+
+    /// <summary>
+    /// Regression: ore rates were taken as earned with the budget setup, which now is only the cheap armor step. The values
+    /// are the multipliers from before; no tier may promise more.
+    /// </summary>
+    [TestCase("Gold Mining", 0.428, 1, 1.441, 2.696)]
+    [TestCase("Umber Mining", 0.653, 1, 1.150, 2.396)]
+    [TestCase("Jasper Mining", 0.592, 0.911, 1, 8.146)]
+    public void ShippedMining_PromisesStayBelowTheOldOnes(string task, double baseline, double budget, double mid, double endgame)
+    {
+        var result = GearSetupEstimator.Estimate(new GearEstimateInput(task, Resolve(GearProfileCatalog.Embedded, task),
+            Community(task, C), new RevenueShares(1, 0, 0, true), _ => null, null));
+
+        var multipliers = new[] { result.Baseline, Setup(result, "budget"), Setup(result, "mid"), Setup(result, "endgame") }
+            .Select(s => s.CoinsPerHour!.Value / C).ToList();
+        multipliers.Should().BeInAscendingOrder();
+        multipliers.Zip([baseline, budget, mid, endgame]).Should().OnlyContain(pair => pair.First <= pair.Second);
+    }
+
     [Test]
     public void Shares_WithoutDataOrNetRevenue()
     {
