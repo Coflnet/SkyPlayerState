@@ -6,6 +6,8 @@ embedded file, so a broken or unsourced profile fails CI. Only add profiles that
 dossier: real item tags (checked against NotEnoughUpdates-REPO), real stats, https sources.
 
 One file per activity family, e.g. `farming.json`, `mining-gem.json`, `fishing-water.json`, `kuudra.json`.
+The profile id is also the gear category of its tasks; a second profile for tasks of an existing category (like
+`dungeon-early.json`) must be listed in `GearCategories.SharedCategories`, or their measured gear models are lost.
 
 When researching builds, search community guides for the activity, progression level, and game version. Check the proposed items against the live Hypixel item resource and NEU, including equipment slots, skill requirements and pet variants. Record the guide alongside the mechanics sources on the setup. Use patch notes for changes since a guide was written. Account for conditional bonuses only in activities where they apply.
 

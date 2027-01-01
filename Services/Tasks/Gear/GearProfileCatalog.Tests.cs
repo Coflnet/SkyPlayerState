@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using AwesomeAssertions;
+using Coflnet.Sky.PlayerState.Services.Gear;
 using NUnit.Framework;
 
 namespace Coflnet.Sky.PlayerState.Tasks.Gear;
@@ -28,6 +29,38 @@ public class GearProfileCatalogTests
             .Select(i => i.ItemTag).Should().OnlyContain(tag => tag.StartsWith("MERCENARY_"));
         starter.Items.Single(i => i.Slot == "weapon").ItemTag.Should().Be("SUPER_CLEAVER");
     }
+
+    /// <summary>Regression: F1-F4 suggested Shadow Assassin armor and Livid Dagger first, both need a Floor V clear.</summary>
+    [TestCase("F1", "SUPER_CLEAVER")]
+    [TestCase("F2", "SUPER_CLEAVER")]
+    [TestCase("F3", "SUPER_CLEAVER")]
+    [TestCase("F4", "HYPER_CLEAVER")]
+    public void EarlyDungeonBudget_IsUsableBeforeTheFirstF5Clear(string floor, string weapon)
+    {
+        GearProfileCatalog.Embedded.TryGet(floor, out var bound).Should().BeTrue();
+        var budget = GearBindingResolver.Resolve(bound!.Profile, bound.Binding).Setups.Single(s => s.Tier == "budget");
+
+        budget.Items.Where(i => i.Slot != "weapon").Should().HaveCount(4)
+            .And.OnlyContain(i => i.ItemTag.StartsWith("UNSTABLE_DRAGON_"));
+        budget.Items.Single(i => i.Slot == "weapon").ItemTag.Should().Be(weapon, "Hyper Cleaver needs a Floor III clear");
+        budget.Name.Should().Contain("Super or Hyper Cleaver", "bindings share the name but not the weapon");
+        budget.RequiredSkillLevels.Should().Contain("combat", 16);
+    }
+
+    [TestCase("F1")]
+    [TestCase("F4")]
+    public void EarlyDungeonSetups_NameTheFloorWhoseRateTheyShow(string floor)
+    {
+        foreach (var setup in Shipped(floor).Setups)
+            setup.Name.Should().EndWith($"rate of the best floor up to {setup.UnlocksTask})");
+    }
+
+    /// <summary>A second dungeon profile must not move its floors out of the category their gear models are stored under.</summary>
+    [TestCase("F1")]
+    [TestCase("F4")]
+    [TestCase("F5")]
+    public void DungeonFloors_KeepOneGearCategory(string floor) =>
+        GearCategories.ForTask(floor).Should().Be(GearModifierTable.Dungeon);
 
     [Test]
     public void DungeonEndgame_PairsArcherArmorWithABowAndSupportHyperion()
