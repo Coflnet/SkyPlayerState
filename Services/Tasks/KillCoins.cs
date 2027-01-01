@@ -23,7 +23,7 @@ public static class KillCoins
     /// <summary>The tasks whose periods count kill coins, see the class doc for the choice.</summary>
     internal static readonly IReadOnlyList<MethodTask> Tasks =
     [
-        new GhostMistTask(), new GhostHuntingTask(), new ZealotsFdTask(), new ZealotHuntingTask(),
+        new GhostMistTask(), new ZealotsFdTask(), new ZealotHuntingTask(),
         new RevenantSlayerTask(), new SvenSlayerTask(), new TarantulaSlayerTask(), new TarantulaSlayerCrimsonIsleTask(),
         new T4VoidgloomsTask(), new T4VoidgloomsFdTask(), new BlazeSlayerTask(), new GoldenGhoulTask()
     ];

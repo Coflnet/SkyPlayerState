@@ -16,7 +16,11 @@ public static class RetiredTasks
     {
         // 2026-12-07: lava sea creatures drop shards all the time, so the shard split booked nearly every Jawbus and
         // Thunder session as "(Hunting)" and left plain Crimson Fishing without that loot (see CrimsonFishingTask)
-        { "Crimson Fishing (Hunting)", "Crimson Fishing" }
+        { "Crimson Fishing (Hunting)", "Crimson Fishing" },
+        // 2027-01-01: one activity split by loot luck. Ghosts gave 157 and 152 shards/h in the two tasks, the dearer drop of
+        // a period decided; in the Bayou a period without a shard was the other task at the same catch rate
+        { "Ghost (Hunting)", "Ghost (The Mist)" },
+        { "Bayou Fishing (Hunting)", "Bayou Fishing" }
     };
 
     /// <summary>The name <paramref name="task"/> is stored and read under now: its successor when it was retired, else itself.</summary>

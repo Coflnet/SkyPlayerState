@@ -184,22 +184,6 @@ public class BezalHuntingTask : BaseHuntingTask
     public override string Description =>
         "Capture Bezals, the blazes that float in the rooms of the Stronghold on the Crimson Isle, for their shard. They also drop Blaze Rods and sometimes Bezos. You need a Huntaxe and a Pocket Black Hole, or a Salt.";
 }
-public class GhostHuntingTask : BaseHuntingTask
-{
-    protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Ghost";
-    protected override string MethodName => "Ghost (Hunting)";
-    // GHOST_COIN is not an item (Ghosts have a 0.01% chance to drop 1M raw coins); the sellable drop is the shard.
-    protected override HashSet<string> Locations => ["Dwarven Mines", "The Mist"];
-    protected override HashSet<string> DetectionItems => ["SHARD_GHOST"];
-    protected override List<MethodDrop> FormulaDrops => [new("SHARD_GHOST", 50)];
-    protected override string HowTo => HuntingText.Steps(
-        "Go to The Mist in the Dwarven Mines.",
-        "Keep your distance: their damage doubles within one block.",
-        "Bring one to low health and capture it with a Pocket Black Hole.",
-        "Leave a Huntrap in The Mist for passive shards.");
-    public override string Description =>
-        "Capture Ghosts in The Mist in the Dwarven Mines for their shard. Ghosts are invisible charged creepers with a strong area attack, and they rarely drop Volta, Sorrow or Plasma. You need a Huntaxe and a Pocket Black Hole, or a Salt.";
-}
 public class FlamingSpiderHuntingTask : BaseHuntingTask
 {
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Flaming_Spider";

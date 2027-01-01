@@ -137,7 +137,7 @@ public class OptimalToolTests
             .Where(s => s.Category == "Slayer").Select(s => s.MethodName).ToList();
 
         slayers.Should().HaveCountGreaterThan(3).And.OnlyContain(name => GearCategories.IsCombatTask(name));
-        foreach (var task in new[] { "Zealots (FD)", "Mage Outlaw", "Diana", "Zealot (Hunting)", "Ghost (Hunting)", "Crimson Isle Mobs" })
+        foreach (var task in new[] { "Zealots (FD)", "Mage Outlaw", "Diana", "Zealot (Hunting)", "Ghost (The Mist)", "Crimson Isle Mobs" })
             GearCategories.IsCombatTask(task).Should().BeTrue(task);
         foreach (var task in new[] { "Lunar Moth Trapping", "Pest (Hunting)", "Hunting Trap", "Galatea Contests", "Flint Mining", "Wheat Farming", "Not A Task" })
             GearCategories.IsCombatTask(task).Should().BeFalse(task);

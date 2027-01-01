@@ -438,13 +438,6 @@
       "modelOverrides": {
         "bulkFrom": "creatures"
       }
-    },
-    {
-      "task": "Bayou Fishing (Hunting)",
-      "modelOverrides": {
-        "bulkFrom": "creatures",
-        "fishingSpeedCap": 200
-      }
     }
   ]
 }

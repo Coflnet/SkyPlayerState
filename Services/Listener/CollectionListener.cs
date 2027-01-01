@@ -2102,7 +2102,8 @@ public class CollectionListener : UpdateListener
         PeriodUnclassifiedCounter.Inc();
         // "Unknown" includes login, stale locations and parse failures after scoreboard glyph changes.
         var island = flush.Location == UnknownLocation ? "no_location" : Tasks.TaskSessionService.IslandOfZone(flush.Location) ?? "unknown";
-        var seconds = Math.Max(0, (flush.EndTime - flush.StartTime).TotalSeconds);
+        // no session runs longer; one with a start from 91 days ago added 2,188 h to the Lotus Atoll (2026-12-31)
+        var seconds = Math.Clamp((flush.EndTime - flush.StartTime).TotalSeconds, 0, TimeSpan.FromMinutes(Tasks.TaskSessionService.MaxSessionMinutes).TotalSeconds);
         PeriodUnclassifiedSecondsCounter.WithLabels(island).Inc(seconds);
         if (prices == null || flush.ItemsCollected == null)
             return;

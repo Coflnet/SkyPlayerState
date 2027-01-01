@@ -26,6 +26,7 @@ public class TaskPeriodFolder
     private readonly Services.Gear.IGearObservationSink gearObservations;
     private readonly UndeclaredDropLog undeclaredLog;
     private readonly SkyblockEventClock eventClock;
+    private readonly CraftRecipeCache craftRecipes;
     /// <summary>Numeric item id of a tag, 0 when unknown; transactions only carry the id.</summary>
     private readonly Func<string, long> idOfTag;
 
@@ -37,8 +38,9 @@ public class TaskPeriodFolder
     public TaskPeriodFolder(TaskAggregateService aggregates, StatScoreService statScore, TaskRegistry registry,
         CoinValueRegistry coinValues, ITransactionService transactions, ILogger<TaskPeriodFolder> logger,
         Services.Gear.IGearObservationSink gearObservations = null, SkyblockEventClock eventClock = null,
-        Core.ItemDetails itemDetails = null)
+        Core.ItemDetails itemDetails = null, CraftRecipeCache craftRecipes = null)
     {
+        this.craftRecipes = craftRecipes;
         idOfTag = itemDetails == null ? _ => 0 : tag => ItemIdWithoutFallback(itemDetails, tag);
         this.gearObservations = gearObservations;
         this.eventClock = eventClock;
@@ -166,7 +168,9 @@ public class TaskPeriodFolder
 
             // subtract items received from other players / market during the window
             var received = await ReceivedItems(period);
-            var owned = SubtractReceived(FilterOwnedItems(period.ItemsCollected, methodTask), received, idOfTag, span);
+            var gathered = craftRecipes == null ? period.ItemsCollected
+                : CraftedGains.Without(period.ItemsCollected, methodTask, craftRecipes.Get);
+            var owned = SubtractReceived(FilterOwnedItems(gathered, methodTask), received, idOfTag, span);
             if (owned.Count == 0)
             {
                 span?.SetTag("dropped", "no_owned_items");

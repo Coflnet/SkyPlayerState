@@ -48,6 +48,18 @@ public class SourceRestrictedLootTests
         TaskEstimator.BuildRareDrops(Task("Fig Foraging"), agg, prices).Select(d => d.ItemTag).Should().NotContain("FLEXBONE");
     }
 
+    // ── Jungle Key: one per Key Guardian, spent for a Crystal Nucleus run (wiki Key_Guardian) ──
+
+    [TestCase("Thyst Mining", false)]
+    [TestCase("Jungle Powder Mining", false)]
+    [TestCase("Key Guardian", true)]
+    public void JungleKey_IsOnlyKeptWhereItDrops(string taskName, bool kept)
+    {
+        var items = new Dictionary<string, int> { ["FLAWED_AMETHYST_GEM"] = 100, ["JUNGLE_KEY"] = 3 };
+
+        TaskPeriodFolder.FilterOwnedItems(items, Task(taskName)).ContainsKey("JUNGLE_KEY").Should().Be(kept);
+    }
+
     // ── Crystal Fragment: Zealots, End Stone Protector, dragon crystals (wiki) - not Obsidian Defenders, Seers, Bruisers ──
 
     [TestCase("Obsidian Defender (Hunting)")]

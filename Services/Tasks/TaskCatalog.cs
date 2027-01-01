@@ -52,7 +52,7 @@ internal static class TaskCatalog
         typeof(OasisFishingHuntingTask),    // real activity is Tomb Floodway shard fishing, mislabeled as Oasis
         typeof(CinderbatTask),              // Galatea zones were wrong (it lives on the Crimson Isle); superseded by CinderbatHuntingTask (HuntingGapTasks.cs)
         typeof(XyzMobTask),                 // duplicate of XyzHuntingTask; wrong location (Exe mob is on Crimson Isle)
-        typeof(GhostMobTask),               // duplicate of GhostHuntingTask; GHOST_COIN is not a real item id
+        typeof(GhostMobTask),               // duplicate of GhostMistTask; GHOST_COIN is not a real item id
         typeof(SludgeMiningCoalTask),       // fabricated "coal from sludge" variant; sludge is a Crystal Hollows grind
         // FigTask (the old fabricated FIG/ENCHANTED_FIG-tagged Garden crop) deleted 2026-09 -
         // superseded by FigForagingTask (ForagingTasks.cs), Fig is a Galatea foraging tree, not a
@@ -126,8 +126,7 @@ internal static class TaskCatalog
 
         // Fishing tasks (hunting)
         // tasks.Add<PiscaryFishingHuntingTask>();  // deactivated: fabricated "Piscary" location
-        tasks.Add<BayouFishingHuntingTask>();
-        // tasks.Add<BayouHotspotFishingHuntingTask>(); // unregistered: see IntentionallyUnregistered (never wins against Bayou Fishing (Hunting))
+        // tasks.Add<BayouHotspotFishingHuntingTask>(); // unregistered: see IntentionallyUnregistered (never wins against Bayou Fishing)
         // tasks.Add<SpookyFishingHuntingTask>();   // deactivated: conflates Spooky fishing with shard hunting
         // tasks.Add<WinterFishingHuntingTask>();   // deactivated: shard hunting impossible at Jerry's Workshop
         // tasks.Add<QuarryFishingHuntingTask>();   // deactivated: see QuarryFishingTask
@@ -191,7 +190,7 @@ internal static class TaskCatalog
         tasks.Add<AutomatonTask>();
         tasks.Add<KeyGuardianTask>();
         // tasks.Add<XyzMobTask>();         // deactivated: duplicate of XyzHuntingTask, wrong location
-        // tasks.Add<GhostMobTask>();       // deactivated: duplicate of GhostHuntingTask; GHOST_COIN is not a real item
+        // tasks.Add<GhostMobTask>();       // deactivated: duplicate of GhostMistTask; GHOST_COIN is not a real item
 
         // Mob farm tasks - discovered from unclassified production revenue 2026-09
         tasks.Add<GhostMistTask>();
@@ -222,7 +221,6 @@ internal static class TaskCatalog
         tasks.Add<YogHuntingTask>();
         tasks.Add<FlareHuntingTask>();
         tasks.Add<BezalHuntingTask>();
-        tasks.Add<GhostHuntingTask>();
         tasks.Add<FlamingSpiderHuntingTask>();
         tasks.Add<ObsidianDefenderHuntingTask>();
         tasks.Add<WitherSpecterHuntingTask>();

@@ -39,7 +39,7 @@ public class TaskPeriodFolderRealizedTests
         }
     }
 
-    private static (TaskPeriodFolder folder, FakeAggregates aggregates) Make()
+    private static (TaskPeriodFolder folder, FakeAggregates aggregates) Make(CraftRecipeCache recipes = null)
     {
         var aggregates = new FakeAggregates();
         var transactions = new Moq.Mock<ITransactionService>();
@@ -48,7 +48,7 @@ public class TaskPeriodFolderRealizedTests
         var folder = new TaskPeriodFolder(aggregates,
             new StatScoreService(null, NullLogger<StatScoreService>.Instance), new TaskRegistry(),
             new CoinValueRegistry(new Moq.Mock<global::Cassandra.ISession>().Object, NullLogger<CoinValueRegistry>.Instance),
-            transactions.Object, NullLogger<TaskPeriodFolder>.Instance);
+            transactions.Object, NullLogger<TaskPeriodFolder>.Instance, craftRecipes: recipes);
         return (folder, aggregates);
     }
 
@@ -68,6 +68,20 @@ public class TaskPeriodFolderRealizedTests
         var (folder, aggregates) = Make();
         await folder.Fold(Session(10, new() { ["X"] = 3 }), new StateObject(), Prices);
         aggregates.Realized.Should().ContainSingle().Which.Should().Be((Player, Task, 3000L));
+    }
+
+    /// <summary>Regression 2026-12: a Fel Rose crafted during the session counted as loot of the task.</summary>
+    [Test]
+    public async Task Folded_LeavesOutItemsCraftedFromOwnStock()
+    {
+        var recipes = new CraftRecipeCache((Func<Task<IEnumerable<Recipe>>>)null);
+        recipes.Add(new Recipe { Tag = "FEL_ROSE", ResultCount = 1, Ingredients = [new("FEL_PEARL", 16), new("GOLEM_POPPY", 3)] });
+        var (folder, aggregates) = Make(recipes);
+        var items = new Dictionary<string, int> { ["X"] = 3, ["FEL_ROSE"] = 1, ["FEL_PEARL"] = -16, ["GOLEM_POPPY"] = -3 };
+
+        await folder.Fold(Session(10, items), new StateObject(), new() { ["X"] = 1000, ["FEL_ROSE"] = 5_000_000 });
+
+        aggregates.Realized.Should().ContainSingle().Which.value.Should().Be(3000);
     }
 
     [Test]

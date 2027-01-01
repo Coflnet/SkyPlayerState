@@ -72,7 +72,7 @@ public class HuntingGapTasksTests
     [TestCase("Yog (Hunting)", "Blazing Volcano")]
     [TestCase("Flaming Spider (Hunting)", "Blazing Volcano")]
     [TestCase("Xyz (Hunting)", "strong weapon")]
-    [TestCase("Ghost (Hunting)", "Ghost Coins")]
+    [TestCase("Ghost (The Mist)", "Ghost Coins")]
     [TestCase("Bruiser (Hunting)", "tank-type")]
     [TestCase("Invisibug (Hunting)", "AoE")]
     [TestCase("Birries (Hunting)", "with a Huntrap")]
@@ -478,7 +478,7 @@ public class HuntingGapTasksTests
     [Test]
     public void FishingHuntingVariants_NameTheirZoneShards()
     {
-        StepText("Bayou Fishing (Hunting)").Should().Contain("Bayou Sludge");
+        StepText("Bayou Fishing").Should().Contain("Bayou Sludge");
         StepText("Crimson Fishing").Should().Contain("Lava Leech");
         StepText("Lotus Atoll").Should().Contain("Net Lotusfish").And.NotContain("fish you catch for Lotusfish");
     }

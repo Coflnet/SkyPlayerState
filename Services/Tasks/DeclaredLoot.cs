@@ -270,7 +270,7 @@ public static class DeclaredLoot
         "BRIMSTONE_HANDLE", "ENCHANTMENT_MAGMARIZER_6"
     };
 
-    /// <summary>Backwater Bayou sea creature and hotspot drops (both Bayou Fishing tasks and the Bayou hotspot).</summary>
+    /// <summary>Backwater Bayou sea creature and hotspot drops (Bayou Fishing and the Bayou hotspot).</summary>
     public static readonly HashSet<string> BayouSeaCreatures = new(SeaCreatures)
     {
         "TITANOBOA_SHED", "TIKI_MASK", "SNAKE_EYES", "TROUBLED_BUBBLE", "BAYOU_WATER_ORB", "MOBY_DUCK", "HOTSPOT_HOOK"
