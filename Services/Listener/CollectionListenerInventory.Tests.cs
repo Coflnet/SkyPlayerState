@@ -2299,6 +2299,18 @@ public class CollectionListenerInventoryTests
         state.ItemsCollectedRecently.GetValueOrDefault("SKELETON_KEY").Should().Be(0);
     }
 
+    /// <summary>After a storage view the used key was not booked, so the next one must not count as a gain either.</summary>
+    [Test]
+    public async Task CorpseKeyGoneAfterAStorageView_IsNeitherCostNorGain()
+    {
+        var state = StateAt("Glacite Mineshafts");
+        await ProcessView(state, Inventory("Ender Chest (1/9)", "SKELETON_KEY", 1));
+        await ProcessView(state, Inventory("", "SKELETON_KEY", 0));
+        await ProcessView(state, Inventory("", "SKELETON_KEY", 1));
+
+        state.ItemsCollectedRecently.Should().NotContainKey("SKELETON_KEY");
+    }
+
     /// <summary>
     /// A key above the large change limit must not end the period: with only the cost in it the session would discard it,
     /// and the corpse's loot would count without the key.

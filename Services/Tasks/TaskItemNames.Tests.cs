@@ -23,6 +23,8 @@ public class TaskItemNamesTests
     [TestCase("LOG:2", "Birch Log")]
     [TestCase("ENCHANTMENT_SHARPNESS_7", "Sharpness 7")]
     [TestCase("ENCHANTMENT_ULTIMATE_LEGION_1", "Legion 1")]
+    [TestCase("ENCHANTMENT_STRONG_MANA_1", "Strong Vitality 1")]
+    [TestCase("ENCHANTMENT_MANA_VAMPIRE_4", "Vampiric Vitality 4")]
     [TestCase("ENCHANTMENT_ULTIMATE_WISE_5", "Ultimate Wise 5")]
     public void Readable_TurnsATagIntoAName(string tag, string expected)
         => TaskItemNames.Readable(tag).Should().Be(expected);

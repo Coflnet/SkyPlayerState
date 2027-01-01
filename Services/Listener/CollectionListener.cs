@@ -811,8 +811,6 @@ public class CollectionListener : UpdateListener
                 if (item.Tag != null)
                     olderViewTags.Add(CountTag(item));
         }
-        // a used key is booked as a cost, so the next one is a gain even while an older view still shows the used one
-        var keysAreUsedHere = CanOnlyBeUsedIn(MineshaftZone, args);
         foreach (var (tag, currentItems) in currentInventory)
         {
             // Huntraps are tools the player places and picks up hours later, not loot (production 2026-10-11:
@@ -825,7 +823,7 @@ public class CollectionListener : UpdateListener
                 // never-seen uuids via the uuid branch below) - but only when it cannot be a mere swap
                 // from somewhere else, see the guards below. Tags present in both views keep the
                 // plain diff logic.
-                var seenBefore = olderViewTags.Contains(tag) && !(keysAreUsedHere && CorpseKeyTags.Contains(tag));
+                var seenBefore = olderViewTags.Contains(tag) && !IsNextCorpseKey(args, tag);
                 if (!allowFirstTimeCounting || previousTags.Contains(tag) || seenBefore)
                     continue;
                 previousItems = new List<Models.Item>();
@@ -1005,6 +1003,24 @@ public class CollectionListener : UpdateListener
             BookUsedKeys(args, tag, CountOf(previousItems, tag));
     }
 
+    /// <summary>
+    /// A key that shows up after the last one was booked as used (<see cref="BookLastCorpseKeys"/>) is a gain, even while an
+    /// older view still shows the used one. Without that booking (a storage view in between) it may be the same key.
+    /// </summary>
+    private static bool IsNextCorpseKey(UpdateArgs args, string tag)
+    {
+        if (!CorpseKeyTags.Contains(tag) || !CanOnlyBeUsedIn(MineshaftZone, args))
+            return false;
+        var earlier = args.currentState.RecentViews.SkipLast(1).ToList();
+        var lastWithKey = earlier.FindLastIndex(view => view.Items.Any(i => i.Tag == tag));
+        return lastWithKey >= 0 && lastWithKey + 1 < earlier.Count
+            && IsNoMoveView(earlier[lastWithKey]) && IsNoMoveView(earlier[lastWithKey + 1]);
+    }
+
+    /// <summary>Neither a storage nor a transfer view: nothing was stashed, bought or sold in it.</summary>
+    private static bool IsNoMoveView(Models.ChestView view)
+        => !IsTransferView(view) && (view.Name == null || StorageListener.IsNotStorage(view));
+
     private static void BookUsedKeys(UpdateArgs args, string tag, long used)
     {
         if (used > 0)
@@ -1020,8 +1036,7 @@ public class CollectionListener : UpdateListener
         var info = args.currentState.ExtractedInfo;
         var current = args.msg.Chest;
         return Tasks.SkyblockZones.Canonical(info.CurrentLocation) == zone
-            && !IsTransferView(current)
-            && (current.Name == null || StorageListener.IsNotStorage(current))
+            && IsNoMoveView(current)
             && !IsLocationStale(info, UpdateClock.Now(args));
     }
 
