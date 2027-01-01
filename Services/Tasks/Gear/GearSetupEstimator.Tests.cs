@@ -351,6 +351,22 @@ public class GearSetupEstimatorTests
         shares.Fixed.Should().BeApproximately(before.Rare * 2 / 3, 1e-9);
         shares.Rare.Should().BeApproximately(before.Rare / 3, 1e-9);
         shares.Bulk.Should().BeApproximately(before.Bulk, 1e-9);
+        RevenueShares.FromAggregate(null, aggregate, prices, null, ["LOCKET", "RARE"]).Rare.Should().BeApproximately(0, 1e-9);
+    }
+
+    /// <summary>Regression: the estimated corpse keys scaled with the blocks mined while the corpse loot they open did not.</summary>
+    [Test]
+    public void EstimatedKeysOfFixedLoot_AreFixedToo()
+    {
+        var task = TaskCatalog.Create().Values.OfType<MethodTask>().Distinct().Single(t => TaskEstimator.GetTaskName(t) == "Glacite Mineshafts");
+        var aggregate = new BucketAggregate { WSeconds = 3600, ItemCounts = new() { ["GLACITE_JEWEL"] = 16 } };
+        var prices = new Dictionary<string, double> { ["GLACITE_JEWEL"] = 100_000, ["UMBER_KEY"] = 500_000, ["TUNGSTEN_KEY"] = 500_000 };
+
+        TaskEstimator.RateParts(task, aggregate, prices).FormulaCost.Should().BeGreaterThan(1_000_000);
+        var shares = RevenueShares.FromAggregate(task, aggregate, prices, null, ["GLACITE_JEWEL", "UMBER_KEY", "TUNGSTEN_KEY"]);
+
+        shares.Fixed.Should().BeApproximately(1, 1e-9);
+        shares.Bulk.Should().BeApproximately(0, 1e-9);
     }
 
     /// <summary>

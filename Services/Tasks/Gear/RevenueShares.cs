@@ -26,7 +26,7 @@ public readonly record struct RevenueShares(double Bulk, double Rare, double Thr
     /// Shares from the aggregate, priced live like <see cref="TaskEstimator.RateParts"/>: positive item value of
     /// <paramref name="rareDropTags"/> is rare, any value of <paramref name="fixedDropTags"/> fixed, other
     /// positive item value bulk, negative item value (consumed
-    /// items) a throughput cost, the recipe cost (<see cref="MethodTask.ScaledFormulaCost"/>) a bulk cost, and the
+    /// items) a throughput cost, the recipe cost (<see cref="MethodTask.ScaledFormulaCost"/>) a bulk cost except for fixed items, and the
     /// drift-scaled rare and residual pools rare and throughput revenue.
     /// </summary>
     public static RevenueShares FromAggregate(MethodTask? task, BucketAggregate? aggregate,
@@ -52,15 +52,27 @@ public readonly record struct RevenueShares(double Bulk, double Rare, double Thr
                 bulkItems += value;
         }
         var fixedPool = FixedPoolCoins(task, aggregate, prices, parts, fixedTags);
+        var fixedCost = FixedFormulaCost(task, aggregate, prices, fixedTags);
         return FromComponents(bulkItems, rareItems, parts.ScaledRareCoins - fixedPool, parts.ScaledResidualCoins,
-            parts.FormulaCost, itemCosts, fixedItems + fixedPool);
+            parts.FormulaCost - fixedCost, itemCosts, fixedItems + fixedPool - fixedCost);
+    }
+
+    /// <summary>The estimated cost of fixed items, such as the corpse keys nobody was seen using: as fixed as the loot they open.</summary>
+    private static double FixedFormulaCost(MethodTask? task, BucketAggregate aggregate, Dictionary<string, double>? prices,
+        HashSet<string> fixedTags)
+    {
+        if (task == null || fixedTags.Count == 0)
+            return 0;
+        var owned = TaskEstimator.OwnedCounts(task, aggregate.ItemCounts);
+        return task.FormulaCostLines(owned, aggregate.WSeconds / 3600, tag => TaskEstimator.UnitValue(tag, prices!))
+            .Where(line => fixedTags.Contains(line.Tag)).Sum(line => line.Value);
     }
 
     /// <summary>The part of the rare pool, where expensive drops such as a Shattered Locket are kept, that is fixed loot.</summary>
     private static double FixedPoolCoins(MethodTask? task, BucketAggregate aggregate, Dictionary<string, double>? prices,
         TaskEstimator.AggregateRateParts parts, HashSet<string> fixedTags)
         => fixedTags.Count == 0 ? 0
-            : parts.RareEvidenceScale * TaskEstimator.RarePoolItemCoins(aggregate, prices!, parts.DriftScale, task)
+            : TaskEstimator.RarePoolItemCoins(aggregate, prices!, parts.DriftScale, task)
                 .Where(e => fixedTags.Contains(e.Key)).Sum(e => e.Value);
 
     /// <summary>The share math on coin totals (any common time basis); costs are positive numbers.</summary>
