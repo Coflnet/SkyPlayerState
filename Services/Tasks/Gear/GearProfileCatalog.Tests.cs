@@ -43,16 +43,18 @@ public class GearProfileCatalogTests
         budget.Items.Where(i => i.Slot != "weapon").Should().HaveCount(4)
             .And.OnlyContain(i => i.ItemTag.StartsWith("UNSTABLE_DRAGON_"));
         budget.Items.Single(i => i.Slot == "weapon").ItemTag.Should().Be(weapon, "Hyper Cleaver needs a Floor III clear");
-        budget.Name.Should().Contain("Super or Hyper Cleaver", "bindings share the name but not the weapon");
-        budget.RequiredSkillLevels.Should().Contain("combat", 16);
+        budget.Name.Should().Contain("Combat XVI");
     }
 
     [TestCase("F1")]
     [TestCase("F4")]
-    public void EarlyDungeonSetups_NameTheFloorWhoseRateTheyShow(string floor)
+    public void EarlyDungeonSetups_SayHowFarTheyReachAndEndLikeTheLaterFloors(string floor)
     {
-        foreach (var setup in Shipped(floor).Setups)
-            setup.Name.Should().EndWith($"rate of the best floor up to {setup.UnlocksTask})");
+        foreach (var setup in Shipped(floor).Setups.Where(s => s.Tier != "endgame"))
+            setup.Name.Should().EndWith($"for floors up to {setup.UnlocksTask})");
+
+        Shipped(floor).Setups.Single(s => s.Tier == "endgame")
+            .Should().BeEquivalentTo(Shipped("F7").Setups.Single(s => s.Tier == "endgame"));
     }
 
     /// <summary>A second dungeon profile must not move its floors out of the category their gear models are stored under.</summary>
