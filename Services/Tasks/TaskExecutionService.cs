@@ -93,11 +93,11 @@ public class TaskExecutionService
     /// <summary>
     /// Executes a single registered task (looked up the same way the classifier/estimator name
     /// tasks - <see cref="TaskRegistry.GetByName"/>) for <paramref name="playerId"/>. Returns null
-    /// when no task is registered under that name.
+    /// when no task is registered under that name. A retired name finds its successor.
     /// </summary>
     public async Task<TaskResult> ExecuteOne(string playerId, string taskName, CancellationToken cancellationToken = default)
     {
-        var task = registry.GetByName(taskName);
+        var task = registry.GetByName(RetiredTasks.Current(taskName));
         if (task == null)
             return null;
         var parameters = await BuildParameters(playerId, cancellationToken);
@@ -107,7 +107,7 @@ public class TaskExecutionService
     /// <summary>Same lookup/execute as the <c>playerId</c> overload, against an already-built <see cref="TaskParams"/>.</summary>
     public Task<TaskResult> ExecuteOne(TaskParams parameters, string taskName)
     {
-        var task = registry.GetByName(taskName);
+        var task = registry.GetByName(RetiredTasks.Current(taskName));
         return task == null ? Task.FromResult<TaskResult>(null) : ExecuteSafe(task, parameters);
     }
 

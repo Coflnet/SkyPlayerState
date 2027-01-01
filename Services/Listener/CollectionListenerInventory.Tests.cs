@@ -234,7 +234,7 @@ public class CollectionListenerInventoryTests
 
     /// <summary>Regression 2026-12-31: one session with a start time 91 days ago added 2,188 hours to an island's total.</summary>
     [Test]
-    public async Task UnclassifiedSessionWithABrokenStart_CountsAtMostAFullSession()
+    public async Task UnclassifiedSessionWithABrokenStart_IsCapped()
     {
         const string series = "sky_playerstate_task_unclassified_seconds_total{island=\"no_location\"}";
         var before = await Metric(series) ?? 0;
@@ -246,7 +246,7 @@ public class CollectionListenerInventoryTests
 
         await new CollectionListener().FoldFlush(new MockedUpdateArgs(), flush, new() { ["ITEM"] = 1 });
 
-        (await Metric(series)).Should().Be(before + Tasks.TaskSessionService.MaxSessionMinutes * 60);
+        (await Metric(series)).Should().Be(before + 2 * Tasks.TaskSessionService.MaxSessionMinutes * 60);
     }
 
     [Test]

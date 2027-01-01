@@ -39,6 +39,17 @@ public class ShardSplitMergeTests
         => ((MethodTask)Registry.GetByName("Ghost (The Mist)")).FormulaDropsForTest.Select(d => d.ItemTag)
             .Should().Contain(["SHARD_GHOST", "SORROW", "VOLTA", "PLASMA"]);
 
+    /// <summary>Mithril Grubbers in the Abandoned Quarry drop Plasma too: no Ghost farming outside The Mist.</summary>
+    [Test]
+    public void PlasmaOutsideTheMist_IsNoGhostFarming()
+        => Classifier.Classify("Abandoned Quarry", new() { ["MITHRIL_ORE"] = 8, ["RAW_FISH"] = 1, ["PLASMA"] = 1 }, 15,
+                prices: new() { ["PLASMA"] = 1_000_000 })?.TaskName.Should().NotBe("Ghost (The Mist)");
+
+    [TestCase("Ghost (The Mist)")]
+    [TestCase("Bayou Fishing")]
+    public void MergedTask_ExplainsHowToGetTheShard(string task)
+        => string.Join(" ", Registry.GetByName(task).StepsForTest.Select(s => s.Text)).Should().Contain("Charm Chance");
+
     /// <summary>A hotspot catch still is its own task, with a shard too.</summary>
     [Test]
     public void BayouHotspot_StaysSeparate()

@@ -19,9 +19,9 @@ public static class SourceRestrictedLoot
         // Zealots holding an Ender Chest, End Stone Protector placements and Ender Crystals of the dragon fight - not
         // Obsidian Defenders, Seers or Bruisers (wiki Crystal_Fragment / Obsidian_Defender, checked 2026-12-08)
         ["CRYSTAL_FRAGMENT"] = IsZealotOrDragonFight,
-        // one per Key Guardian kill (https://hypixelskyblock.minecraft.wiki/w/Key_Guardian#Drops), else bought from Odawa.
+        // one per Key Guardian kill (https://hypixelskyblock.minecraft.wiki/w/Key_Guardian#Drops) or from the Garden visitor Odawa.
         // Mixed Jungle periods booked 22.5/h, two thirds of the rate, into Thyst Mining (2027-01-01)
-        ["JUNGLE_KEY"] = task => task is KeyGuardianTask or NucleusMiningTask
+        ["JUNGLE_KEY"] = task => task is KeyGuardianTask or NucleusMiningTask or GardenVisitorsTask
     };
 
     private static bool IsZealotOrDragonFight(MethodTask task)

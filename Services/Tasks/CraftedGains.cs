@@ -13,16 +13,17 @@ namespace Coflnet.Sky.PlayerState.Tasks;
 internal static class CraftedGains
 {
     /// <summary>
-    /// A copy of <paramref name="items"/> without the gains the spent ingredients explain. Kept are a declared drop of
-    /// <paramref name="task"/> (its parts may have been sold at the same time), a compaction (<see cref="TaskPeriodFolder.IsCompactionInput"/> books its input) and a craft
+    /// A copy of <paramref name="items"/> without the gains crafted from spent ingredients, and without those ingredients: a
+    /// compacted form gained beside them would book them as its input. Only an exact match of all amounts counts as a craft,
+    /// so that a real catch stays when some of its recipe's ingredients happened to be used. Kept are a declared drop of
+    /// <paramref name="task"/>, a compaction (<see cref="TaskPeriodFolder.IsCompactionInput"/> books its input) and a craft
     /// whose ingredients the task books as its costs.
     /// </summary>
     public static Dictionary<string, int> Without(Dictionary<string, int> items, MethodTask task,
         Func<string, IReadOnlyList<CraftRecipe>> recipesOf)
     {
         var result = new Dictionary<string, int>(items);
-        var spent = items.Where(e => e.Value < 0).ToDictionary(e => e.Key, e => -(long)e.Value);
-        if (spent.Count == 0 || recipesOf == null)
+        if (!items.Values.Any(count => count < 0))
             return result;
         var costTags = task?.KeepableCostTags() ?? [];
         bool IsFree(string ingredient) => !(task?.IsConsumedCost(ingredient, -1, costTags) ?? false);
@@ -30,29 +31,22 @@ internal static class CraftedGains
         {
             if (task?.ProducesItem(tag) ?? false)
                 continue;
-            var recipe = recipesOf(tag).FirstOrDefault(r => CraftsPaid(r, spent) > 0
+            var recipe = recipesOf(tag).FirstOrDefault(r => IsCraft(r, count, result)
                 && r.Ingredients.Keys.All(i => IsFree(i) && !EnchantedForms.IsCompactedInto(i, tag)));
-            if (recipe != null)
-                TakeCrafted(result, spent, tag, count, recipe);
+            if (recipe == null)
+                continue;
+            result.Remove(tag);
+            foreach (var ingredient in recipe.Ingredients.Keys)
+                result.Remove(ingredient);
         }
         return result;
     }
 
-    private static void TakeCrafted(Dictionary<string, int> result, Dictionary<string, long> spent, string tag, int count, CraftRecipe recipe)
+    /// <summary>Whether exactly the ingredients of <paramref name="count"/> items left.</summary>
+    private static bool IsCraft(CraftRecipe recipe, int count, Dictionary<string, int> items)
     {
         var perCraft = Math.Max(1, recipe.ResultCount);
-        var crafts = Math.Min(CraftsPaid(recipe, spent), (count + perCraft - 1) / perCraft);
-        foreach (var (ingredient, needed) in recipe.Ingredients)
-            spent[ingredient] -= needed * crafts;
-        var left = count - crafts * perCraft;
-        if (left > 0)
-            result[tag] = (int)left;
-        else
-            result.Remove(tag);
+        return count % perCraft == 0 && recipe.Ingredients.Count > 0
+            && recipe.Ingredients.All(i => items.GetValueOrDefault(i.Key) == -(long)i.Value * (count / perCraft));
     }
-
-    /// <summary>How many crafts of <paramref name="recipe"/> the spent items pay for in full.</summary>
-    private static long CraftsPaid(CraftRecipe recipe, Dictionary<string, long> spent)
-        => recipe.Ingredients.Count == 0 ? 0
-            : recipe.Ingredients.Min(i => i.Value <= 0 ? 0 : spent.GetValueOrDefault(i.Key) / i.Value);
 }

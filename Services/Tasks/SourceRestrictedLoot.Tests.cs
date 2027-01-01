@@ -53,6 +53,7 @@ public class SourceRestrictedLootTests
     [TestCase("Thyst Mining", false)]
     [TestCase("Jungle Powder Mining", false)]
     [TestCase("Key Guardian", true)]
+    [TestCase("Garden Visitors", true)]
     public void JungleKey_IsOnlyKeptWhereItDrops(string taskName, bool kept)
     {
         var items = new Dictionary<string, int> { ["FLAWED_AMETHYST_GEM"] = 100, ["JUNGLE_KEY"] = 3 };

@@ -39,13 +39,19 @@ public class CraftedGainsTests
         result["RAW_FISH"].Should().Be(90);
     }
 
+    /// <summary>Recorded 2026-12: three Figstone crafted from 480 logs as Birch Foraging loot.</summary>
     [Test]
-    public void OnlyTheGainsTheIngredientsPayFor_AreDropped()
+    public void SeveralCrafts_AreNoLoot()
     {
-        Without("Birch Foraging", new() { ["FIGSTONE"] = 3, ["ENCHANTED_FIG_LOG"] = -320 })["FIGSTONE"].Should().Be(1);
-        Without("Birch Foraging", new() { ["FIGSTONE"] = 3, ["ENCHANTED_FIG_LOG"] = -480 }).Should().NotContainKey("FIGSTONE");
-        Without("Birch Foraging", new() { ["ARROW_BUNDLE"] = 6, ["FLINT"] = -1 })["ARROW_BUNDLE"].Should().Be(2);
+        Without("Birch Foraging", new() { ["FIGSTONE"] = 3, ["ENCHANTED_FIG_LOG"] = -480 }).Should().BeEmpty();
+        Without("Birch Foraging", new() { ["ARROW_BUNDLE"] = 8, ["FLINT"] = -2 }).Should().BeEmpty();
     }
+
+    /// <summary>Other amounts left for another reason (sold, used): the gain is taken for a real one.</summary>
+    [TestCase(-320)]
+    [TestCase(-500)]
+    public void GainNotMatchingTheSpentAmount_Stays(int spent)
+        => Without("Birch Foraging", new() { ["FIGSTONE"] = 3, ["ENCHANTED_FIG_LOG"] = spent })["FIGSTONE"].Should().Be(3);
 
     [Test]
     public void GainWithoutAllIngredients_Stays()
@@ -59,6 +65,19 @@ public class CraftedGainsTests
         var result = CraftedGains.Without(new() { ["FIRST"] = 1, ["SECOND"] = 1, ["FEL_PEARL"] = -16 }, null, _ => [recipe]);
 
         result.Where(i => i.Value > 0).Should().ContainSingle();
+    }
+
+    /// <summary>The spent ingredients go with the craft: beside a compacted form of them they would be booked as its input.</summary>
+    [Test]
+    public void IngredientsOfACraft_AreNoCostBesideACompactedForm()
+    {
+        var recipe = Recipe(1, ("ENCHANTED_COAL", 16));
+        var items = new Dictionary<string, int> { ["ENCHANTED_COAL"] = -16, ["ENCHANTED_COAL_BLOCK"] = 1, ["CRAFTED"] = 1 };
+        var task = (MethodTask)Registry.GetByName("Coal Mining");
+
+        var left = CraftedGains.Without(items, task, tag => tag == "CRAFTED" ? [recipe] : []);
+
+        TaskPeriodFolder.FilterOwnedItems(left, task).Should().BeEquivalentTo(new Dictionary<string, int> { ["ENCHANTED_COAL_BLOCK"] = 1 });
     }
 
     /// <summary>A compaction stays: its spent input is booked beside it (TaskPeriodFolder.IsCompactionInput).</summary>

@@ -177,8 +177,8 @@ public class BayouFishingTask : BaseFishingTask
     protected override HashSet<string> Locations => ["Backwater Bayou"];
     internal const string BayouHowTo =
         "Use /warp bayou (Fishing 5) and fish in the swamp water with a water rod. Fish Bait from the Bazaar speeds it up. "
-        + "Kill the sea creatures you hook for their loot. Bayou Sludge, Titanoboa, Dumpster Diver and Alligator also give shards: "
-        + "use a Salt from the Bazaar before you kill one, your Charm Chance decides whether you get its shard. "
+        + "Kill the sea creatures you hook for their loot. Titanoboa and Alligator always give their shard. For a Bayou Sludge or "
+        + "Dumpster Diver Shard use a Salt from the Bazaar before the kill, then your Charm Chance decides. "
         + "Sell the shards, Raw Fish, Lily Pads and drops on the Bazaar.";
     protected override string HowTo => BayouHowTo;
     protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items) => BayouHotspotFishingTask.HasHotspotCatch(items);
