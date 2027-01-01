@@ -131,6 +131,24 @@ public class PlayerRevenueSharesTests
     }
 
     [Test]
+    public void FixedDropTags_AreNotScaledWithTheBulk()
+    {
+        var estimate = new TaskEstimate
+        {
+            Drops =
+            [
+                new TaskDropRate { ItemTag = "ORE", ContributionPerHour = 300 },
+                new TaskDropRate { ItemTag = "MOB_LOOT", ContributionPerHour = 700 }
+            ]
+        };
+
+        var shares = PlayerRevenueShares.From(estimate, null, ["MOB_LOOT"]);
+
+        shares.Bulk.Should().BeApproximately(0.3, 1e-9);
+        shares.Fixed.Should().BeApproximately(0.7, 1e-9);
+    }
+
+    [Test]
     public void NoDrops_AssumeEverythingScalesWithTheBulk()
         => PlayerRevenueShares.From(new TaskEstimate(), null).Should().Be(RevenueShares.Unknown);
 }

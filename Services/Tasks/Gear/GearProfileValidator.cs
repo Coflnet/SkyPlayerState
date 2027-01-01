@@ -261,6 +261,8 @@ public static partial class GearProfileValidator
         CheckOverrideKeys(where, binding, setupIds, errors);
         foreach (var tag in (binding.RareDropTags ?? []).Where(t => !IsItemTag(t)))
             errors.Add($"{where} rareDropTag '{tag}' is not an item tag");
+        foreach (var tag in (binding.FixedDropTags ?? []).Where(t => !IsItemTag(t)))
+            errors.Add($"{where} fixedDropTag '{tag}' is not an item tag");
         var resolved = GearBindingResolver.Resolve(profile, binding);
         foreach (var setup in resolved.AllSetups())
             CheckUniqueSlots($"{where} setup '{setup.Id}'", setup.Items, errors);

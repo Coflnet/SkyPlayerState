@@ -182,21 +182,12 @@
           "tag": "JUNGLE_AMULET",
           "name": "Jungle Amulet",
           "reason": "Gemstone Fortune"
-        },
-        {
-          "slot": "pet",
-          "tag": "PET_BAL",
-          "name": "Bal Pet",
-          "reason": "Pet with Mining Fortune",
-          "priceFilters": {
-            "PetLevel": "100"
-          }
         }
       ],
       "stats": {
-        "Mining Speed": 4152,
-        "Mining Fortune": 780,
-        "Gemstone Fortune": 240,
+        "Mining Speed": 4124,
+        "Mining Fortune": 620,
+        "Gemstone Fortune": 190,
         "Pristine": 1.0
       },
       "sources": [
@@ -206,8 +197,7 @@
       "assumptions": [
         "Heart of the Mountain perks and the mining skill level are the same in every setup because they cannot be bought.",
         "Mining Speed is the total on gemstone blocks, including the bonus the drill and Lapidary give there.",
-        "Gemstone block strengths are the live values, not the alpha test values.",
-        "The Bal pet value is a research estimate because the pet rarity is not verified."
+        "Gemstone block strengths are the live values, not the alpha test values."
       ]
     },
     {
@@ -566,8 +556,8 @@
           "Pristine": 2.0
         },
         "budget": {
-          "Mining Speed": 4452,
-          "Gemstone Fortune": 280,
+          "Mining Speed": 4424,
+          "Gemstone Fortune": 230,
           "Pristine": 2.0
         }
       }
@@ -596,8 +586,8 @@
           "Pristine": 2.0
         },
         "budget": {
-          "Mining Speed": 4452,
-          "Gemstone Fortune": 280,
+          "Mining Speed": 4424,
+          "Gemstone Fortune": 230,
           "Pristine": 2.0
         }
       }
@@ -626,8 +616,8 @@
           "Pristine": 2.0
         },
         "budget": {
-          "Mining Speed": 4452,
-          "Gemstone Fortune": 280,
+          "Mining Speed": 4424,
+          "Gemstone Fortune": 230,
           "Pristine": 2.0
         }
       }
@@ -656,8 +646,8 @@
           "Pristine": 2.0
         },
         "budget": {
-          "Mining Speed": 4452,
-          "Gemstone Fortune": 280,
+          "Mining Speed": 4424,
+          "Gemstone Fortune": 230,
           "Pristine": 2.0
         }
       }
@@ -686,8 +676,8 @@
           "Pristine": 2.0
         },
         "budget": {
-          "Mining Speed": 4452,
-          "Gemstone Fortune": 280,
+          "Mining Speed": 4424,
+          "Gemstone Fortune": 230,
           "Pristine": 2.0
         }
       }

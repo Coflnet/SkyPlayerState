@@ -286,6 +286,60 @@ public class GearSetupEstimatorTests
         (TaskEstimator.RateParts(null!, aggregate, prices).Rate).Should().BeApproximately(600, 1e-9);
     }
 
+    /// <summary>Regression: mob and chest loot was scaled with fortune, so better tools promised more of it.</summary>
+    [Test]
+    public void FixedDrops_KeepTheirValueInEverySetup()
+    {
+        var aggregate = new BucketAggregate { WSeconds = 3600, ItemCounts = new() { ["ORE"] = 3, ["MOB_LOOT"] = 7 } };
+        var prices = new Dictionary<string, double> { ["ORE"] = 100, ["MOB_LOOT"] = 100 };
+
+        var mixed = RevenueShares.FromAggregate(null, aggregate, prices, null, ["MOB_LOOT"]);
+        var onlyFixed = RevenueShares.FromAggregate(null, aggregate, prices, null, ["ORE", "MOB_LOOT"]);
+
+        mixed.Fixed.Should().BeApproximately(0.7, 1e-12);
+        var better = new RateFactors(4, 4, 4);
+        GearSetupEstimator.RawMultiplier(mixed, better, RateFactors.Neutral).Should().BeApproximately(0.3 * 4 + 0.7, 1e-12);
+        GearSetupEstimator.RawMultiplier(onlyFixed, better, RateFactors.Neutral).Should().BeApproximately(1, 1e-12);
+    }
+
+    /// <summary>Regression: every shipped binding has to keep the income its gear cannot change at the community rate.</summary>
+    [TestCase("Scatha Mining", "WORM_MEMBRANE")]
+    [TestCase("Sludge Mining", "SLUDGE_JUICE")]
+    [TestCase("Sludge Mining (Gem Mixture)", "GEMSTONE_MIXTURE")]
+    [TestCase("Glacite Mineshafts", "SHATTERED_PENDANT")]
+    [TestCase("Mithril Deposits Powder Mining", "TREASURITE")]
+    [TestCase("Goblin Holdout Powder Mining", "GOBLIN_EGG_BLUE")]
+    [TestCase("Precursor City Powder Mining", "SYNTHETIC_HEART")]
+    public void ShippedMining_LootThatIgnoresFortuneIsNotScaled(string task, string drop)
+    {
+        var profile = Resolve(GearProfileCatalog.Embedded, task);
+        var aggregate = new BucketAggregate { WSeconds = 3600, ItemCounts = new() { [drop] = 1 } };
+        var shares = RevenueShares.FromAggregate(null, aggregate, new() { [drop] = 100 }, profile.Binding.RareDropTags, profile.Binding.FixedDropTags);
+
+        var result = GearSetupEstimator.Estimate(new GearEstimateInput(task, profile, Community(task, C), shares, _ => null, null));
+
+        result.Setups.Append(result.Baseline).Should().OnlyContain(s => s.CoinsPerHour == C);
+    }
+
+    /// <summary>
+    /// Regression: ore rates were taken as earned with the budget setup, which now is only the cheap armor step.
+    /// Before: Gold 0.428/1/1.441/2.696, Umber 0.653/1/1.150/2.396, Jasper 0.591/0.910/1/8.145. No tier may promise more than that.
+    /// </summary>
+    [TestCase("Gold Mining", 0.297, 0.578, 1, 1.871)]
+    [TestCase("Umber Mining", 0.567, 0.749, 1, 2.083)]
+    [TestCase("Jasper Mining", 0.591, 0.723, 1, 8.145)]
+    public void ShippedMining_PromisesStayBelowTheOldOnes(string task, double baseline, double budget, double mid, double endgame)
+    {
+        var result = GearSetupEstimator.Estimate(new GearEstimateInput(task, Resolve(GearProfileCatalog.Embedded, task),
+            Community(task, C), new RevenueShares(1, 0, 0, true), _ => null, null));
+
+        double Multiplier(string id) => Setup(result, id).CoinsPerHour!.Value / C;
+        Multiplier("baseline").Should().BeApproximately(baseline, 0.001);
+        Multiplier("budget").Should().BeApproximately(budget, 0.001);
+        Multiplier("mid").Should().BeApproximately(mid, 0.001);
+        Multiplier("endgame").Should().BeApproximately(endgame, 0.001);
+    }
+
     [Test]
     public void Shares_WithoutDataOrNetRevenue()
     {

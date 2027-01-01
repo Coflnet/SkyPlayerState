@@ -1,7 +1,7 @@
 {
   "id": "mining-ore",
   "name": "Ore, block and metal mining",
-  "anchor": "budget",
+  "anchor": "mid",
   "researchedAt": "2026-11-07",
   "sources": [
     "https://hypixelskyblock.minecraft.wiki/w/Block_Strength",
@@ -15,7 +15,18 @@
     "https://hypixelskyblock.minecraft.wiki/w/Breaking_Power",
     "https://hypixelskyblock.minecraft.wiki/w/Drills",
     "https://hypixelskyblock.minecraft.wiki/w/Mineral_Armor",
-    "https://hypixelskyblock.minecraft.wiki/w/Glossy_Mineral_Armor"
+    "https://hypixelskyblock.minecraft.wiki/w/Glossy_Mineral_Armor",
+    "https://hypixelskyblock.minecraft.wiki/w/Scatha",
+    "https://hypixelskyblock.minecraft.wiki/w/Scatha_Shard",
+    "https://hypixelskyblock.minecraft.wiki/w/Worm_Membrane",
+    "https://hypixelskyblock.minecraft.wiki/w/Jungle_Pickaxe",
+    "https://hypixelskyblock.minecraft.wiki/w/Sludge_Juice",
+    "https://hypixelskyblock.minecraft.wiki/w/Goblin_Egg",
+    "https://hypixelskyblock.minecraft.wiki/w/Treasurite",
+    "https://hypixelskyblock.minecraft.wiki/w/Automaton",
+    "https://hypixelskyblock.minecraft.wiki/w/Treasure_Chest",
+    "https://hypixelskyblock.minecraft.wiki/w/Frozen_Corpses",
+    "https://hypixelskyblock.minecraft.wiki/w/Suspicious_Scrap"
   ],
   "model": {
     "kind": "mining",
@@ -117,14 +128,14 @@
   "setups": [
     {
       "id": "budget",
-      "name": "Budget mining drill",
+      "name": "Budget mining armor",
       "tier": "budget",
       "items": [
         {
           "slot": "tool",
-          "tag": "MITHRIL_DRILL_1",
-          "name": "Mithril Drill SX-R226",
-          "reason": "Drill with Mining Fortune and the Breaking Power for Mithril; Efficiency V and Fortune IV books applied"
+          "tag": "REFINED_MITHRIL_PICKAXE",
+          "name": "Refined Mithril Pickaxe",
+          "reason": "Pickaxe without fuel; Efficiency V and Fortune IV books applied"
         },
         {
           "slot": "helmet",
@@ -175,44 +186,37 @@
           "reason": "Cheap Mining Speed and Mining Fortune"
         },
         {
-          "slot": "accessory",
-          "tag": "HASTE_ARTIFACT",
-          "name": "Haste Artifact",
-          "reason": "Extra Mining Speed"
-        },
-        {
           "slot": "pet",
-          "tag": "PET_BAL",
-          "name": "Bal Pet",
-          "reason": "Pet with Mining Fortune",
+          "tag": "PET_MITHRIL_GOLEM",
+          "name": "Mithril Golem Pet",
+          "reason": "Cheap pet with a little Mining Fortune",
           "priceFilters": {
             "PetLevel": "100"
           }
         }
       ],
       "stats": {
-        "Mining Speed": 2633,
-        "Mining Fortune": 635,
+        "Mining Speed": 2580,
+        "Mining Fortune": 495,
         "Ore Fortune": 100,
         "Block Fortune": 200,
         "Dwarven Metal Fortune": 0,
         "Mining Spread": 700
       },
       "sources": [
-        "https://hypixelskyblock.minecraft.wiki/w/Drills",
-        "https://hypixelskyblock.minecraft.wiki/w/Breaking_Power",
         "https://hypixelskyblock.minecraft.wiki/w/Mineral_Armor",
-        "https://hypixelskyblock.minecraft.wiki/w/Mining_Spread"
+        "https://hypixelskyblock.minecraft.wiki/w/Mining_Spread",
+        "https://hypixelskyblock.minecraft.wiki/w/Mithril_Golem_Pet"
       ],
       "assumptions": [
         "Heart of the Mountain perks and the mining skill level are the same in every setup because they cannot be bought.",
-        "The Bal pet value is a research estimate because the pet rarity is not verified.",
+        "A pet stat is taken at its listed value for a high level pet; its rarity is not verified.",
         "Ore and block tasks use Mineral armor (Glossy Mineral from mid): Mineralworks adds Mining Spread on ores and blocks, which the measured setups of redstone and diamond mining also pick. Dwarven metal tasks (Mithril, Umber, Tungsten, Glacite) keep the Mining Speed armor, spread does not apply to them."
       ]
     },
     {
       "id": "mid",
-      "name": "Mid Titanium drill",
+      "name": "Mid mining gear",
       "tier": "mid",
       "items": [
         {
@@ -630,8 +634,8 @@
           "Mining Spread": 300
         },
         "budget": {
-          "Mining Speed": 2877,
-          "Mining Fortune": 795,
+          "Mining Speed": 2824,
+          "Mining Fortune": 655,
           "Ore Fortune": 100,
           "Block Fortune": 100,
           "Dwarven Metal Fortune": 0,
@@ -775,8 +779,8 @@
           "Mining Fortune": 505
         },
         "budget": {
-          "Mining Speed": 3027,
-          "Mining Fortune": 780,
+          "Mining Speed": 3074,
+          "Mining Fortune": 645,
           "Ore Fortune": 100,
           "Block Fortune": 100,
           "Dwarven Metal Fortune": 0,
@@ -928,8 +932,8 @@
           "Mining Fortune": 505
         },
         "budget": {
-          "Mining Speed": 3027,
-          "Mining Fortune": 780,
+          "Mining Speed": 3074,
+          "Mining Fortune": 645,
           "Ore Fortune": 100,
           "Block Fortune": 100,
           "Dwarven Metal Fortune": 0,
@@ -1081,8 +1085,8 @@
           "Mining Fortune": 505
         },
         "budget": {
-          "Mining Speed": 3027,
-          "Mining Fortune": 780,
+          "Mining Speed": 3074,
+          "Mining Fortune": 645,
           "Ore Fortune": 100,
           "Block Fortune": 100,
           "Dwarven Metal Fortune": 0,
@@ -1115,6 +1119,32 @@
           "Mining Fortune",
           "Block Fortune"
         ]
+      },
+      "fixedDropTags": ["TREASURITE", "SLUDGE_JUICE", "GOBLIN_EGG", "GOBLIN_EGG_GREEN", "GOBLIN_EGG_YELLOW", "GOBLIN_EGG_RED", "GOBLIN_EGG_BLUE", "SYNTHETIC_HEART", "CONTROL_SWITCH", "ELECTRON_TRANSMITTER", "ROBOTRON_REFLECTOR", "FTX_3070", "SUPERLITE_MOTOR"],
+      "itemOverrides": {
+        "tool": {
+          "tag": "JUNGLE_PICKAXE",
+          "name": "Jungle Pickaxe",
+          "reason": "Hard Stone in the Jungle only drops Sludge Juice when mined with this pickaxe, so every tier keeps it; Efficiency V and Fortune IV books applied"
+        }
+      },
+      "statOverrides": {
+        "baseline": {
+          "Mining Speed": 2580,
+          "Mining Fortune": 505
+        },
+        "budget": {
+          "Mining Speed": 2560,
+          "Mining Fortune": 485
+        },
+        "mid": {
+          "Mining Speed": 2605,
+          "Mining Fortune": 600
+        },
+        "endgame": {
+          "Mining Speed": 2871,
+          "Mining Fortune": 709
+        }
       }
     },
     {
@@ -1126,6 +1156,32 @@
           "Mining Fortune",
           "Block Fortune"
         ]
+      },
+      "fixedDropTags": ["TREASURITE", "SLUDGE_JUICE", "GOBLIN_EGG", "GOBLIN_EGG_GREEN", "GOBLIN_EGG_YELLOW", "GOBLIN_EGG_RED", "GOBLIN_EGG_BLUE", "SYNTHETIC_HEART", "CONTROL_SWITCH", "ELECTRON_TRANSMITTER", "ROBOTRON_REFLECTOR", "FTX_3070", "SUPERLITE_MOTOR", "GEMSTONE_MIXTURE"],
+      "itemOverrides": {
+        "tool": {
+          "tag": "JUNGLE_PICKAXE",
+          "name": "Jungle Pickaxe",
+          "reason": "Hard Stone in the Jungle only drops Sludge Juice when mined with this pickaxe, so every tier keeps it; Efficiency V and Fortune IV books applied"
+        }
+      },
+      "statOverrides": {
+        "baseline": {
+          "Mining Speed": 2580,
+          "Mining Fortune": 505
+        },
+        "budget": {
+          "Mining Speed": 2560,
+          "Mining Fortune": 485
+        },
+        "mid": {
+          "Mining Speed": 2605,
+          "Mining Fortune": 600
+        },
+        "endgame": {
+          "Mining Speed": 2871,
+          "Mining Fortune": 709
+        }
       }
     },
     {
@@ -1137,7 +1193,8 @@
           "Mining Fortune",
           "Block Fortune"
         ]
-      }
+      },
+      "fixedDropTags": ["TREASURITE", "SLUDGE_JUICE", "GOBLIN_EGG", "GOBLIN_EGG_GREEN", "GOBLIN_EGG_YELLOW", "GOBLIN_EGG_RED", "GOBLIN_EGG_BLUE", "SYNTHETIC_HEART", "CONTROL_SWITCH", "ELECTRON_TRANSMITTER", "ROBOTRON_REFLECTOR", "FTX_3070", "SUPERLITE_MOTOR"]
     },
     {
       "task": "Goblin Holdout Powder Mining",
@@ -1148,7 +1205,8 @@
           "Mining Fortune",
           "Block Fortune"
         ]
-      }
+      },
+      "fixedDropTags": ["TREASURITE", "SLUDGE_JUICE", "GOBLIN_EGG", "GOBLIN_EGG_GREEN", "GOBLIN_EGG_YELLOW", "GOBLIN_EGG_RED", "GOBLIN_EGG_BLUE", "SYNTHETIC_HEART", "CONTROL_SWITCH", "ELECTRON_TRANSMITTER", "ROBOTRON_REFLECTOR", "FTX_3070", "SUPERLITE_MOTOR"]
     },
     {
       "task": "Precursor City Powder Mining",
@@ -1159,7 +1217,8 @@
           "Mining Fortune",
           "Block Fortune"
         ]
-      }
+      },
+      "fixedDropTags": ["TREASURITE", "SLUDGE_JUICE", "GOBLIN_EGG", "GOBLIN_EGG_GREEN", "GOBLIN_EGG_YELLOW", "GOBLIN_EGG_RED", "GOBLIN_EGG_BLUE", "SYNTHETIC_HEART", "CONTROL_SWITCH", "ELECTRON_TRANSMITTER", "ROBOTRON_REFLECTOR", "FTX_3070", "SUPERLITE_MOTOR"]
     },
     {
       "task": "Crystal Hollows Powder Mining",
@@ -1170,7 +1229,8 @@
           "Mining Fortune",
           "Block Fortune"
         ]
-      }
+      },
+      "fixedDropTags": ["TREASURITE", "SLUDGE_JUICE", "GOBLIN_EGG", "GOBLIN_EGG_GREEN", "GOBLIN_EGG_YELLOW", "GOBLIN_EGG_RED", "GOBLIN_EGG_BLUE", "SYNTHETIC_HEART", "CONTROL_SWITCH", "ELECTRON_TRANSMITTER", "ROBOTRON_REFLECTOR", "FTX_3070", "SUPERLITE_MOTOR"]
     },
     {
       "task": "Scatha Mining",
@@ -1181,7 +1241,8 @@
           "Mining Fortune",
           "Block Fortune"
         ]
-      }
+      },
+      "fixedDropTags": ["WORM_MEMBRANE", "SHARD_SCATHA", "SHARD_STONEWORM"]
     },
     {
       "task": "Mithril Deposits Powder Mining",
@@ -1300,8 +1361,8 @@
           "Mining Spread": 300
         },
         "budget": {
-          "Mining Speed": 2877,
-          "Mining Fortune": 795,
+          "Mining Speed": 2824,
+          "Mining Fortune": 655,
           "Ore Fortune": 100,
           "Block Fortune": 100,
           "Dwarven Metal Fortune": 0,
@@ -1315,7 +1376,8 @@
           "Dwarven Metal Fortune": 0,
           "Mining Spread": 300
         }
-      }
+      },
+      "fixedDropTags": ["TREASURITE", "SLUDGE_JUICE", "GOBLIN_EGG", "GOBLIN_EGG_GREEN", "GOBLIN_EGG_YELLOW", "GOBLIN_EGG_RED", "GOBLIN_EGG_BLUE", "SYNTHETIC_HEART", "CONTROL_SWITCH", "ELECTRON_TRANSMITTER", "ROBOTRON_REFLECTOR", "FTX_3070", "SUPERLITE_MOTOR"]
     },
     {
       "task": "Glacite Mineshafts",
@@ -1445,8 +1507,8 @@
           "Mining Fortune": 505
         },
         "budget": {
-          "Mining Speed": 3027,
-          "Mining Fortune": 780,
+          "Mining Speed": 3074,
+          "Mining Fortune": 645,
           "Ore Fortune": 100,
           "Block Fortune": 100,
           "Dwarven Metal Fortune": 0,
@@ -1468,7 +1530,9 @@
           "Block Fortune": 100,
           "Mining Spread": 300
         }
-      }
+      },
+      "fixedDropTags": ["SHATTERED_PENDANT", "SKELETON_KEY", "ENCHANTMENT_ICE_COLD_1", "GLACITE_AMALGAMATION"],
+      "rareDropTags": ["SUSPICIOUS_SCRAP"]
     }
   ]
 }

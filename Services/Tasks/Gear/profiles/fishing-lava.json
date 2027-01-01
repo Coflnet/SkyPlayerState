@@ -45,7 +45,7 @@
     {
       "id": "budget",
       "tier": "budget",
-      "name": "Magma rod with Thunder armor",
+      "name": "Magma rod with Thunder armor (Fishing XXXVI)",
       "items": [
         {
           "slot": "rod",
@@ -90,7 +90,7 @@
         "https://hypixelskyblock.minecraft.wiki/w/Thunder_Armor"
       ],
       "assumptions": [
-        "Thunder armor needs a high fishing level",
+        "Thunder armor needs Fishing XXXVI",
         "The bite time formula changed in the recent fishing speed patch and the new one is not published, so bite time uses the older formula shape and the estimate is rough",
         "Kill time of sea creatures is not modelled because no source gives it, so very strong and very weak setups both look better than a kill limited player will see",
         "Sea creature caps per player and per server are not modelled",
@@ -98,12 +98,15 @@
         "Pet prices use the cheapest listing of any rarity and level, which can understate the cost of a maxed pet",
         "Trophy fish and Magmafish income depends on trophy fish chance, which is not modelled",
         "The fishing speed cap in the Crystal Hollows is assumed to match the general cap"
-      ]
+      ],
+      "requiredSkillLevels": {
+        "fishing": 36
+      }
     },
     {
       "id": "mid",
       "tier": "mid",
-      "name": "Inferno rod with Spinosaurus pet",
+      "name": "Inferno rod, Thunder armor and Spinosaurus pet (Fishing XXXVI)",
       "items": [
         {
           "slot": "rod",
@@ -169,12 +172,15 @@
         "Pet prices use the cheapest listing of any rarity and level, which can understate the cost of a maxed pet",
         "Trophy fish and Magmafish income depends on trophy fish chance, which is not modelled",
         "The fishing speed cap in the Crystal Hollows is assumed to match the general cap"
-      ]
+      ],
+      "requiredSkillLevels": {
+        "fishing": 36
+      }
     },
     {
       "id": "endgame",
       "tier": "endgame",
-      "name": "Hellfire rod with Magma Lord armor",
+      "name": "Hellfire rod with Magma Lord armor (Fishing XLV)",
       "items": [
         {
           "slot": "rod",
@@ -242,7 +248,10 @@
         "Pet prices use the cheapest listing of any rarity and level, which can understate the cost of a maxed pet",
         "Trophy fish and Magmafish income depends on trophy fish chance, which is not modelled",
         "The fishing speed cap in the Crystal Hollows is assumed to match the general cap"
-      ]
+      ],
+      "requiredSkillLevels": {
+        "fishing": 45
+      }
     }
   ],
   "bindings": [

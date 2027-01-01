@@ -114,7 +114,8 @@ public static class GearSetupEstimator
     public static double RawMultiplier(RevenueShares shares, RateFactors setup, RateFactors anchor) =>
         shares.Bulk * Ratio(setup.Bulk, anchor.Bulk)
         + shares.Rare * Ratio(setup.Rare, anchor.Rare)
-        + shares.Throughput * Ratio(setup.Throughput, anchor.Throughput);
+        + shares.Throughput * Ratio(setup.Throughput, anchor.Throughput)
+        + shares.Fixed;
 
     private static double Ratio(double value, double anchor) => anchor > 0 ? value / anchor : 1;
 
