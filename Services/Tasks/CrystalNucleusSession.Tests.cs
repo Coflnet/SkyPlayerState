@@ -106,6 +106,23 @@ public class CrystalNucleusSessionTests
         => periods.Select(p => $"{p.DetectedTask}|{p.StartTime:O}|{p.EndTime:O}|"
             + string.Join(",", p.ItemsCollected.OrderBy(i => i.Key).Select(i => $"{i.Key}={i.Value}"))).ToList();
 
+    /// <summary>A Kuudra run ends the session before it: a claimed nucleus run must be folded before it too, not after.</summary>
+    [Test]
+    public void EndingTheSession_ClosesAClaimedRun([Values] bool bundleSeen)
+    {
+        var player = new PlayerFeed();
+        player.Chat(1, Found1);
+        player.FeedHunt(Hunt);
+        player.Chat(21, Found5, Placed, Placed, Placed, Placed, Placed, Bundle);
+        if (bundleSeen)
+            player.Feed("Crystal Nucleus", new(BundleLoot), 20, 22);
+
+        var ended = Router.End(player.Info, Player, T0.AddMinutes(22.5));
+
+        ended.Should().ContainSingle().Which.DetectedTask.Should().Be(NucleusMiningTask.TaskName);
+        player.Info.CurrentSession.Should().BeNull();
+    }
+
     [Test]
     public void NucleusFormula_PricesWholeBundlesAndTheThreeConsumables()
     {

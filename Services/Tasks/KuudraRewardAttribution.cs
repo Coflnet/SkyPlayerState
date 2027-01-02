@@ -36,10 +36,16 @@ public static class KuudraRewardAttribution
     public static string TierZone(int tier) => $"Kuudra's Hollow (T{tier})";
 
     /// <summary>True for a Kuudra tier zone ("Kuudra's Hollow (T1)".."(T5)").</summary>
-    public static bool IsTierZone(string zone)
+    public static bool IsTierZone(string zone) => TaskOfTierZone(zone) != null;
+
+    /// <summary>The task of a Kuudra tier zone ("Kuudra T5"), null for any other zone.</summary>
+    internal static string TaskOfTierZone(string zone)
     {
         var canonical = SkyblockZones.Canonical(zone);
-        return canonical != null && KeyTiers.Any(k => canonical == TierZone(k.Tier));
+        foreach (var (_, tier) in KeyTiers)
+            if (canonical == TierZone(tier))
+                return $"Kuudra T{tier}";
+        return null;
     }
 
     /// <summary>Highest tier of a Kuudra key gained (positive count) in the items, or null.</summary>
