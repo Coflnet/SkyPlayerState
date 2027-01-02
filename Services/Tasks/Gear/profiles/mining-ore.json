@@ -48,6 +48,7 @@
       {
         "slot": "tool",
         "tag": "REFINED_MITHRIL_PICKAXE",
+        "requiredHeartOfTheMountain": 3,
         "name": "Refined Mithril Pickaxe",
         "reason": "Pickaxe without fuel; Efficiency V and Fortune IV books applied"
       },
@@ -134,6 +135,7 @@
         {
           "slot": "tool",
           "tag": "REFINED_MITHRIL_PICKAXE",
+          "requiredHeartOfTheMountain": 3,
           "name": "Refined Mithril Pickaxe",
           "reason": "Pickaxe without fuel; Efficiency V and Fortune IV books applied"
         },
@@ -222,6 +224,7 @@
         {
           "slot": "tool",
           "tag": "TITANIUM_DRILL_1",
+          "requiredHeartOfTheMountain": 5,
           "name": "Titanium Drill DR-X355",
           "reason": "Breaking Power for Titanium and fast Mithril; Efficiency V and Fortune IV books applied"
         },
@@ -317,6 +320,7 @@
         {
           "slot": "tool",
           "tag": "TITANIUM_DRILL_4",
+          "requiredHeartOfTheMountain": 6,
           "name": "Titanium Drill DR-X655",
           "reason": "Top Breaking Power drill with high Mining Speed and Mining Fortune; Efficiency V and Fortune IV books applied"
         },
@@ -366,13 +370,13 @@
           "slot": "gloves",
           "tag": "DWARVEN_HANDWARMERS",
           "name": "Dwarven Handwarmers",
-          "reason": "Best gloves for Mining Speed and Mining Fortune"
+          "reason": "Best gloves for Mining Speed and Mining Fortune; needs Heart of the Mountain VIII"
         },
         {
           "slot": "accessory",
           "tag": "TITANIUM_RELIC",
           "name": "Titanium Relic",
-          "reason": "Extra Mining Speed"
+          "reason": "Extra Mining Speed; needs Heart of the Mountain V"
         },
         {
           "slot": "pet",
@@ -531,27 +535,27 @@
         "endgame:accessory2": {
           "tag": "DWARVEN_METAL",
           "name": "Dwarven Metal Talisman",
-          "reason": "Dwarven Metal Fortune for metal blocks"
+          "reason": "Dwarven Metal Fortune for metal blocks; needs Heart of the Mountain VIII"
         },
         "budget:helmet": {
           "tag": "ARMOR_OF_YOG_HELMET",
           "name": "Yog Helmet",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         "budget:chestplate": {
           "tag": "ARMOR_OF_YOG_CHESTPLATE",
           "name": "Yog Chestplate",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         "budget:leggings": {
           "tag": "ARMOR_OF_YOG_LEGGINGS",
           "name": "Yog Leggings",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         "budget:boots": {
           "tag": "ARMOR_OF_YOG_BOOTS",
           "name": "Yog Boots",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         "budget:armor_gem_amber": {
           "tag": "FINE_AMBER_GEM",
@@ -664,43 +668,46 @@
       "itemOverrides": {
         "baseline:tool": {
           "tag": "GEMSTONE_DRILL_4",
+          "requiredHeartOfTheMountain": 6,
           "name": "Jasper Drill X",
           "reason": "Cheapest drill with the Breaking Power for Glacite, Umber and Tungsten; Efficiency V and Fortune IV books applied"
         },
         "budget:tool": {
           "tag": "GEMSTONE_DRILL_4",
+          "requiredHeartOfTheMountain": 6,
           "name": "Jasper Drill X",
           "reason": "Cheapest drill with the Breaking Power for Glacite, Umber and Tungsten; Efficiency V and Fortune IV books applied"
         },
         "mid:tool": {
           "tag": "GEMSTONE_DRILL_4",
+          "requiredHeartOfTheMountain": 6,
           "name": "Jasper Drill X",
           "reason": "Cheapest drill with the Breaking Power for Glacite, Umber and Tungsten; Efficiency V and Fortune IV books applied"
         },
         "endgame:accessory2": {
           "tag": "DWARVEN_METAL",
           "name": "Dwarven Metal Talisman",
-          "reason": "Dwarven Metal Fortune for metal blocks"
+          "reason": "Dwarven Metal Fortune for metal blocks; needs Heart of the Mountain VIII"
         },
         "budget:helmet": {
           "tag": "ARMOR_OF_YOG_HELMET",
           "name": "Yog Helmet",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         "budget:chestplate": {
           "tag": "ARMOR_OF_YOG_CHESTPLATE",
           "name": "Yog Chestplate",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         "budget:leggings": {
           "tag": "ARMOR_OF_YOG_LEGGINGS",
           "name": "Yog Leggings",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         "budget:boots": {
           "tag": "ARMOR_OF_YOG_BOOTS",
           "name": "Yog Boots",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         "budget:armor_gem_amber": {
           "tag": "FINE_AMBER_GEM",
@@ -817,43 +824,46 @@
       "itemOverrides": {
         "baseline:tool": {
           "tag": "GEMSTONE_DRILL_4",
+          "requiredHeartOfTheMountain": 6,
           "name": "Jasper Drill X",
           "reason": "Cheapest drill with the Breaking Power for Glacite, Umber and Tungsten; Efficiency V and Fortune IV books applied"
         },
         "budget:tool": {
           "tag": "GEMSTONE_DRILL_4",
+          "requiredHeartOfTheMountain": 6,
           "name": "Jasper Drill X",
           "reason": "Cheapest drill with the Breaking Power for Glacite, Umber and Tungsten; Efficiency V and Fortune IV books applied"
         },
         "mid:tool": {
           "tag": "GEMSTONE_DRILL_4",
+          "requiredHeartOfTheMountain": 6,
           "name": "Jasper Drill X",
           "reason": "Cheapest drill with the Breaking Power for Glacite, Umber and Tungsten; Efficiency V and Fortune IV books applied"
         },
         "endgame:accessory2": {
           "tag": "DWARVEN_METAL",
           "name": "Dwarven Metal Talisman",
-          "reason": "Dwarven Metal Fortune for metal blocks"
+          "reason": "Dwarven Metal Fortune for metal blocks; needs Heart of the Mountain VIII"
         },
         "budget:helmet": {
           "tag": "ARMOR_OF_YOG_HELMET",
           "name": "Yog Helmet",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         "budget:chestplate": {
           "tag": "ARMOR_OF_YOG_CHESTPLATE",
           "name": "Yog Chestplate",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         "budget:leggings": {
           "tag": "ARMOR_OF_YOG_LEGGINGS",
           "name": "Yog Leggings",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         "budget:boots": {
           "tag": "ARMOR_OF_YOG_BOOTS",
           "name": "Yog Boots",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         "budget:armor_gem_amber": {
           "tag": "FINE_AMBER_GEM",
@@ -970,43 +980,46 @@
       "itemOverrides": {
         "baseline:tool": {
           "tag": "GEMSTONE_DRILL_4",
+          "requiredHeartOfTheMountain": 6,
           "name": "Jasper Drill X",
           "reason": "Cheapest drill with the Breaking Power for Glacite, Umber and Tungsten; Efficiency V and Fortune IV books applied"
         },
         "budget:tool": {
           "tag": "GEMSTONE_DRILL_4",
+          "requiredHeartOfTheMountain": 6,
           "name": "Jasper Drill X",
           "reason": "Cheapest drill with the Breaking Power for Glacite, Umber and Tungsten; Efficiency V and Fortune IV books applied"
         },
         "mid:tool": {
           "tag": "GEMSTONE_DRILL_4",
+          "requiredHeartOfTheMountain": 6,
           "name": "Jasper Drill X",
           "reason": "Cheapest drill with the Breaking Power for Glacite, Umber and Tungsten; Efficiency V and Fortune IV books applied"
         },
         "endgame:accessory2": {
           "tag": "DWARVEN_METAL",
           "name": "Dwarven Metal Talisman",
-          "reason": "Dwarven Metal Fortune for metal blocks"
+          "reason": "Dwarven Metal Fortune for metal blocks; needs Heart of the Mountain VIII"
         },
         "budget:helmet": {
           "tag": "ARMOR_OF_YOG_HELMET",
           "name": "Yog Helmet",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         "budget:chestplate": {
           "tag": "ARMOR_OF_YOG_CHESTPLATE",
           "name": "Yog Chestplate",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         "budget:leggings": {
           "tag": "ARMOR_OF_YOG_LEGGINGS",
           "name": "Yog Leggings",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         "budget:boots": {
           "tag": "ARMOR_OF_YOG_BOOTS",
           "name": "Yog Boots",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         "budget:armor_gem_amber": {
           "tag": "FINE_AMBER_GEM",
@@ -1121,6 +1134,7 @@
       "itemOverrides": {
         "tool": {
           "tag": "JUNGLE_PICKAXE",
+          "requiredHeartOfTheMountain": 4,
           "name": "Jungle Pickaxe",
           "reason": "Hard Stone in the Jungle only drops Sludge Juice when mined with this pickaxe, so every tier keeps it; Efficiency V and Fortune IV books applied"
         }
@@ -1154,6 +1168,7 @@
       "itemOverrides": {
         "tool": {
           "tag": "JUNGLE_PICKAXE",
+          "requiredHeartOfTheMountain": 4,
           "name": "Jungle Pickaxe",
           "reason": "Hard Stone in the Jungle only drops Sludge Juice when mined with this pickaxe, so every tier keeps it; Efficiency V and Fortune IV books applied"
         }
@@ -1251,27 +1266,27 @@
         "endgame:accessory2": {
           "tag": "DWARVEN_METAL",
           "name": "Dwarven Metal Talisman",
-          "reason": "Dwarven Metal Fortune for metal blocks"
+          "reason": "Dwarven Metal Fortune for metal blocks; needs Heart of the Mountain VIII"
         },
         "budget:helmet": {
           "tag": "ARMOR_OF_YOG_HELMET",
           "name": "Yog Helmet",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         "budget:chestplate": {
           "tag": "ARMOR_OF_YOG_CHESTPLATE",
           "name": "Yog Chestplate",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         "budget:leggings": {
           "tag": "ARMOR_OF_YOG_LEGGINGS",
           "name": "Yog Leggings",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         "budget:boots": {
           "tag": "ARMOR_OF_YOG_BOOTS",
           "name": "Yog Boots",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         "budget:armor_gem_amber": {
           "tag": "FINE_AMBER_GEM",
@@ -1385,43 +1400,46 @@
       "itemOverrides": {
         "baseline:tool": {
           "tag": "GEMSTONE_DRILL_4",
+          "requiredHeartOfTheMountain": 6,
           "name": "Jasper Drill X",
           "reason": "Cheapest drill with the Breaking Power for Glacite, Umber and Tungsten; Efficiency V and Fortune IV books applied"
         },
         "budget:tool": {
           "tag": "GEMSTONE_DRILL_4",
+          "requiredHeartOfTheMountain": 6,
           "name": "Jasper Drill X",
           "reason": "Cheapest drill with the Breaking Power for Glacite, Umber and Tungsten; Efficiency V and Fortune IV books applied"
         },
         "mid:tool": {
           "tag": "GEMSTONE_DRILL_4",
+          "requiredHeartOfTheMountain": 6,
           "name": "Jasper Drill X",
           "reason": "Cheapest drill with the Breaking Power for Glacite, Umber and Tungsten; Efficiency V and Fortune IV books applied"
         },
         "endgame:accessory2": {
           "tag": "DWARVEN_METAL",
           "name": "Dwarven Metal Talisman",
-          "reason": "Dwarven Metal Fortune for metal blocks"
+          "reason": "Dwarven Metal Fortune for metal blocks; needs Heart of the Mountain VIII"
         },
         "budget:helmet": {
           "tag": "ARMOR_OF_YOG_HELMET",
           "name": "Yog Helmet",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         "budget:chestplate": {
           "tag": "ARMOR_OF_YOG_CHESTPLATE",
           "name": "Yog Chestplate",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         "budget:leggings": {
           "tag": "ARMOR_OF_YOG_LEGGINGS",
           "name": "Yog Leggings",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         "budget:boots": {
           "tag": "ARMOR_OF_YOG_BOOTS",
           "name": "Yog Boots",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         "budget:armor_gem_amber": {
           "tag": "FINE_AMBER_GEM",

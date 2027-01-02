@@ -38,6 +38,7 @@
       {
         "slot": "tool",
         "tag": "GEMSTONE_DRILL_1",
+        "requiredHeartOfTheMountain": 4,
         "name": "Ruby Drill TX-15",
         "reason": "Gemstone drill with bonus Mining Speed on gemstones, Gemstone Fortune and Pristine; Efficiency V and Fortune IV books applied"
       },
@@ -114,6 +115,7 @@
         {
           "slot": "tool",
           "tag": "GEMSTONE_DRILL_2",
+          "requiredHeartOfTheMountain": 4,
           "name": "Gemstone Drill LT-522",
           "reason": "Breaking Power for Topaz with more Gemstone Fortune and Pristine; Efficiency V, Fortune IV and Lapidary V books applied"
         },
@@ -121,25 +123,25 @@
           "slot": "helmet",
           "tag": "ARMOR_OF_YOG_HELMET",
           "name": "Yog Helmet",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         {
           "slot": "chestplate",
           "tag": "ARMOR_OF_YOG_CHESTPLATE",
           "name": "Yog Chestplate",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         {
           "slot": "leggings",
           "tag": "ARMOR_OF_YOG_LEGGINGS",
           "name": "Yog Leggings",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         {
           "slot": "boots",
           "tag": "ARMOR_OF_YOG_BOOTS",
           "name": "Yog Boots",
-          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots"
+          "reason": "Armor with Mining Speed and Mining Fortune and gemstone slots; needs Hard Stone Collection V"
         },
         {
           "slot": "armor_gem_amber",
@@ -202,12 +204,13 @@
     },
     {
       "id": "mid",
-      "name": "Mid gemstone gear",
+      "name": "Mid gemstone gear (Heart of the Mountain VI)",
       "tier": "mid",
       "items": [
         {
           "slot": "tool",
           "tag": "GEMSTONE_DRILL_4",
+          "requiredHeartOfTheMountain": 6,
           "name": "Jasper Drill X",
           "reason": "Breaking Power for every gemstone with high Gemstone Fortune and Pristine; Efficiency V, Fortune IV and Lapidary V books applied"
         },
@@ -318,12 +321,13 @@
     },
     {
       "id": "endgame",
-      "name": "Endgame Divan and Titanium drill",
+      "name": "Endgame Divan and Titanium drill (Heart of the Mountain VI)",
       "tier": "endgame",
       "items": [
         {
           "slot": "tool",
           "tag": "TITANIUM_DRILL_4",
+          "requiredHeartOfTheMountain": 6,
           "name": "Titanium Drill DR-X655",
           "reason": "Heart of the Mountain VI drill; Efficiency V, Fortune IV, Lapidary V and Prismatic V books applied"
         },
@@ -397,7 +401,7 @@
           "slot": "necklace",
           "tag": "DIVAN_PENDANT",
           "name": "Pendant of Divan",
-          "reason": "Top necklace with gemstone slots"
+          "reason": "Top necklace with gemstone slots; needs Heart of the Mountain X"
         },
         {
           "slot": "pendant_gem_amber",
@@ -427,7 +431,7 @@
           "slot": "gloves",
           "tag": "DWARVEN_HANDWARMERS",
           "name": "Dwarven Handwarmers",
-          "reason": "Best gloves for Mining Speed and Mining Fortune"
+          "reason": "Best gloves for Mining Speed and Mining Fortune; needs Heart of the Mountain VIII"
         },
         {
           "slot": "accessory",
@@ -520,6 +524,7 @@
       "itemOverrides": {
         "baseline:tool": {
           "tag": "GEMSTONE_DRILL_2",
+          "requiredHeartOfTheMountain": 4,
           "name": "Gemstone Drill LT-522",
           "reason": "Breaking Power for Topaz with more Gemstone Fortune and Pristine; Efficiency V, Fortune IV and Lapidary V books applied"
         }
@@ -540,11 +545,13 @@
       "itemOverrides": {
         "baseline:tool": {
           "tag": "GEMSTONE_DRILL_4",
+          "requiredHeartOfTheMountain": 6,
           "name": "Jasper Drill X",
           "reason": "Jasper Drill X meets this gemstone's Breaking Power requirement; Efficiency V, Fortune IV and Lapidary V books applied"
         },
         "budget:tool": {
           "tag": "GEMSTONE_DRILL_4",
+          "requiredHeartOfTheMountain": 6,
           "name": "Jasper Drill X",
           "reason": "Jasper Drill X meets this gemstone's Breaking Power requirement; Efficiency V, Fortune IV and Lapidary V books applied"
         }
@@ -570,11 +577,13 @@
       "itemOverrides": {
         "baseline:tool": {
           "tag": "GEMSTONE_DRILL_4",
+          "requiredHeartOfTheMountain": 6,
           "name": "Jasper Drill X",
           "reason": "Jasper Drill X meets this gemstone's Breaking Power requirement; Efficiency V, Fortune IV and Lapidary V books applied"
         },
         "budget:tool": {
           "tag": "GEMSTONE_DRILL_4",
+          "requiredHeartOfTheMountain": 6,
           "name": "Jasper Drill X",
           "reason": "Jasper Drill X meets this gemstone's Breaking Power requirement; Efficiency V, Fortune IV and Lapidary V books applied"
         }
@@ -600,11 +609,13 @@
       "itemOverrides": {
         "baseline:tool": {
           "tag": "GEMSTONE_DRILL_4",
+          "requiredHeartOfTheMountain": 6,
           "name": "Jasper Drill X",
           "reason": "Jasper Drill X meets this gemstone's Breaking Power requirement; Efficiency V, Fortune IV and Lapidary V books applied"
         },
         "budget:tool": {
           "tag": "GEMSTONE_DRILL_4",
+          "requiredHeartOfTheMountain": 6,
           "name": "Jasper Drill X",
           "reason": "Jasper Drill X meets this gemstone's Breaking Power requirement; Efficiency V, Fortune IV and Lapidary V books applied"
         }
@@ -630,11 +641,13 @@
       "itemOverrides": {
         "baseline:tool": {
           "tag": "GEMSTONE_DRILL_4",
+          "requiredHeartOfTheMountain": 6,
           "name": "Jasper Drill X",
           "reason": "Jasper Drill X meets this gemstone's Breaking Power requirement; Efficiency V, Fortune IV and Lapidary V books applied"
         },
         "budget:tool": {
           "tag": "GEMSTONE_DRILL_4",
+          "requiredHeartOfTheMountain": 6,
           "name": "Jasper Drill X",
           "reason": "Jasper Drill X meets this gemstone's Breaking Power requirement; Efficiency V, Fortune IV and Lapidary V books applied"
         }
@@ -660,11 +673,13 @@
       "itemOverrides": {
         "baseline:tool": {
           "tag": "GEMSTONE_DRILL_4",
+          "requiredHeartOfTheMountain": 6,
           "name": "Jasper Drill X",
           "reason": "Jasper Drill X meets this gemstone's Breaking Power requirement; Efficiency V, Fortune IV and Lapidary V books applied"
         },
         "budget:tool": {
           "tag": "GEMSTONE_DRILL_4",
+          "requiredHeartOfTheMountain": 6,
           "name": "Jasper Drill X",
           "reason": "Jasper Drill X meets this gemstone's Breaking Power requirement; Efficiency V, Fortune IV and Lapidary V books applied"
         }
