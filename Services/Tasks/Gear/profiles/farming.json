@@ -67,7 +67,8 @@
     {
       "id": "budget",
       "tier": "budget",
-      "name": "Tater armor and Peony equipment",
+      "name": "Tater armor and Peony equipment (Farming XX)",
+      "requiredSkillLevels": { "farming": 20 },
       "items": [
         {
           "slot": "helmet",
@@ -97,25 +98,25 @@
           "slot": "necklace",
           "tag": "LOTUS_NECKLACE",
           "name": "Peony Necklace",
-          "reason": "+5 Farming Fortune per piece"
+          "reason": "+5 Farming Fortune per piece; the pieces need Garden level II to V"
         },
         {
           "slot": "cloak",
           "tag": "LOTUS_CLOAK",
           "name": "Peony Cloak",
-          "reason": "+5 Farming Fortune per piece"
+          "reason": "+5 Farming Fortune per piece; the pieces need Garden level II to V"
         },
         {
           "slot": "belt",
           "tag": "LOTUS_BELT",
           "name": "Peony Belt",
-          "reason": "+5 Farming Fortune per piece"
+          "reason": "+5 Farming Fortune per piece; the pieces need Garden level II to V"
         },
         {
           "slot": "gloves",
           "tag": "LOTUS_BRACELET",
           "name": "Peony Bracelet",
-          "reason": "+5 Farming Fortune per piece"
+          "reason": "+5 Farming Fortune per piece; the pieces need Garden level II to V"
         },
         {
           "slot": "talisman",
@@ -154,7 +155,8 @@
     {
       "id": "mid",
       "tier": "mid",
-      "name": "Squash armor and Blossom equipment",
+      "name": "Squash armor and Blossom equipment (Farming XXXV)",
+      "requiredSkillLevels": { "farming": 35 },
       "items": [
         {
           "slot": "helmet",
@@ -184,25 +186,25 @@
           "slot": "necklace",
           "tag": "BLOSSOM_NECKLACE",
           "name": "Blossom Necklace",
-          "reason": "+7 base Farming Fortune per piece (visitor bonus not counted)"
+          "reason": "+7 base Farming Fortune per piece (visitor bonus not counted); the pieces need Garden level VI to IX"
         },
         {
           "slot": "cloak",
           "tag": "BLOSSOM_CLOAK",
           "name": "Blossom Cloak",
-          "reason": "+7 base Farming Fortune per piece (visitor bonus not counted)"
+          "reason": "+7 base Farming Fortune per piece (visitor bonus not counted); the pieces need Garden level VI to IX"
         },
         {
           "slot": "belt",
           "tag": "BLOSSOM_BELT",
           "name": "Blossom Belt",
-          "reason": "+7 base Farming Fortune per piece (visitor bonus not counted)"
+          "reason": "+7 base Farming Fortune per piece (visitor bonus not counted); the pieces need Garden level VI to IX"
         },
         {
           "slot": "gloves",
           "tag": "BLOSSOM_BRACELET",
           "name": "Blossom Bracelet",
-          "reason": "+7 base Farming Fortune per piece (visitor bonus not counted)"
+          "reason": "+7 base Farming Fortune per piece (visitor bonus not counted); the pieces need Garden level VI to IX"
         },
         {
           "slot": "talisman",
@@ -242,7 +244,8 @@
     {
       "id": "endgame",
       "tier": "endgame",
-      "name": "Helianthus armor and Mythic Elephant",
+      "name": "Helianthus armor and Mythic Elephant (Farming L)",
+      "requiredSkillLevels": { "farming": 50 },
       "items": [
         {
           "slot": "helmet",
@@ -272,25 +275,25 @@
           "slot": "necklace",
           "tag": "BLOSSOM_NECKLACE",
           "name": "Blossom Necklace",
-          "reason": "+7 base Farming Fortune per piece (visitor bonus not counted)"
+          "reason": "+7 base Farming Fortune per piece (visitor bonus not counted); the pieces need Garden level VI to IX"
         },
         {
           "slot": "cloak",
           "tag": "BLOSSOM_CLOAK",
           "name": "Blossom Cloak",
-          "reason": "+7 base Farming Fortune per piece (visitor bonus not counted)"
+          "reason": "+7 base Farming Fortune per piece (visitor bonus not counted); the pieces need Garden level VI to IX"
         },
         {
           "slot": "belt",
           "tag": "BLOSSOM_BELT",
           "name": "Blossom Belt",
-          "reason": "+7 base Farming Fortune per piece (visitor bonus not counted)"
+          "reason": "+7 base Farming Fortune per piece (visitor bonus not counted); the pieces need Garden level VI to IX"
         },
         {
           "slot": "gloves",
           "tag": "BLOSSOM_BRACELET",
           "name": "Blossom Bracelet",
-          "reason": "+7 base Farming Fortune per piece (visitor bonus not counted)"
+          "reason": "+7 base Farming Fortune per piece (visitor bonus not counted); the pieces need Garden level VI to IX"
         },
         {
           "slot": "talisman",

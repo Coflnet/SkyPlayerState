@@ -35,6 +35,7 @@ public class RequirementDataTests
         snapshot.SkillXp["combat"].Should().Be(1222425);
         snapshot.SkillXp["farming"].Should().Be(9925.5);
         snapshot.SkillLevels["combat"].Should().Be(22);
+        snapshot.SkillLevels["farming"].Should().Be(10, "the gear setups need the farming level");
     }
 
     [Test]

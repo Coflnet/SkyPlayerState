@@ -70,12 +70,25 @@ public record GearSetup
     public List<GearItem> Items { get; init; } = [];
     /// <summary>Stat totals of the whole setup, keyed by stat name (e.g. "Farming Fortune"); the rate model reads them.</summary>
     public Dictionary<string, double> Stats { get; init; } = new();
-    /// <summary>Minimum skill levels needed to equip the items in this setup.</summary>
+    /// <summary>Minimum skill levels needed for the tool and armor of this setup; a smaller piece that needs more says so in its reason.</summary>
     public Dictionary<string, int>? RequiredSkillLevels { get; init; }
 
-    internal bool MeetsKnownSkillLevels(IReadOnlyDictionary<string, int>? levels) =>
-        levels == null || RequiredSkillLevels == null ||
-        RequiredSkillLevels.All(r => !levels.TryGetValue(r.Key, out var actual) || actual >= r.Value);
+    /// <summary>False only when the player is known to miss a requirement, an unknown level does not count against the setup.</summary>
+    internal bool MayBeUsedBy(RequirementContext player) =>
+        RequirementEvaluator.Evaluate(Requirements(), player).All(r => r.Met != false || IsUnreadSkill(r, player.Snapshot));
+
+    /// <summary>The snapshot counts a skill the profile does not list as level 0, which is no proof here.</summary>
+    private static bool IsUnreadSkill(TaskRequirement requirement, PlayerProfileSnapshot? snapshot) =>
+        requirement.Kind == RequirementKinds.SkillLevel && snapshot?.SkillLevels.GetValueOrDefault(requirement.Key) == 0
+        && !snapshot.SkillXp.ContainsKey(requirement.Key);
+
+    private IEnumerable<TaskRequirement> Requirements()
+    {
+        foreach (var (skill, level) in (RequiredSkillLevels ?? []).Concat((Items ?? []).SelectMany(i => i.RequiredSkillLevels ?? [])))
+            yield return TaskRequirement.Skill(skill, level);
+        if (Items?.Max(i => i.RequiredHeartOfTheMountain) is { } tier)
+            yield return TaskRequirement.HeartOfTheMountain(tier);
+    }
 
     /// <summary>Seconds per run, required by the runTime model.</summary>
     public double? RunSeconds { get; init; }
@@ -99,6 +112,13 @@ public record GearItem
     public Dictionary<string, string>? PriceFilters { get; init; }
     /// <summary>False for items that cannot be bought (soulbound): listed, but not part of the setup's cost.</summary>
     public bool Tradeable { get; init; } = true;
+    /// <summary>Skill levels of a tool that differs per task, like <see cref="GearSetup.RequiredSkillLevels"/> for the whole setup.</summary>
+    public Dictionary<string, int>? RequiredSkillLevels { get; init; }
+    /// <summary>
+    /// Heart of the Mountain tier the setup cannot do without, declared on the tool (it differs per task, the armor never needs
+    /// more). A smaller piece that needs a higher tier only says so in its reason.
+    /// </summary>
+    public int? RequiredHeartOfTheMountain { get; init; }
 }
 
 /// <summary>Applies a profile to one task (by MethodTask name), with optional per-task overrides.</summary>

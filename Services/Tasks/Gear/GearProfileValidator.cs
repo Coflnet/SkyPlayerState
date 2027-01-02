@@ -195,13 +195,18 @@ public static partial class GearProfileValidator
         CheckUniqueSlots(where, setup.Items, errors);
         if (setup.Stats?.Values.Any(v => !double.IsFinite(v)) == true)
             errors.Add($"{where} has a non finite stat value");
-        if (setup.RequiredSkillLevels?.Any(r => string.IsNullOrWhiteSpace(r.Key) || r.Value <= 0) == true)
-            errors.Add($"{where} requiredSkillLevels needs a skill name and a positive level");
+        CheckSkillLevels(where, setup.RequiredSkillLevels, errors);
         if (setup.RunSeconds is <= 0)
             errors.Add($"{where} runSeconds must be > 0 when set");
         if (setup.UnlocksTask != null && !unlockAllowed)
             errors.Add($"{where} unlocksTask is only allowed for model kind tierUnlock");
         CheckSources($"{where} sources", setup.Sources, errors);
+    }
+
+    private static void CheckSkillLevels(string where, Dictionary<string, int>? levels, List<string> errors)
+    {
+        if (levels?.Any(r => string.IsNullOrWhiteSpace(r.Key) || r.Value <= 0) == true)
+            errors.Add($"{where} requiredSkillLevels needs a skill name and a positive level");
     }
 
     private static void CheckItem(string where, GearItem? item, List<string> errors)
@@ -213,6 +218,9 @@ public static partial class GearProfileValidator
         }
         if (string.IsNullOrWhiteSpace(item.Slot) || item.Slot.Contains(':'))
             errors.Add($"{where} item '{item.ItemTag}' needs a slot without ':'");
+        CheckSkillLevels($"{where} item '{item.ItemTag}'", item.RequiredSkillLevels, errors);
+        if (item.RequiredHeartOfTheMountain is <= 0 or > HotmTiers.MaxTier)
+            errors.Add($"{where} item '{item.ItemTag}' requiredHeartOfTheMountain must be 1 to {HotmTiers.MaxTier}");
         if (!IsItemTag(item.ItemTag))
             errors.Add($"{where} item tag '{item.ItemTag}' is not an item tag");
         if (string.IsNullOrWhiteSpace(item.Name))

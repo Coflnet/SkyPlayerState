@@ -93,7 +93,7 @@
     {
       "id": "budget",
       "tier": "budget",
-      "name": "Hot Aurora armor with Hyperion",
+      "name": "Hot Aurora armor with Hyperion (Combat XXVII, after a T2 clear)",
       "items": [
         {
           "slot": "helmet",
@@ -162,7 +162,7 @@
     {
       "id": "mid",
       "tier": "mid",
-      "name": "Burning Aurora armor with Hyperion",
+      "name": "Burning Aurora armor with Hyperion (Combat XXXII, after a T3 clear)",
       "items": [
         {
           "slot": "helmet",
@@ -231,7 +231,7 @@
     {
       "id": "endgame",
       "tier": "endgame",
-      "name": "Fiery Terror armor with Terminator and Hyperion",
+      "name": "Fiery Terror armor with Terminator and Hyperion (Combat XXXVII, after a T4 clear)",
       "items": [
         {
           "slot": "helmet",

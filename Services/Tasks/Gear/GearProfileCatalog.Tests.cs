@@ -230,6 +230,72 @@ public class GearProfileCatalogTests
         setup.Name.Should().EndWith($"(Fishing {shown})");
     }
 
+    /// <summary>Regression: only the fishing and Kuudra setups declared a level, so the advisor suggested armor the player cannot wear. Levels from the items API.</summary>
+    [TestCase("Wheat Farming", "budget", "farming", 20)]
+    [TestCase("Wheat Farming", "mid", "farming", 35)]
+    [TestCase("Wheat Farming", "endgame", "farming", 50)]
+    [TestCase("Fig Foraging", "budget", "foraging", 15)]
+    [TestCase("Fig Foraging", "mid", "foraging", 15)]
+    [TestCase("Fig Foraging", "endgame", "foraging", 25)]
+    public void Setups_AreHiddenBelowTheSkillLevelOfTheirArmor(string task, string tier, string skill, int level)
+    {
+        var setup = ResolvedSetup(task, tier);
+
+        setup.MayBeUsedBy(Player(level - 1)).Should().BeFalse();
+        setup.MayBeUsedBy(Player(level)).Should().BeTrue();
+        setup.MayBeUsedBy(new RequirementContext(null, null)).Should().BeTrue("an unknown level hides nothing");
+
+        RequirementContext Player(int current) => new(new PlayerProfileSnapshot { SkillLevels = new() { [skill] = current } }, null);
+    }
+
+    /// <summary>Regression: mining setups ignored the Heart of the Mountain tier of their tool, which differs per task. Tiers from the items API.</summary>
+    [TestCase("Ruby Mining", "budget", 4)]
+    [TestCase("Jasper Mining", "budget", 6)]
+    [TestCase("Ruby Mining", "endgame", 6)]
+    [TestCase("Coal Mining", "budget", 3)]
+    [TestCase("Coal Mining", "mid", 5)]
+    [TestCase("Glacite Mining", "mid", 6)]
+    [TestCase("Sludge Mining", "mid", 4)]
+    public void MiningSetups_AreHiddenBelowTheHeartOfTheMountainTierOfTheirTool(string task, string tier, int hotm)
+    {
+        var setup = ResolvedSetup(task, tier);
+
+        setup.MayBeUsedBy(new(new PlayerProfileSnapshot { HotmTier = hotm - 1 }, null)).Should().BeFalse();
+        setup.MayBeUsedBy(new(new PlayerProfileSnapshot { HotmTier = hotm }, null)).Should().BeTrue();
+    }
+
+    [TestCase("Wheat Farming", """{ "SKILL_COMBAT": 5 }""", true)]
+    [TestCase("Fig Foraging", """{ "SKILL_COMBAT": 5 }""", true)]
+    [TestCase("Fig Foraging", "{}", true)]
+    [TestCase("Fig Foraging", """{ "SKILL_FORAGING": 0 }""", false)]
+    public void ASkillTheProfileDoesNotList_HidesNothing(string task, string experience, bool shown)
+    {
+        var snapshot = PlayerProfileSnapshot.FromMemberJson($$"""{ "player_data": { "experience": {{experience}} } }""");
+
+        ResolvedSetup(task, "endgame").MayBeUsedBy(new(snapshot, null)).Should().Be(shown);
+    }
+
+    /// <summary>The Park tasks use the Treecapitator, which needs no level, instead of the Figstone Splitter.</summary>
+    [Test]
+    public void ParkForagingBudget_NeedsNoForagingLevel() =>
+        ResolvedSetup("Birch Foraging", "budget")
+            .MayBeUsedBy(new(new PlayerProfileSnapshot { SkillLevels = new() { ["foraging"] = 1 } }, null)).Should().BeTrue();
+
+    private static GearSetup ResolvedSetup(string task, string tier)
+    {
+        GearProfileCatalog.Embedded.TryGet(task, out var bound).Should().BeTrue();
+        return GearBindingResolver.Resolve(bound!.Profile, bound.Binding).Setups.Single(s => s.Tier == tier);
+    }
+
+    [Test]
+    public void EveryMiningTool_DeclaresItsHeartOfTheMountainTier()
+    {
+        var tools = GearProfileCatalog.Embedded.Profiles.Where(p => p.Id.StartsWith("mining-")).SelectMany(AllItems)
+            .Where(i => i.Slot == "tool" || i.ItemTag.Contains("DRILL") || i.ItemTag.EndsWith("_PICKAXE"));
+
+        tools.Where(i => i.RequiredHeartOfTheMountain == null).Select(i => i.ItemTag).Distinct().Should().BeEmpty();
+    }
+
     [Test]
     public void EmbeddedProfiles_AllLoadAndPassValidation()
     {
@@ -959,7 +1025,7 @@ public class GearProfileCatalogTests
         var foraging = Shipped(task);
 
         SetupOf(foraging, "budget").Name.Should().Be("Budget foraging gear and Monkey");
-        SetupOf(foraging, "endgame").Name.Should().Be("Helix armor and Monkey");
+        SetupOf(foraging, "endgame").Name.Should().Be("Helix armor and Monkey (Foraging XXV, necklace and bracelet XXX)");
     }
 
     /// <summary>Regression: the Jasper drill was labelled a "Starter gemstone drill" for baseline, budget and mid.</summary>

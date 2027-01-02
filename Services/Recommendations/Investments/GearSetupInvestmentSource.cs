@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Coflnet.Sky.PlayerState.Models;
 using Coflnet.Sky.PlayerState.Services.Gear;
 using Coflnet.Sky.PlayerState.Tasks;
 using Coflnet.Sky.PlayerState.Tasks.Gear;
@@ -66,12 +67,12 @@ public class GearSetupInvestmentSource : IInvestmentSource
             return result;
         var parameters = await ctx.TaskParams();
         var pricing = InvestmentPricing.For(ctx, parameters);
-        var levels = parameters?.ProfileSnapshot?.SkillLevels;
+        var player = KnownProgress(parameters?.ProfileSnapshot, ctx.Info);
         var candidates = new List<TargetOptions>();
         foreach (var target in targets)
         {
             ct.ThrowIfCancellationRequested();
-            if (EvaluateTarget(result, target, ctx, pricing, levels) is { } options)
+            if (EvaluateTarget(result, target, ctx, pricing, player) is { } options)
                 candidates.Add(options);
         }
         if (resalePricing != null)
@@ -92,8 +93,18 @@ public class GearSetupInvestmentSource : IInvestmentSource
         return result;
     }
 
+    /// <summary>
+    /// Leaves out menu readings that prove nothing: one of another profile, or one that may be too low while the profile's own
+    /// tier is unknown (see <see cref="HotmTiers.Known"/>).
+    /// </summary>
+    private static RequirementContext KnownProgress(PlayerProfileSnapshot? snapshot, ExtractedInfo? info)
+    {
+        var reliable = HotmTiers.OfProfile(info) is { } reading && (reading.Exact || snapshot?.HotmTier != null);
+        return new RequirementContext(snapshot, reliable ? info : null);
+    }
+
     private TargetOptions? EvaluateTarget(StatUpgradeResult result, UpgradeTarget target, RecommendationContext ctx, InvestmentPricing pricing,
-        IReadOnlyDictionary<string, int>? levels)
+        RequirementContext player)
     {
         var model = ModelOf(target);
         if (model == null)
@@ -114,7 +125,7 @@ public class GearSetupInvestmentSource : IInvestmentSource
         var setups = new List<SetupInvestment>();
         foreach (var setup in model.Profile.Setups ?? [])
         {
-            var investment = setup.MeetsKnownSkillLevels(levels) ? SetupOption(evaluation, setup, ctx) : null;
+            var investment = setup.MayBeUsedBy(player) ? SetupOption(evaluation, setup, ctx) : null;
             if (evaluation.Crop != null)
                 RecommendationTelemetry.ObserveFarmingSetup(setup.Tier, investment?.Option, target.Rate);
             if (investment != null)

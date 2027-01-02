@@ -145,7 +145,7 @@ public class PlayerProfileSnapshot
 
     // ── Parsing ──
 
-    private static readonly string[] SkillNames = ["combat", "mining", "foraging", "fishing"];
+    private static readonly string[] SkillNames = ["combat", "mining", "foraging", "fishing", "farming"];
     private static readonly string[] SlayerNames = ["zombie", "spider", "wolf", "enderman", "blaze", "vampire"];
     /// <summary>Hypixel keys of the Kuudra tiers 1 to 5.</summary>
     private static readonly string[] KuudraKeys = ["none", "hot", "burning", "fiery", "infernal"];

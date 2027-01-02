@@ -194,6 +194,49 @@ public class GearSetupInvestmentSourceTests
         options.Any(o => o.Id.EndsWith(":mid")).Should().Be(available);
     }
 
+    [TestCase(5, false)]
+    [TestCase(6, true)]
+    [TestCase(null, true)]
+    public async Task SetupChecksThePlayersKnownHeartOfTheMountainTier(int? tier, bool available)
+    {
+        var profile = GearFixtures.Mutable(GearFixtures.Mining);
+        profile["setups"]![1]!["items"]![1]!["requiredHeartOfTheMountain"] = 6;
+        var tasks = TaskSource(PersonalEstimate());
+        tasks.Params.ProfileSnapshot = new PlayerProfileSnapshot { HotmTier = tier };
+
+        var options = (await Source(profile.ToJsonString()).Evaluate(At(Stats(1000), tasks), default)).Options;
+        options.Any(o => o.Id.EndsWith(":mid")).Should().Be(available);
+    }
+
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public async Task OnlyAnExactMenuReading_HidesASetup(bool exact, bool available)
+    {
+        var profile = GearFixtures.Mutable(GearFixtures.Mining);
+        profile["setups"]![1]!["items"]![1]!["requiredHeartOfTheMountain"] = 6;
+        var ctx = At(Stats(1000), TaskSource(PersonalEstimate()));
+        ctx.Info.CurrentProfileId = Guid.NewGuid();
+        ctx.Info.HotmTiers = new() { [ctx.Info.CurrentProfileId] = new HotmTierReading { Tier = 5, Exact = exact } };
+
+        var options = (await Source(profile.ToJsonString()).Evaluate(ctx, default)).Options;
+        options.Any(o => o.Id.EndsWith(":mid")).Should().Be(available);
+    }
+
+    /// <summary>The old reading carries no profile, so it may come from a further progressed one.</summary>
+    [Test]
+    public async Task AReadingOfAnotherProfile_DoesNotReplaceTheProfilesOwnTier()
+    {
+        var profile = GearFixtures.Mutable(GearFixtures.Mining);
+        profile["setups"]![1]!["items"]![1]!["requiredHeartOfTheMountain"] = 6;
+        var tasks = TaskSource(PersonalEstimate());
+        tasks.Params.ProfileSnapshot = new PlayerProfileSnapshot { HotmTier = 4 };
+        var ctx = At(Stats(1000), tasks);
+        ctx.Info.HeartOfTheMountain = new() { Tier = 6 };
+
+        var options = (await Source(profile.ToJsonString()).Evaluate(ctx, default)).Options;
+        options.Should().NotContain(o => o.Id.EndsWith(":mid"));
+    }
+
     [Test]
     public async Task ASetupThePlayerOwns_IsNoInvestment()
     {
