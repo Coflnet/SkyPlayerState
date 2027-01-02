@@ -87,6 +87,9 @@ internal static class GearFixtures
         ["", "", "", ""],
         """[ { "task": "Diana" } ]""");
 
+    public static readonly string Unrated = Profile("test-unrated", """{ "kind": "unrated" }""", ["", "", "", ""],
+        """[ { "task": "Zealots (FD)" } ]""");
+
     public static readonly IReadOnlyDictionary<string, string> ByKind = new Dictionary<string, string>
     {
         [GearModelKinds.Fortune] = Fortune,
@@ -94,7 +97,8 @@ internal static class GearFixtures
         [GearModelKinds.Fishing] = Fishing,
         [GearModelKinds.RunTime] = RunTime,
         [GearModelKinds.TierUnlock] = TierUnlock,
-        [GearModelKinds.Fixed] = Fixed
+        [GearModelKinds.Fixed] = Fixed,
+        [GearModelKinds.Unrated] = Unrated
     };
 
     public static GearProfileCatalog Catalog(params string[] profiles) =>

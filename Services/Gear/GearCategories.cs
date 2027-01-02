@@ -29,6 +29,9 @@ public static class GearCategories
         ["dungeon-early"] = GearModifierTable.Dungeon
     };
 
+    /// <summary>Slayer, Zealot and dragon profiles came after their tasks had gear data, which stays in the category of unbound tasks.</summary>
+    private const string CombatProfilePrefix = "combat-";
+
     private static readonly Lazy<HashSet<string>> CombatTasks = new(LoadCombatTasks);
     private static readonly Lazy<Dictionary<string, IReadOnlyCollection<string>>> TaskLocations = new(LoadLocations);
 
@@ -38,6 +41,8 @@ public static class GearCategories
         if (string.IsNullOrEmpty(task))
             return null;
         if (!GearProfileCatalog.Embedded.TryGet(task, out var bound))
+            return GearModifierTable.Other;
+        if (bound.Profile.Id.StartsWith(CombatProfilePrefix, StringComparison.Ordinal))
             return GearModifierTable.Other;
         return SharedCategories.GetValueOrDefault(bound.Profile.Id, bound.Profile.Id);
     }

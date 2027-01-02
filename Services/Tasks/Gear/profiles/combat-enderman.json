@@ -1,0 +1,88 @@
+{
+  "id": "combat-enderman",
+  "name": "Enderman Slayer",
+  "anchor": "baseline",
+  "researchedAt": "2027-01-02",
+  "sources": [
+    "https://hypixelskyblock.minecraft.wiki/w/Tutorial:Slayer_Guide/Enderman",
+    "https://hypixelskyblock.minecraft.wiki/w/Voidgloom_Seraph",
+    "https://api.hypixel.net/v2/resources/skyblock/items"
+  ],
+  "model": { "kind": "unrated" },
+  "baseline": {
+    "id": "baseline",
+    "name": "Community rate (gear varies)",
+    "items": [],
+    "assumptions": [
+      "The order of the setups follows the wiki guide for this boss."
+    ]
+  },
+  "setups": [
+    {
+      "id": "budget",
+      "tier": "budget",
+      "name": "Final Destination armor with Vorpal Katana and Juju Shortbow (Enderman Slayer V)",
+      "items": [
+        { "slot": "helmet", "tag": "FINAL_DESTINATION_HELMET", "name": "Final Destination Helmet", "reason": "Main armor against Endermen and Zealots; needs Enderman Slayer III, the full set bonus only works while sneaking and uses Soulflow" },
+        { "slot": "chestplate", "tag": "FINAL_DESTINATION_CHESTPLATE", "name": "Final Destination Chestplate", "reason": "Main armor against Endermen and Zealots; needs Enderman Slayer III, the full set bonus only works while sneaking and uses Soulflow" },
+        { "slot": "leggings", "tag": "FINAL_DESTINATION_LEGGINGS", "name": "Final Destination Leggings", "reason": "Main armor against Endermen and Zealots; needs Enderman Slayer III, the full set bonus only works while sneaking and uses Soulflow" },
+        { "slot": "boots", "tag": "FINAL_DESTINATION_BOOTS", "name": "Final Destination Boots", "reason": "Main armor against Endermen and Zealots; needs Enderman Slayer III, the full set bonus only works while sneaking and uses Soulflow" },
+        { "slot": "weapon", "tag": "VORPAL_KATANA", "name": "Vorpal Katana", "reason": "Extra damage to Endermen, and Soulcry breaks the Hitshield fast; needs Enderman Slayer V" },
+        { "slot": "bow", "tag": "JUJU_SHORTBOW", "name": "Juju Shortbow", "reason": "Can hit Endermen and removes one hit per arrow from the Hitshield; needs Enderman Slayer V" }
+      ],
+      "sources": [
+        "https://hypixelskyblock.minecraft.wiki/w/Final_Destination_Armor",
+        "https://hypixelskyblock.minecraft.wiki/w/Juju_Shortbow"
+      ],
+      "assumptions": [
+        "Final Destination armor grants Defense for Enderman kills, so a new set is weaker until it has many kills.",
+        "The guide recommends this weapon for the boss tier below; expect slow kills on this one."
+      ]
+    },
+    {
+      "id": "mid",
+      "tier": "mid",
+      "name": "Final Destination armor with Atomsplit Katana and Juju Shortbow (Enderman Slayer VI)",
+      "items": [
+        { "slot": "helmet", "tag": "FINAL_DESTINATION_HELMET", "name": "Final Destination Helmet", "reason": "Main armor against Endermen and Zealots; needs Enderman Slayer III, the full set bonus only works while sneaking and uses Soulflow" },
+        { "slot": "chestplate", "tag": "FINAL_DESTINATION_CHESTPLATE", "name": "Final Destination Chestplate", "reason": "Main armor against Endermen and Zealots; needs Enderman Slayer III, the full set bonus only works while sneaking and uses Soulflow" },
+        { "slot": "leggings", "tag": "FINAL_DESTINATION_LEGGINGS", "name": "Final Destination Leggings", "reason": "Main armor against Endermen and Zealots; needs Enderman Slayer III, the full set bonus only works while sneaking and uses Soulflow" },
+        { "slot": "boots", "tag": "FINAL_DESTINATION_BOOTS", "name": "Final Destination Boots", "reason": "Main armor against Endermen and Zealots; needs Enderman Slayer III, the full set bonus only works while sneaking and uses Soulflow" },
+        { "slot": "weapon", "tag": "ATOMSPLIT_KATANA", "name": "Atomsplit Katana", "reason": "The strongest katana against Endermen with the highest Soulcry Ferocity boost; needs Enderman Slayer VI" },
+        { "slot": "bow", "tag": "JUJU_SHORTBOW", "name": "Juju Shortbow", "reason": "Can hit Endermen and removes one hit per arrow from the Hitshield; needs Enderman Slayer V" }
+      ],
+      "sources": [
+        "https://hypixelskyblock.minecraft.wiki/w/Atomsplit_Katana",
+        "https://hypixelskyblock.minecraft.wiki/w/Juju_Shortbow"
+      ],
+      "assumptions": [
+        "Final Destination armor grants Defense for Enderman kills, so a new set is weaker until it has many kills."
+      ]
+    },
+    {
+      "id": "endgame",
+      "tier": "endgame",
+      "name": "Final Destination armor with Atomsplit Katana, Terminator and Ender Dragon Pet (Enderman Slayer VII)",
+      "items": [
+        { "slot": "helmet", "tag": "FINAL_DESTINATION_HELMET", "name": "Final Destination Helmet", "reason": "Main armor against Endermen and Zealots; needs Enderman Slayer III, the full set bonus only works while sneaking and uses Soulflow" },
+        { "slot": "chestplate", "tag": "FINAL_DESTINATION_CHESTPLATE", "name": "Final Destination Chestplate", "reason": "Main armor against Endermen and Zealots; needs Enderman Slayer III, the full set bonus only works while sneaking and uses Soulflow" },
+        { "slot": "leggings", "tag": "FINAL_DESTINATION_LEGGINGS", "name": "Final Destination Leggings", "reason": "Main armor against Endermen and Zealots; needs Enderman Slayer III, the full set bonus only works while sneaking and uses Soulflow" },
+        { "slot": "boots", "tag": "FINAL_DESTINATION_BOOTS", "name": "Final Destination Boots", "reason": "Main armor against Endermen and Zealots; needs Enderman Slayer III, the full set bonus only works while sneaking and uses Soulflow" },
+        { "slot": "weapon", "tag": "ATOMSPLIT_KATANA", "name": "Atomsplit Katana", "reason": "The strongest katana against Endermen; needs Enderman Slayer VI" },
+        { "slot": "bow", "tag": "TERMINATOR", "name": "Terminator", "reason": "Can damage the boss outside the Hitshield and removes one hit per arrow from it, but divides your Crit Chance by four; needs Enderman Slayer VII" },
+        { "slot": "pet", "tag": "PET_ENDER_DRAGON", "name": "Ender Dragon Pet (Legendary, level 100)", "reason": "End Strike deals more damage to Ender mobs", "priceFilters": {"PetLevel": "100", "Rarity": "LEGENDARY"} }
+      ],
+      "sources": [
+        "https://hypixelskyblock.minecraft.wiki/w/Terminator",
+        "https://hypixelskyblock.minecraft.wiki/w/Ender_Dragon_Pet"
+      ],
+      "assumptions": [
+        "Necron's armor and Burning Crimson armor deal more damage for players who survive without the Defense of Final Destination armor."
+      ]
+    }
+  ],
+  "bindings": [
+    { "task": "T4 Voidglooms" },
+    { "task": "T4 Voidglooms (FD)" }
+  ]
+}
