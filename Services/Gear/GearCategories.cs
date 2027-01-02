@@ -29,6 +29,9 @@ public static class GearCategories
         ["dungeon-early"] = GearModifierTable.Dungeon
     };
 
+    /// <summary>Slayer, Zealot and dragon profiles came after their tasks had gear data, which stays in the category of unbound tasks.</summary>
+    private const string CombatProfilePrefix = "combat-";
+
     private static readonly Lazy<HashSet<string>> CombatTasks = new(LoadCombatTasks);
     private static readonly Lazy<Dictionary<string, IReadOnlyCollection<string>>> TaskLocations = new(LoadLocations);
 
@@ -37,10 +40,19 @@ public static class GearCategories
     {
         if (string.IsNullOrEmpty(task))
             return null;
-        if (!GearProfileCatalog.Embedded.TryGet(task, out var bound))
+        if (!GearProfileCatalog.Embedded.TryGet(task, out var bound) || IsCombatProfile(bound.Profile))
             return GearModifierTable.Other;
         return SharedCategories.GetValueOrDefault(bound.Profile.Id, bound.Profile.Id);
     }
+
+    /// <summary>
+    /// Whether the task's weapons come from its profile (slayers, Zealots, Ender Dragon) instead of from recorded sessions.
+    /// Those only know the strongest weapon a player carried, and only one even where two are needed.
+    /// </summary>
+    public static bool WeaponsFromProfile(string task)
+        => GearProfileCatalog.Embedded.TryGet(task, out var bound) && IsCombatProfile(bound.Profile);
+
+    private static bool IsCombatProfile(GearProfile profile) => profile.Id.StartsWith(CombatProfilePrefix, StringComparison.Ordinal);
 
     /// <summary>
     /// Whether the task is fought with a weapon: a registered task of a combat category (Combat, Slayer, Mob Farming,

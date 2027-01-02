@@ -1,0 +1,84 @@
+{
+  "id": "combat-zombie",
+  "name": "Zombie Slayer",
+  "anchor": "baseline",
+  "researchedAt": "2027-01-02",
+  "sources": [
+    "https://hypixelskyblock.minecraft.wiki/w/Tutorial:Slayer_Guide/Zombie",
+    "https://hypixelskyblock.minecraft.wiki/w/Revenant_Horror",
+    "https://api.hypixel.net/v2/resources/skyblock/items"
+  ],
+  "model": { "kind": "unrated" },
+  "baseline": {
+    "id": "baseline",
+    "name": "Community rate (gear varies)",
+    "items": [],
+    "assumptions": [
+      "The order of the setups follows the wiki guide for this boss."
+    ]
+  },
+  "setups": [
+    {
+      "id": "budget",
+      "tier": "budget",
+      "name": "Strong Dragon armor with Revenant Falchion (Combat XVI, Zombie Slayer III)",
+      "items": [
+        { "slot": "helmet", "tag": "STRONG_DRAGON_HELMET", "name": "Strong Dragon Helmet", "reason": "Strength and Defense for the early boss tiers; needs Combat XVI" },
+        { "slot": "chestplate", "tag": "STRONG_DRAGON_CHESTPLATE", "name": "Strong Dragon Chestplate", "reason": "Strength and Defense for the early boss tiers; needs Combat XVI" },
+        { "slot": "leggings", "tag": "STRONG_DRAGON_LEGGINGS", "name": "Strong Dragon Leggings", "reason": "Strength and Defense for the early boss tiers; needs Combat XVI" },
+        { "slot": "boots", "tag": "STRONG_DRAGON_BOOTS", "name": "Strong Dragon Boots", "reason": "Strength and Defense for the early boss tiers; needs Combat XVI" },
+        { "slot": "weapon", "tag": "REVENANT_SWORD", "name": "Revenant Falchion", "reason": "Extra damage to undead mobs, needs a good reforge and Hot Potato Books; needs Zombie Slayer III" }
+      ],
+      "sources": [
+        "https://hypixelskyblock.minecraft.wiki/w/Strong_Dragon_Armor"
+      ],
+      "assumptions": [
+        "Healing wands matter as much as armor on this boss."
+      ]
+    },
+    {
+      "id": "mid",
+      "tier": "mid",
+      "name": "Shadow Assassin armor with Reaper Falchion (F5 clear, Zombie Slayer VI)",
+      "items": [
+        { "slot": "helmet", "tag": "SHADOW_ASSASSIN_HELMET", "name": "Shadow Assassin Helmet", "reason": "Strength and Crit Damage for more damage but less Defense; needs an F5 clear" },
+        { "slot": "chestplate", "tag": "SHADOW_ASSASSIN_CHESTPLATE", "name": "Shadow Assassin Chestplate", "reason": "Strength and Crit Damage for more damage but less Defense; needs an F5 clear" },
+        { "slot": "leggings", "tag": "SHADOW_ASSASSIN_LEGGINGS", "name": "Shadow Assassin Leggings", "reason": "Strength and Crit Damage for more damage but less Defense; needs an F5 clear" },
+        { "slot": "boots", "tag": "SHADOW_ASSASSIN_BOOTS", "name": "Shadow Assassin Boots", "reason": "Strength and Crit Damage for more damage but less Defense; needs an F5 clear" },
+        { "slot": "weapon", "tag": "REAPER_SWORD", "name": "Reaper Falchion", "reason": "Extra damage to and Combat Wisdom against undead mobs; needs Zombie Slayer VI" },
+        { "slot": "pet", "tag": "PET_GHOUL", "name": "Ghoul Pet (Epic, level 100)", "reason": "Combat Wisdom against zombies, so the boss spawns sooner; swap to a damage pet for the boss", "priceFilters": {"PetLevel": "100", "Rarity": "EPIC"} }
+      ],
+      "sources": [
+        "https://hypixelskyblock.minecraft.wiki/w/Shadow_Assassin_Armor",
+        "https://hypixelskyblock.minecraft.wiki/w/Reaper_Falchion"
+      ],
+      "assumptions": [
+        "Strong Dragon armor also works with this sword until Shadow Assassin armor is affordable."
+      ]
+    },
+    {
+      "id": "endgame",
+      "tier": "endgame",
+      "name": "Burning Crimson armor with Primordial Helmet and Halberd of the Shredded (Combat XXXII, Burning Kuudra clear, Zombie Slayer VIII, Spider Slayer VII)",
+      "items": [
+        { "slot": "helmet", "tag": "PRIMORDIAL_HELMET", "name": "Primordial Helmet", "reason": "Turns Strength into Crit Damage; needs Spider Slayer VII" },
+        { "slot": "chestplate", "tag": "BURNING_CRIMSON_CHESTPLATE", "name": "Burning Crimson Chestplate", "reason": "Among the best armor for the highest boss tier; needs Combat XXXII and a clear of Burning Kuudra" },
+        { "slot": "leggings", "tag": "BURNING_CRIMSON_LEGGINGS", "name": "Burning Crimson Leggings", "reason": "Among the best armor for the highest boss tier; needs Combat XXXII and a clear of Burning Kuudra" },
+        { "slot": "boots", "tag": "BURNING_CRIMSON_BOOTS", "name": "Burning Crimson Boots", "reason": "Among the best armor for the highest boss tier; needs Combat XXXII and a clear of Burning Kuudra" },
+        { "slot": "weapon", "tag": "AXE_OF_THE_SHREDDED", "name": "Halberd of the Shredded", "reason": "Extra damage to and Combat Wisdom against undead mobs; needs Zombie Slayer VIII" },
+        { "slot": "pet", "tag": "PET_GHOUL", "name": "Ghoul Pet (Epic, level 100)", "reason": "Combat Wisdom against zombies, so the boss spawns sooner; swap to a damage pet for the boss", "priceFilters": {"PetLevel": "100", "Rarity": "EPIC"} }
+      ],
+      "sources": [
+        "https://hypixelskyblock.minecraft.wiki/w/Crimson_Armor",
+        "https://hypixelskyblock.minecraft.wiki/w/Halberd_of_the_Shredded"
+      ],
+      "assumptions": [
+        "Burning Crimson Helmet works until the Spider Slayer level for the Primordial Helmet is reached.",
+        "Fiery and Infernal Crimson armor are the upgrades of this set."
+      ]
+    }
+  ],
+  "bindings": [
+    { "task": "Revenant Slayer" }
+  ]
+}

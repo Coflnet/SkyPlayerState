@@ -529,6 +529,20 @@ public class GearSetupEstimatorTests
         high.BaselineCoinsPerHour.Should().Be(4 * C);
     }
 
+    // ── unrated ──
+
+    [Test]
+    public void Unrated_ListsTheSetupsInOrderWithoutClaimingAGain()
+    {
+        var result = Estimate("Zealots (FD)", RevenueShares.Unknown);
+
+        result.BaselineCoinsPerHour.Should().Be(C);
+        result.Setups.Select(s => s.Id).Should().Equal("budget", "mid", "endgame");
+        result.Setups.Should().OnlyContain(s => s.Status == GearSetupStatus.Upgrade && s.Confidence == "low"
+            && s.CoinsPerHour == null && s.DeltaCoinsPerHour == null && s.Multiplier == null);
+        Setup(result, "mid").Assumptions.Should().Contain(a => a.Contains("is not known"));
+    }
+
     // ── every binding, shipped and synthetic ──
 
     private static List<BoundGearProfile> AllBindings()

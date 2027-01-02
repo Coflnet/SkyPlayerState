@@ -1,0 +1,86 @@
+{
+  "id": "combat-spider",
+  "name": "Spider Slayer",
+  "anchor": "baseline",
+  "researchedAt": "2027-01-02",
+  "sources": [
+    "https://hypixelskyblock.minecraft.wiki/w/Tutorial:Slayer_Guide/Spider",
+    "https://hypixelskyblock.minecraft.wiki/w/Tarantula_Broodfather",
+    "https://api.hypixel.net/v2/resources/skyblock/items"
+  ],
+  "model": { "kind": "unrated" },
+  "baseline": {
+    "id": "baseline",
+    "name": "Community rate (gear varies)",
+    "items": [],
+    "assumptions": [
+      "The order of the setups follows the wiki guide for this boss."
+    ]
+  },
+  "setups": [
+    {
+      "id": "budget",
+      "tier": "budget",
+      "name": "Unstable Dragon armor with Recluse Fang and Spider Shortbow (Combat XVI, Spider Slayer III)",
+      "items": [
+        { "slot": "helmet", "tag": "UNSTABLE_DRAGON_HELMET", "name": "Unstable Dragon Helmet", "reason": "Decent Health, Defense and damage at the same time; needs Combat XVI" },
+        { "slot": "chestplate", "tag": "UNSTABLE_DRAGON_CHESTPLATE", "name": "Unstable Dragon Chestplate", "reason": "Decent Health, Defense and damage at the same time; needs Combat XVI" },
+        { "slot": "leggings", "tag": "UNSTABLE_DRAGON_LEGGINGS", "name": "Unstable Dragon Leggings", "reason": "Decent Health, Defense and damage at the same time; needs Combat XVI" },
+        { "slot": "boots", "tag": "UNSTABLE_DRAGON_BOOTS", "name": "Unstable Dragon Boots", "reason": "Decent Health, Defense and damage at the same time; needs Combat XVI" },
+        { "slot": "weapon", "tag": "RECLUSE_FANG", "name": "Recluse Fang", "reason": "Extra damage to arthropods, and Webcutter frees you from webs; needs Spider Slayer II" },
+        { "slot": "bow", "tag": "SCORPION_BOW", "name": "Spider Shortbow", "reason": "Deals extra damage to the Egg Sacs of the boss; needs Spider Slayer III" }
+      ],
+      "sources": [
+        "https://hypixelskyblock.minecraft.wiki/w/Unstable_Dragon_Armor"
+      ],
+      "assumptions": [
+        "Any other shortbow can break the Egg Sacs until the Spider Shortbow is unlocked."
+      ]
+    },
+    {
+      "id": "mid",
+      "tier": "mid",
+      "name": "Shadow Assassin armor with Scorpion Foil and Spider Shortbow (F5 clear, Spider Slayer VI)",
+      "items": [
+        { "slot": "helmet", "tag": "SHADOW_ASSASSIN_HELMET", "name": "Shadow Assassin Helmet", "reason": "Strength and Crit Damage for more damage but less Defense; needs an F5 clear" },
+        { "slot": "chestplate", "tag": "SHADOW_ASSASSIN_CHESTPLATE", "name": "Shadow Assassin Chestplate", "reason": "Strength and Crit Damage for more damage but less Defense; needs an F5 clear" },
+        { "slot": "leggings", "tag": "SHADOW_ASSASSIN_LEGGINGS", "name": "Shadow Assassin Leggings", "reason": "Strength and Crit Damage for more damage but less Defense; needs an F5 clear" },
+        { "slot": "boots", "tag": "SHADOW_ASSASSIN_BOOTS", "name": "Shadow Assassin Boots", "reason": "Strength and Crit Damage for more damage but less Defense; needs an F5 clear" },
+        { "slot": "weapon", "tag": "SCORPION_FOIL", "name": "Scorpion Foil", "reason": "Extra damage to arthropods, and Webcutter frees you from webs; needs Spider Slayer VI" },
+        { "slot": "bow", "tag": "SCORPION_BOW", "name": "Spider Shortbow", "reason": "Deals extra damage to the Egg Sacs of the boss; needs Spider Slayer III" },
+        { "slot": "pet", "tag": "PET_SPIDER", "name": "Spider Pet (Legendary, level 100)", "reason": "The guide recommends it as a damage pet for this boss", "priceFilters": {"PetLevel": "100", "Rarity": "LEGENDARY"} }
+      ],
+      "sources": [
+        "https://hypixelskyblock.minecraft.wiki/w/Shadow_Assassin_Armor"
+      ],
+      "assumptions": [
+        "Tarantula armor is the safer choice for players who die with this set."
+      ]
+    },
+    {
+      "id": "endgame",
+      "tier": "endgame",
+      "name": "Primordial armor with Sting and Mosquito Shortbow (Spider Slayer VIII)",
+      "items": [
+        { "slot": "helmet", "tag": "PRIMORDIAL_HELMET", "name": "Primordial Helmet", "reason": "Turns Strength into Crit Damage, and every piece adds damage on every third hit; needs Spider Slayer VII" },
+        { "slot": "chestplate", "tag": "PRIMORDIAL_CHESTPLATE", "name": "Primordial Chestplate", "reason": "Halves the Vitality loss from Noxious Paralysis, and every piece adds damage on every third hit; needs Spider Slayer VII" },
+        { "slot": "leggings", "tag": "PRIMORDIAL_LEGGINGS", "name": "Primordial Leggings", "reason": "Doubles the base stats of a Tarantula Pet, and every piece adds damage on every third hit; needs Spider Slayer VII" },
+        { "slot": "boots", "tag": "PRIMORDIAL_BOOTS", "name": "Primordial Boots", "reason": "Lets you double jump, and every piece adds damage on every third hit; needs Spider Slayer VII" },
+        { "slot": "weapon", "tag": "STING", "name": "Sting", "reason": "Extra damage to arthropods, and Webcutter frees you from webs; needs Spider Slayer VIII" },
+        { "slot": "bow", "tag": "MOSQUITO_BOW", "name": "Mosquito Shortbow", "reason": "Deals extra damage to the Egg Sacs of the boss; needs Spider Slayer VII" },
+        { "slot": "pet", "tag": "PET_TARANTULA", "name": "Tarantula Pet (Legendary, level 100)", "reason": "Makes Noxious Paralysis less effective and grants Combat Wisdom against spiders; Primordial Leggings double its base stats", "priceFilters": {"PetLevel": "100", "Rarity": "LEGENDARY"} }
+      ],
+      "sources": [
+        "https://hypixelskyblock.minecraft.wiki/w/Primordial_Armor"
+      ],
+      "assumptions": [
+        "Primordial armor gets stronger with kills.",
+        "Fiery or Infernal Crimson armor deals more damage for players who survive without the Vitality protection of the Primordial Chestplate."
+      ]
+    }
+  ],
+  "bindings": [
+    { "task": "Tarantula Slayer" },
+    { "task": "Tarantula Slayer (Crimson Isle)" }
+  ]
+}

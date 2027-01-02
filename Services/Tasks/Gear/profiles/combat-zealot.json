@@ -1,0 +1,81 @@
+{
+  "id": "combat-zealot",
+  "name": "Zealots",
+  "anchor": "baseline",
+  "researchedAt": "2027-01-02",
+  "sources": [
+    "https://hypixelskyblock.minecraft.wiki/w/Zealot",
+    "https://hypixelskyblock.minecraft.wiki/w/Final_Destination_Armor",
+    "https://api.hypixel.net/v2/resources/skyblock/items"
+  ],
+  "model": { "kind": "unrated" },
+  "baseline": {
+    "id": "baseline",
+    "name": "Community rate (gear varies)",
+    "items": [],
+    "assumptions": [
+      "The bows follow the wiki, the armor is the most common one in recorded sessions."
+    ]
+  },
+  "setups": [
+    {
+      "id": "budget",
+      "tier": "budget",
+      "name": "Final Destination armor with Aspect of the Dragons (Combat XVIII, Enderman Slayer III)",
+      "items": [
+        { "slot": "helmet", "tag": "FINAL_DESTINATION_HELMET", "name": "Final Destination Helmet", "reason": "Main armor against Endermen and Zealots; needs Enderman Slayer III, the full set bonus only works while sneaking and uses Soulflow" },
+        { "slot": "chestplate", "tag": "FINAL_DESTINATION_CHESTPLATE", "name": "Final Destination Chestplate", "reason": "Main armor against Endermen and Zealots; needs Enderman Slayer III, the full set bonus only works while sneaking and uses Soulflow" },
+        { "slot": "leggings", "tag": "FINAL_DESTINATION_LEGGINGS", "name": "Final Destination Leggings", "reason": "Main armor against Endermen and Zealots; needs Enderman Slayer III, the full set bonus only works while sneaking and uses Soulflow" },
+        { "slot": "boots", "tag": "FINAL_DESTINATION_BOOTS", "name": "Final Destination Boots", "reason": "Main armor against Endermen and Zealots; needs Enderman Slayer III, the full set bonus only works while sneaking and uses Soulflow" },
+        { "slot": "weapon", "tag": "ASPECT_OF_THE_DRAGON", "name": "Aspect of the Dragons", "reason": "Strong early sword that the Ender Dragon drops; needs Combat XVIII" }
+      ],
+      "sources": [
+        "https://hypixelskyblock.minecraft.wiki/w/Aspect_of_the_Dragons"
+      ],
+      "assumptions": [
+        "Final Destination armor grants Defense for Enderman and Zealot kills, so a new set is weaker until it has many kills."
+      ]
+    },
+    {
+      "id": "mid",
+      "tier": "mid",
+      "name": "Final Destination armor with Juju Shortbow (Enderman Slayer V)",
+      "items": [
+        { "slot": "helmet", "tag": "FINAL_DESTINATION_HELMET", "name": "Final Destination Helmet", "reason": "Main armor against Endermen and Zealots; needs Enderman Slayer III, the full set bonus only works while sneaking and uses Soulflow" },
+        { "slot": "chestplate", "tag": "FINAL_DESTINATION_CHESTPLATE", "name": "Final Destination Chestplate", "reason": "Main armor against Endermen and Zealots; needs Enderman Slayer III, the full set bonus only works while sneaking and uses Soulflow" },
+        { "slot": "leggings", "tag": "FINAL_DESTINATION_LEGGINGS", "name": "Final Destination Leggings", "reason": "Main armor against Endermen and Zealots; needs Enderman Slayer III, the full set bonus only works while sneaking and uses Soulflow" },
+        { "slot": "boots", "tag": "FINAL_DESTINATION_BOOTS", "name": "Final Destination Boots", "reason": "Main armor against Endermen and Zealots; needs Enderman Slayer III, the full set bonus only works while sneaking and uses Soulflow" },
+        { "slot": "weapon", "tag": "JUJU_SHORTBOW", "name": "Juju Shortbow", "reason": "One of the few bows that can hit Zealots; needs Enderman Slayer V" }
+      ],
+      "sources": [
+        "https://hypixelskyblock.minecraft.wiki/w/Juju_Shortbow"
+      ],
+      "assumptions": [
+        "Zealots teleport away from the arrows of most other bows."
+      ]
+    },
+    {
+      "id": "endgame",
+      "tier": "endgame",
+      "name": "Final Destination armor with Terminator and Ender Dragon Pet (Enderman Slayer VII)",
+      "items": [
+        { "slot": "helmet", "tag": "FINAL_DESTINATION_HELMET", "name": "Final Destination Helmet", "reason": "Main armor against Endermen and Zealots; needs Enderman Slayer III, the full set bonus only works while sneaking and uses Soulflow" },
+        { "slot": "chestplate", "tag": "FINAL_DESTINATION_CHESTPLATE", "name": "Final Destination Chestplate", "reason": "Main armor against Endermen and Zealots; needs Enderman Slayer III, the full set bonus only works while sneaking and uses Soulflow" },
+        { "slot": "leggings", "tag": "FINAL_DESTINATION_LEGGINGS", "name": "Final Destination Leggings", "reason": "Main armor against Endermen and Zealots; needs Enderman Slayer III, the full set bonus only works while sneaking and uses Soulflow" },
+        { "slot": "boots", "tag": "FINAL_DESTINATION_BOOTS", "name": "Final Destination Boots", "reason": "Main armor against Endermen and Zealots; needs Enderman Slayer III, the full set bonus only works while sneaking and uses Soulflow" },
+        { "slot": "weapon", "tag": "TERMINATOR", "name": "Terminator", "reason": "One of the few bows that can hit Zealots, but it divides your Crit Chance by four; needs Enderman Slayer VII" },
+        { "slot": "pet", "tag": "PET_ENDER_DRAGON", "name": "Ender Dragon Pet (Legendary, level 100)", "reason": "End Strike deals more damage to Ender mobs", "priceFilters": {"PetLevel": "100", "Rarity": "LEGENDARY"} }
+      ],
+      "sources": [
+        "https://hypixelskyblock.minecraft.wiki/w/Terminator",
+        "https://hypixelskyblock.minecraft.wiki/w/Ender_Dragon_Pet"
+      ],
+      "assumptions": [
+        "Zealots teleport away from the arrows of most other bows."
+      ]
+    }
+  ],
+  "bindings": [
+    { "task": "Zealots (FD)" }
+  ]
+}

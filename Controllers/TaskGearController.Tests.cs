@@ -214,6 +214,42 @@ public class TaskGearControllerTests
         result.Estimates.Setups.Should().NotBeEmpty().And.OnlyContain(s => s.Basis == GearSetupBasis.Estimate);
     }
 
+    /// <summary>
+    /// Regression: the endgame of slayer tasks showed the strongest sword the players carried (a Dark Claymore for Blaze
+    /// Slayer, which cannot match the boss's attunement). Other fights keep their measured endgame.
+    /// </summary>
+    [TestCase("Blaze Slayer", false)]
+    [TestCase("Inferno Demonlord", false)]
+    [TestCase("T4 Voidglooms", false)]
+    [TestCase("Ender Dragon", false)]
+    [TestCase("Glacite Walker", true)]
+    public async Task GetModel_TasksWithWeaponsFromTheProfile_HaveNoMeasuredEndgame(string task, bool measuredEndgame)
+    {
+        var reader = new InMemoryGearReader();
+        for (var i = 1; i <= 5; i++)
+        {
+            var claymore = new GearPiece
+            {
+                Tag = "DARK_CLAYMORE", ItemType = "LONGSWORD", Enchants = new() { ["sharpness"] = i },
+                Stats = new() { ["Damage"] = 400 + 50 * i, ["Strength"] = 100 }
+            };
+            var gear = new ObservedGear { Slots = GearSnapshot.ArmorSlots.ToDictionary(slot => slot, slot => GearModelTestData.Armor("TEST_PLAIN", slot)) };
+            gear.Slots[GearSnapshot.Tool] = claymore;
+            var observed = GearModelTestData.Obs(i, gear, 2, 1_000_000 + i, category: GearModifierTable.Other);
+            reader.Rows.Add((task, observed.Observation));
+            reader.GearRows[observed.Observation.GearFingerprint] = gear;
+        }
+        var setups = MakeService(GearProfileCatalog.Embedded);
+        var models = Models(setups, reader, FivePlayerModel);
+        await models.Refresh(task, GearModelTestData.Now);
+
+        var result = (await new TaskGearController(setups, models).GetModel(task, CancellationToken.None)).Value!;
+
+        result.LateGame.Should().NotBeNull("the measured rates stay");
+        (result.RecommendedEndgame != null).Should().Be(measuredEndgame);
+        (result.Estimates?.Setups.Any(s => s.Tier == GearTiers.Endgame) ?? false).Should().Be(!measuredEndgame, "the curated endgame takes its place");
+    }
+
     [Test]
     public async Task GetModel_Measured_ResponseShape()
     {

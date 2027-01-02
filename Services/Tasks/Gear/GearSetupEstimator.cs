@@ -38,6 +38,7 @@ public record GearEstimateInput(string TaskName, ResolvedGearProfile Profile, Ta
 /// (costs included, see <see cref="RevenueShares"/>), clamped to [<see cref="MinMultiplier"/>, <see cref="MaxMultiplier"/>];
 /// rate_s = C·M_s. tierUnlock: the baseline earns the bound task's rate, a setup the rate of its unlocksTask when that
 /// tier is above the bound one, else it is <see cref="GearSetupStatus.Reached"/>. Δ_s = rate_s − rate_baseline.
+/// unrated: the baseline earns the bound task's rate, the setups have neither a rate nor a Δ.
 /// </summary>
 public static class GearSetupEstimator
 {
@@ -61,9 +62,7 @@ public static class GearSetupEstimator
         var currentTier = TierIndex(profile.Profile.Tiers ?? [], input.TaskName);
         var startingTier = profile.Setups.Select(s => TierIndex(profile.Profile.Tiers ?? [], s.UnlocksTask))
             .Where(t => t >= 0 && t < currentTier).DefaultIfEmpty(currentTier).Max();
-        Func<GearSetup, bool, SetupRate> rateOf = tierUnlock
-            ? (setup, isBaseline) => TierRate(input, setup, isBaseline)
-            : ScaledRates(input, anchor);
+        var rateOf = RatesOf(input, anchor);
 
         var baselineRate = rateOf(profile.Baseline, true);
         var baseline = ToEstimate(input, TierBaseline(input, profile), baselineRate, baselineRate.Rate);
@@ -87,6 +86,14 @@ public static class GearSetupEstimator
             Setups = setups
         };
     }
+
+    private static Func<GearSetup, bool, SetupRate> RatesOf(GearEstimateInput input, GearSetup anchor) =>
+        GearModelKinds.Normalize(input.Profile.Model.Kind) switch
+        {
+            GearModelKinds.TierUnlock => (setup, isBaseline) => TierRate(input, setup, isBaseline),
+            GearModelKinds.Unrated => (setup, isBaseline) => UnratedRate(input, setup, isBaseline),
+            _ => ScaledRates(input, anchor)
+        };
 
     internal const string UnknownGearBaselineName = "Community rate (gear varies)";
 
@@ -215,6 +222,17 @@ public static class GearSetupEstimator
             assumptions.Add("Endgame gear has a very large effect on this task, so the gaps between setups are especially uncertain.");
     }
 
+    // ── unrated ──
+
+    private static SetupRate UnratedRate(GearEstimateInput input, GearSetup setup, bool isBaseline)
+    {
+        var assumptions = new List<string>(setup.Assumptions ?? []);
+        if (isBaseline)
+            return BoundTierRate(input, assumptions);
+        assumptions.Add("How much more this setup earns is not known, so no gain is shown.");
+        return new SetupRate(null, null, GearConfidence.Low, assumptions, GearSetupStatus.Upgrade);
+    }
+
     // ── tierUnlock ──
 
     private static SetupRate TierRate(GearEstimateInput input, GearSetup setup, bool isBaseline)
@@ -241,7 +259,7 @@ public static class GearSetupEstimator
             assumptions.Add("There is no community coins/hour estimate for this task yet.");
             return new SetupRate(null, null, GearConfidence.Low, assumptions, GearSetupStatus.Baseline);
         }
-        assumptions.Add($"The baseline earns the community rate of this tier, '{input.TaskName}', whatever gear it takes.");
+        assumptions.Add($"The baseline earns the community rate of '{input.TaskName}', whatever gear it takes.");
         var confidence = CapModel(DataConfidence(input.Community), input.Profile);
         return new SetupRate(rate, 1, confidence, assumptions, GearSetupStatus.Baseline);
     }

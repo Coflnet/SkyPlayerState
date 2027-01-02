@@ -30,7 +30,7 @@ public class TaskGearSetups
 /// <summary>One setup with its estimated rate and how far to trust it.</summary>
 public class GearSetupEstimate
 {
-    /// <summary>Always "estimate": a modelled rate, see <see cref="Models.GearSetupBasis"/>; measured setups are clusters.</summary>
+    /// <summary>Always "estimate": a modelled rate or none, see <see cref="Models.GearSetupBasis"/>; measured setups are clusters.</summary>
     public string Basis { get; set; } = Models.GearSetupBasis.Estimate;
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";

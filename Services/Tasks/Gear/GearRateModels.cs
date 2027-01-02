@@ -28,8 +28,9 @@ public static class GearModelKinds
     public const string RunTime = "runTime";
     public const string TierUnlock = "tierUnlock";
     public const string Fixed = "fixed";
+    public const string Unrated = "unrated";
 
-    public static readonly IReadOnlyList<string> All = [Fortune, Mining, Fishing, RunTime, TierUnlock, Fixed];
+    public static readonly IReadOnlyList<string> All = [Fortune, Mining, Fishing, RunTime, TierUnlock, Fixed, Unrated];
 
     /// <summary>The canonical spelling of <paramref name="kind"/>, null when unknown.</summary>
     public static string? Normalize(string? kind) =>
@@ -51,6 +52,7 @@ public static class GearModelKinds
 /// <item>runTime: every setup needs runSeconds; overheadSeconds=0, mfAffected=false, rareStat (required when mfAffected), rareDivisor=100</item>
 /// <item>tierUnlock: no parameters; every upgrade setup names its tier with unlocksTask (see GearProfile.Tiers)</item>
 /// <item>fixed: multipliers {setupId: number} for the baseline and every setup</item>
+/// <item>unrated: no parameters; the setups are listed in order without a rate because their gain is not known</item>
 /// </list>
 /// Parameters a kind does not know are rejected, so a typo or a leftover can't be silently ignored.
 /// </summary>
@@ -62,8 +64,9 @@ public static class GearRateModels
         GearModelKinds.Mining => new MiningRateModel(spec),
         GearModelKinds.Fishing => new FishingRateModel(spec),
         GearModelKinds.RunTime => new RunTimeRateModel(spec),
-        GearModelKinds.TierUnlock => new TierUnlockRateModel(),
+        GearModelKinds.TierUnlock => new NeutralRateModel(GearModelKinds.TierUnlock),
         GearModelKinds.Fixed => new FixedRateModel(spec),
+        GearModelKinds.Unrated => new NeutralRateModel(GearModelKinds.Unrated),
         _ => throw new ArgumentException($"unknown gear rate model kind '{spec.Kind}'")
     };
 
@@ -84,7 +87,8 @@ public static class GearRateModels
             case GearModelKinds.Mining: MiningRateModel.Validate(check); break;
             case GearModelKinds.Fishing: FishingRateModel.Validate(check); break;
             case GearModelKinds.RunTime: RunTimeRateModel.Validate(check); break;
-            case GearModelKinds.TierUnlock: TierUnlockRateModel.Validate(check); break;
+            case GearModelKinds.TierUnlock:
+            case GearModelKinds.Unrated: NeutralRateModel.Validate(check); break;
             case GearModelKinds.Fixed: FixedRateModel.Validate(check); break;
         }
         check.ReportUnknownParams();
@@ -415,19 +419,20 @@ public sealed class RunTimeRateModel(RateModelSpec spec) : IGearRateModel
 }
 
 /// <summary>
-/// Gear that makes a harder tier doable. Rates are the tiers' community rates (see <see cref="GearSetupEstimator"/>),
-/// so the factors are neutral; the tier rules (Tiers, unlocksTask) are checked by <see cref="GearProfileValidator"/>.
+/// The kinds that do not scale a rate. tierUnlock: gear that makes a harder tier doable, rates are the tiers' community
+/// rates (see <see cref="GearSetupEstimator"/>) and <see cref="GearProfileValidator"/> checks the tier rules.
+/// unrated: gear advised in this order without a claim about how much more it earns.
 /// </summary>
-public sealed class TierUnlockRateModel : IGearRateModel
+public sealed class NeutralRateModel(string kind) : IGearRateModel
 {
-    public string Kind => GearModelKinds.TierUnlock;
+    public string Kind => kind;
 
     public RateFactors Factors(IReadOnlyDictionary<string, double> stats, GearSetup setup) => RateFactors.Neutral;
 
     internal static void Validate(ModelCheck check)
     {
         foreach (var setup in check.Setups.Where(s => s.RunSeconds != null))
-            check.Error($"setup '{setup.Id}': runSeconds is not used by kind tierUnlock");
+            check.Error($"setup '{setup.Id}': runSeconds is not used by kind {check.Spec.Kind}");
     }
 }
 

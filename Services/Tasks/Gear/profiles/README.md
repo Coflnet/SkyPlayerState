@@ -77,6 +77,7 @@ Defaults in brackets; every number is a parameter so the dossier's values win.
 | `runTime` | `runSeconds` on every setup | `overheadSeconds` [0], `mfAffected` [false], `rareStat` (required when mfAffected), `rareDivisor` [100], `formulaSource` |
 | `tierUnlock` | profile `tiers`; `unlocksTask` on budget, mid and endgame, climbing the ladder | none (no `runSeconds`, no baseline `unlocksTask`) |
 | `fixed` | `multipliers`: `{ "baseline": 1, "budget": 1, "mid": 1.2, "endgame": 1.5 }` | |
+| `unrated` | none | none (no `runSeconds`) |
 
 Mining: ticks = max(minTicks, round(breakTickFactor × strength / speed)), BPH = ticksPerHour / (ticks + overheadTicks),
 bulk = BPH × (1 + Σfortune/100) × (1 + spread/100) × pristine × chance with
@@ -88,6 +89,11 @@ A parameter a kind does not list is an error, so typos and leftovers fail valida
 tierUnlock: every bound task and every `unlocksTask` must be in `tiers`. On the page of the task at ladder index i
 the baseline earns that task's community rate; a setup whose `unlocksTask` is at index ≤ i is `reached` (gear
 typically used there, no Δ), a higher one is an `upgrade` earning the unlocked task's community rate.
+
+unrated: for gear whose order is sourced but whose gain is not known. The baseline earns the community rate and lists
+no items, the setups are shown as upgrades without a rate. Profiles named `combat-*` keep the
+gear category of tasks without a profile, so their stored gear data stays usable. Their curated endgame is shown instead
+of the measured one: recorded sessions hold the strongest weapon carried, not the one the boss needs.
 
 `formulaSource` is an https link to where the formula is documented; with it fortune/mining/fishing estimates
 count as high model confidence, without it medium. `modelConfidence` can only lower that.

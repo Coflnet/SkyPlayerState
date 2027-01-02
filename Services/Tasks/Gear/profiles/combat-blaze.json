@@ -1,0 +1,82 @@
+{
+  "id": "combat-blaze",
+  "name": "Blaze Slayer",
+  "anchor": "baseline",
+  "researchedAt": "2027-01-02",
+  "sources": [
+    "https://hypixelskyblock.minecraft.wiki/w/Inferno_Demonlord",
+    "https://hypixelskyblock.minecraft.wiki/w/Blaze_Slayer",
+    "https://api.hypixel.net/v2/resources/skyblock/items"
+  ],
+  "model": { "kind": "unrated" },
+  "baseline": {
+    "id": "baseline",
+    "name": "Community rate (gear varies)",
+    "items": [],
+    "assumptions": [
+      "The daggers follow the wiki, the armor is what players wear in recorded sessions."
+    ]
+  },
+  "setups": [
+    {
+      "id": "budget",
+      "tier": "budget",
+      "name": "Firedust and Twilight Dagger (Blaze Slayer II)",
+      "items": [
+        { "slot": "weapon", "tag": "FIREDUST_DAGGER", "name": "Firedust Dagger", "reason": "Covers the Ashen and Auric attunement of the Hellion Shield; needs Blaze Slayer II" },
+        { "slot": "weapon_2", "tag": "MAWDUST_DAGGER", "name": "Twilight Dagger", "reason": "Covers the Spirit and Crystal attunement of the Hellion Shield; needs Blaze Slayer II" }
+      ],
+      "sources": [
+        "https://hypixelskyblock.minecraft.wiki/w/Firedust_Dagger"
+      ],
+      "assumptions": [
+        "Both daggers are needed, other weapons deal almost no damage through the Hellion Shield.",
+        "Only the daggers are listed, keep the best combat armor you own."
+      ]
+    },
+    {
+      "id": "mid",
+      "tier": "mid",
+      "name": "Burning Crimson armor with Kindlebane and Mawdredge Dagger (Combat XXXII, Burning Kuudra clear, Blaze Slayer IV)",
+      "items": [
+        { "slot": "helmet", "tag": "BURNING_CRIMSON_HELMET", "name": "Burning Crimson Helmet", "reason": "Completes the set, whose swipes deal full damage through the Hellion Shield; needs Combat XXXII and a clear of Burning Kuudra" },
+        { "slot": "chestplate", "tag": "BURNING_CRIMSON_CHESTPLATE", "name": "Burning Crimson Chestplate", "reason": "Common in recorded sessions of this boss, and its swipes deal full damage through the Hellion Shield; needs Combat XXXII and a clear of Burning Kuudra" },
+        { "slot": "leggings", "tag": "BURNING_CRIMSON_LEGGINGS", "name": "Burning Crimson Leggings", "reason": "Common in recorded sessions of this boss, and its swipes deal full damage through the Hellion Shield; needs Combat XXXII and a clear of Burning Kuudra" },
+        { "slot": "boots", "tag": "BURNING_CRIMSON_BOOTS", "name": "Burning Crimson Boots", "reason": "Common in recorded sessions of this boss, and its swipes deal full damage through the Hellion Shield; needs Combat XXXII and a clear of Burning Kuudra" },
+        { "slot": "weapon", "tag": "BURSTFIRE_DAGGER", "name": "Kindlebane Dagger", "reason": "Covers the Ashen and Auric attunement of the Hellion Shield; needs Blaze Slayer IV" },
+        { "slot": "weapon_2", "tag": "BURSTMAW_DAGGER", "name": "Mawdredge Dagger", "reason": "Covers the Spirit and Crystal attunement of the Hellion Shield; needs Blaze Slayer IV" }
+      ],
+      "sources": [
+        "https://hypixelskyblock.minecraft.wiki/w/Kindlebane_Dagger",
+        "https://hypixelskyblock.minecraft.wiki/w/Crimson_Armor"
+      ],
+      "assumptions": [
+        "Both daggers are needed, other weapons deal almost no damage through the Hellion Shield."
+      ]
+    },
+    {
+      "id": "endgame",
+      "tier": "endgame",
+      "name": "Infernal Crimson armor with Pyrochaos and Deathripper Dagger (Combat XLII, Infernal Kuudra clear, Blaze Slayer VI)",
+      "items": [
+        { "slot": "helmet", "tag": "INFERNAL_CRIMSON_HELMET", "name": "Infernal Crimson Helmet", "reason": "Completes the set, whose swipes deal full damage through the Hellion Shield; needs Combat XLII and a clear of Infernal Kuudra" },
+        { "slot": "chestplate", "tag": "INFERNAL_CRIMSON_CHESTPLATE", "name": "Infernal Crimson Chestplate", "reason": "Common in recorded sessions of this boss, and its swipes deal full damage through the Hellion Shield; needs Combat XLII and a clear of Infernal Kuudra" },
+        { "slot": "leggings", "tag": "INFERNAL_CRIMSON_LEGGINGS", "name": "Infernal Crimson Leggings", "reason": "Common in recorded sessions of this boss, and its swipes deal full damage through the Hellion Shield; needs Combat XLII and a clear of Infernal Kuudra" },
+        { "slot": "boots", "tag": "INFERNAL_CRIMSON_BOOTS", "name": "Infernal Crimson Boots", "reason": "Common in recorded sessions of this boss, and its swipes deal full damage through the Hellion Shield; needs Combat XLII and a clear of Infernal Kuudra" },
+        { "slot": "weapon", "tag": "HEARTFIRE_DAGGER", "name": "Pyrochaos Dagger", "reason": "Covers the Ashen and Auric attunement of the Hellion Shield; needs Blaze Slayer VI" },
+        { "slot": "weapon_2", "tag": "HEARTMAW_DAGGER", "name": "Deathripper Dagger", "reason": "Covers the Spirit and Crystal attunement of the Hellion Shield; needs Blaze Slayer VI" }
+      ],
+      "sources": [
+        "https://hypixelskyblock.minecraft.wiki/w/Pyrochaos_Dagger",
+        "https://hypixelskyblock.minecraft.wiki/w/Crimson_Armor"
+      ],
+      "assumptions": [
+        "Both daggers are needed, other weapons deal almost no damage through the Hellion Shield."
+      ]
+    }
+  ],
+  "bindings": [
+    { "task": "Blaze Slayer" },
+    { "task": "Inferno Demonlord" }
+  ]
+}

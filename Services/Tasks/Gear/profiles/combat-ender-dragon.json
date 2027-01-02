@@ -1,0 +1,82 @@
+{
+  "id": "combat-ender-dragon",
+  "name": "Ender Dragon",
+  "anchor": "baseline",
+  "researchedAt": "2027-01-02",
+  "sources": [
+    "https://hypixelskyblock.minecraft.wiki/w/Ender_Dragon",
+    "https://api.hypixel.net/v2/resources/skyblock/items"
+  ],
+  "model": { "kind": "unrated" },
+  "baseline": {
+    "id": "baseline",
+    "name": "Community rate (gear varies)",
+    "items": [],
+    "assumptions": [
+      "No guide covers the full gear for this boss. The armor is common among recorded dragon fighters, the bows follow the advice of the wiki to use a shortbow."
+    ]
+  },
+  "setups": [
+    {
+      "id": "budget",
+      "tier": "budget",
+      "name": "Final Destination armor with Juju Shortbow (Enderman Slayer V)",
+      "items": [
+        { "slot": "helmet", "tag": "FINAL_DESTINATION_HELMET", "name": "Final Destination Helmet", "reason": "The most common armor of recorded dragon fighters, its Defense bonus only works against Endermen; needs Enderman Slayer III" },
+        { "slot": "chestplate", "tag": "FINAL_DESTINATION_CHESTPLATE", "name": "Final Destination Chestplate", "reason": "The most common armor of recorded dragon fighters, its Defense bonus only works against Endermen; needs Enderman Slayer III" },
+        { "slot": "leggings", "tag": "FINAL_DESTINATION_LEGGINGS", "name": "Final Destination Leggings", "reason": "The most common armor of recorded dragon fighters, its Defense bonus only works against Endermen; needs Enderman Slayer III" },
+        { "slot": "boots", "tag": "FINAL_DESTINATION_BOOTS", "name": "Final Destination Boots", "reason": "The most common armor of recorded dragon fighters, its Defense bonus only works against Endermen; needs Enderman Slayer III" },
+        { "slot": "weapon", "tag": "JUJU_SHORTBOW", "name": "Juju Shortbow", "reason": "Stronger than the Dragon Shortbow, which the wiki recommends as a first weapon; needs Enderman Slayer V" }
+      ],
+      "sources": [
+        "https://hypixelskyblock.minecraft.wiki/w/Juju_Shortbow",
+        "https://hypixelskyblock.minecraft.wiki/w/Final_Destination_Armor"
+      ],
+      "assumptions": [
+        "The Dragon Shortbow from the Lone Adventurer quest is a good first weapon."
+      ]
+    },
+    {
+      "id": "mid",
+      "tier": "mid",
+      "name": "Necron's armor with Terminator (F7 clear, Enderman Slayer VII)",
+      "items": [
+        { "slot": "helmet", "tag": "POWER_WITHER_HELMET", "name": "Necron's Helmet", "reason": "High Strength and Crit Damage; needs an F7 clear" },
+        { "slot": "chestplate", "tag": "POWER_WITHER_CHESTPLATE", "name": "Necron's Chestplate", "reason": "High Strength and Crit Damage; needs an F7 clear" },
+        { "slot": "leggings", "tag": "POWER_WITHER_LEGGINGS", "name": "Necron's Leggings", "reason": "High Strength and Crit Damage; needs an F7 clear" },
+        { "slot": "boots", "tag": "POWER_WITHER_BOOTS", "name": "Necron's Boots", "reason": "High Strength and Crit Damage; needs an F7 clear" },
+        { "slot": "weapon", "tag": "TERMINATOR", "name": "Terminator", "reason": "Shoots three arrows at once but divides your Crit Chance by four; needs Enderman Slayer VII" }
+      ],
+      "sources": [
+        "https://hypixelskyblock.minecraft.wiki/w/Necron's_Armor",
+        "https://hypixelskyblock.minecraft.wiki/w/Terminator"
+      ],
+      "assumptions": [
+        "Loot quality depends on the eyes you place and on your damage compared with the other players."
+      ]
+    },
+    {
+      "id": "endgame",
+      "tier": "endgame",
+      "name": "Infernal Crimson armor with Terminator and Ender Dragon Pet (Combat XLII, Infernal Kuudra clear, Enderman Slayer VII)",
+      "items": [
+        { "slot": "helmet", "tag": "INFERNAL_CRIMSON_HELMET", "name": "Infernal Crimson Helmet", "reason": "More Strength and Crit Damage than Necron's armor; its Dominus bonus does not work with a bow; needs Combat XLII and a clear of Infernal Kuudra" },
+        { "slot": "chestplate", "tag": "INFERNAL_CRIMSON_CHESTPLATE", "name": "Infernal Crimson Chestplate", "reason": "More Strength and Crit Damage than Necron's armor; its Dominus bonus does not work with a bow; needs Combat XLII and a clear of Infernal Kuudra" },
+        { "slot": "leggings", "tag": "INFERNAL_CRIMSON_LEGGINGS", "name": "Infernal Crimson Leggings", "reason": "More Strength and Crit Damage than Necron's armor; its Dominus bonus does not work with a bow; needs Combat XLII and a clear of Infernal Kuudra" },
+        { "slot": "boots", "tag": "INFERNAL_CRIMSON_BOOTS", "name": "Infernal Crimson Boots", "reason": "More Strength and Crit Damage than Necron's armor; its Dominus bonus does not work with a bow; needs Combat XLII and a clear of Infernal Kuudra" },
+        { "slot": "weapon", "tag": "TERMINATOR", "name": "Terminator", "reason": "Shoots three arrows at once but divides your Crit Chance by four; needs Enderman Slayer VII" },
+        { "slot": "pet", "tag": "PET_ENDER_DRAGON", "name": "Ender Dragon Pet (Legendary, level 100)", "reason": "End Strike deals more damage to Ender mobs", "priceFilters": {"PetLevel": "100", "Rarity": "LEGENDARY"} }
+      ],
+      "sources": [
+        "https://hypixelskyblock.minecraft.wiki/w/Crimson_Armor",
+        "https://hypixelskyblock.minecraft.wiki/w/Ender_Dragon_Pet"
+      ],
+      "assumptions": [
+        "Loot quality depends on the eyes you place and on your damage compared with the other players."
+      ]
+    }
+  ],
+  "bindings": [
+    { "task": "Ender Dragon" }
+  ]
+}

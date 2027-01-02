@@ -114,7 +114,8 @@ public class GearModelService
             LateGame = measured?.LateGame,
             Curve = measured?.Curve,
             Pieces = measured?.Pieces ?? new(),
-            RecommendedEndgame = measured?.Recommended,
+            // also for models saved before this rule: the curated endgame names the right weapons
+            RecommendedEndgame = GearCategories.WeaponsFromProfile(name) ? null : measured?.Recommended,
             ModifierEffects = measured?.Effects ?? new(),
             Estimates = estimates
         };

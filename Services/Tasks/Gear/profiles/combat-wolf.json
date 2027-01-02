@@ -1,0 +1,80 @@
+{
+  "id": "combat-wolf",
+  "name": "Wolf Slayer",
+  "anchor": "baseline",
+  "researchedAt": "2027-01-02",
+  "sources": [
+    "https://hypixelskyblock.minecraft.wiki/w/Tutorial:Slayer_Guide/Wolf",
+    "https://hypixelskyblock.minecraft.wiki/w/Sven_Packmaster",
+    "https://api.hypixel.net/v2/resources/skyblock/items"
+  ],
+  "model": { "kind": "unrated" },
+  "baseline": {
+    "id": "baseline",
+    "name": "Community rate (gear varies)",
+    "items": [],
+    "assumptions": [
+      "The order of the setups follows the wiki guide for this boss."
+    ]
+  },
+  "setups": [
+    {
+      "id": "budget",
+      "tier": "budget",
+      "name": "Strong Dragon armor with Shaman Sword (Combat XVI, Wolf Slayer IV)",
+      "items": [
+        { "slot": "helmet", "tag": "STRONG_DRAGON_HELMET", "name": "Strong Dragon Helmet", "reason": "Decent Health, Defense and damage; needs Combat XVI" },
+        { "slot": "chestplate", "tag": "STRONG_DRAGON_CHESTPLATE", "name": "Strong Dragon Chestplate", "reason": "Decent Health, Defense and damage; needs Combat XVI" },
+        { "slot": "leggings", "tag": "STRONG_DRAGON_LEGGINGS", "name": "Strong Dragon Leggings", "reason": "Decent Health, Defense and damage; needs Combat XVI" },
+        { "slot": "boots", "tag": "STRONG_DRAGON_BOOTS", "name": "Strong Dragon Boots", "reason": "Decent Health, Defense and damage; needs Combat XVI" },
+        { "slot": "weapon", "tag": "SHAMAN_SWORD", "name": "Shaman Sword", "reason": "ME SMASH HEAD interrupts the Howl of the boss; the weakest sword the guide still accepts for the Tier IV boss, needs Wolf Slayer IV" }
+      ],
+      "sources": [
+        "https://hypixelskyblock.minecraft.wiki/w/Strong_Dragon_Armor"
+      ],
+      "assumptions": [
+        "The boss deals True Damage, so Health counts for more than Defense."
+      ]
+    },
+    {
+      "id": "mid",
+      "tier": "mid",
+      "name": "Mastiff armor with Pooch Sword (Wolf Slayer VI)",
+      "items": [
+        { "slot": "helmet", "tag": "MASTIFF_HELMET", "name": "Mastiff Crown", "reason": "High Health against True Damage and more damage together with the sword; needs Wolf Slayer V" },
+        { "slot": "chestplate", "tag": "MASTIFF_CHESTPLATE", "name": "Mastiff Chestplate", "reason": "High Health against True Damage and more damage together with the sword; needs Wolf Slayer V" },
+        { "slot": "leggings", "tag": "MASTIFF_LEGGINGS", "name": "Mastiff Leggings", "reason": "High Health against True Damage and more damage together with the sword; needs Wolf Slayer V" },
+        { "slot": "boots", "tag": "MASTIFF_BOOTS", "name": "Mastiff Boots", "reason": "High Health against True Damage and more damage together with the sword; needs Wolf Slayer V" },
+        { "slot": "weapon", "tag": "POOCH_SWORD", "name": "Pooch Sword", "reason": "ME SMASH HEAD interrupts the Howl of the boss; the main weapon for the higher boss tiers, needs Wolf Slayer VI" }
+      ],
+      "sources": [
+
+      ],
+      "assumptions": [
+        "The boss deals True Damage, so Health counts for more than Defense."
+      ]
+    },
+    {
+      "id": "endgame",
+      "tier": "endgame",
+      "name": "Wolfhound armor with Pooch Sword (Wolf Slayer VII)",
+      "items": [
+        { "slot": "helmet", "tag": "WOLFHOUND_HELMET", "name": "Wolfhound Helmet", "reason": "Upgrade of Mastiff armor and the strongest defensive option; needs Wolf Slayer VII" },
+        { "slot": "chestplate", "tag": "WOLFHOUND_CHESTPLATE", "name": "Wolfhound Chestplate", "reason": "Upgrade of Mastiff armor and the strongest defensive option; needs Wolf Slayer VII" },
+        { "slot": "leggings", "tag": "WOLFHOUND_LEGGINGS", "name": "Wolfhound Leggings", "reason": "Upgrade of Mastiff armor and the strongest defensive option; needs Wolf Slayer VII" },
+        { "slot": "boots", "tag": "WOLFHOUND_BOOTS", "name": "Wolfhound Boots", "reason": "Upgrade of Mastiff armor and the strongest defensive option; needs Wolf Slayer VII" },
+        { "slot": "weapon", "tag": "POOCH_SWORD", "name": "Pooch Sword", "reason": "ME SMASH HEAD interrupts the Howl of the boss; the main weapon for the higher boss tiers, needs Wolf Slayer VI" },
+        { "slot": "pet", "tag": "PET_WOLF", "name": "Wolf Pet (Legendary, level 100)", "reason": "Alpha Dog reduces the damage taken from wolves", "priceFilters": {"PetLevel": "100", "Rarity": "LEGENDARY"} }
+      ],
+      "sources": [
+
+      ],
+      "assumptions": [
+        "The boss deals True Damage, so Health counts for more than Defense."
+      ]
+    }
+  ],
+  "bindings": [
+    { "task": "Sven Slayer" }
+  ]
+}

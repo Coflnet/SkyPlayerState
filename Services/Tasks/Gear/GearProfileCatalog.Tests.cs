@@ -100,6 +100,96 @@ public class GearProfileCatalogTests
     public void DungeonFloors_KeepOneGearCategory(string floor) =>
         GearCategories.ForTask(floor).Should().Be(GearModifierTable.Dungeon);
 
+    /// <summary>These tasks had no suggestions. Their stored gear data stays in the category of tasks without a profile.</summary>
+    [TestCase("Revenant Slayer", "REVENANT_SWORD", "REAPER_SWORD", "AXE_OF_THE_SHREDDED")]
+    [TestCase("Sven Slayer", "SHAMAN_SWORD", "POOCH_SWORD", "POOCH_SWORD")]
+    [TestCase("Tarantula Slayer", "RECLUSE_FANG", "SCORPION_FOIL", "STING")]
+    [TestCase("Tarantula Slayer (Crimson Isle)", "RECLUSE_FANG", "SCORPION_FOIL", "STING")]
+    [TestCase("T4 Voidglooms", "VORPAL_KATANA", "ATOMSPLIT_KATANA", "ATOMSPLIT_KATANA")]
+    [TestCase("T4 Voidglooms (FD)", "VORPAL_KATANA", "ATOMSPLIT_KATANA", "ATOMSPLIT_KATANA")]
+    [TestCase("Blaze Slayer", "FIREDUST_DAGGER", "BURSTFIRE_DAGGER", "HEARTFIRE_DAGGER")]
+    [TestCase("Inferno Demonlord", "FIREDUST_DAGGER", "BURSTFIRE_DAGGER", "HEARTFIRE_DAGGER")]
+    [TestCase("Zealots (FD)", "ASPECT_OF_THE_DRAGON", "JUJU_SHORTBOW", "TERMINATOR")]
+    [TestCase("Ender Dragon", "JUJU_SHORTBOW", "TERMINATOR", "TERMINATOR")]
+    public void CombatTasks_SuggestTheNextWeapons(string task, string budget, string mid, string endgame)
+    {
+        var resolved = Shipped(task);
+
+        GearTiers.Upgrades.Select(tier => SetupOf(resolved, tier).Items.Single(i => i.Slot == "weapon").ItemTag)
+            .Should().Equal(budget, mid, endgame);
+        resolved.Baseline.Items.Should().BeEmpty("the community rate is earned with any gear");
+        GearCategories.ForTask(task).Should().Be(GearModifierTable.Other);
+    }
+
+    /// <summary>Regression: Inferno Demonlord, the Blaze boss under another task name, had no profile.</summary>
+    [Test]
+    public void EverySlayerTask_TakesItsWeaponsFromAProfile()
+    {
+        var slayers = new TaskRegistry().PublicMethodTasks.Select(t => t.GetDetectionSignature())
+            .Where(s => s.Category == "Slayer").Select(s => s.MethodName).ToList();
+
+        slayers.Should().Contain(["Blaze Slayer", "Inferno Demonlord", "Revenant Slayer"]);
+        slayers.Should().OnlyContain(name => GearCategories.WeaponsFromProfile(name));
+    }
+
+    /// <summary>The boss takes almost no damage while its shield has an attunement the player cannot match.</summary>
+    [TestCase("budget", "FIREDUST_DAGGER", "MAWDUST_DAGGER")]
+    [TestCase("mid", "BURSTFIRE_DAGGER", "BURSTMAW_DAGGER")]
+    [TestCase("endgame", "HEARTFIRE_DAGGER", "HEARTMAW_DAGGER")]
+    public void BlazeSetups_HaveBothDaggers(string tier, string ashenAndAuric, string spiritAndCrystal) =>
+        SetupOf(Shipped("Blaze Slayer"), tier).Items.Select(i => i.ItemTag).Should().Contain([ashenAndAuric, spiritAndCrystal]);
+
+    /// <summary>What an item (or every piece of a set) needs before it can be used, from the Hypixel items API (2027-01-01).</summary>
+    private static readonly Dictionary<string, string> CombatItemNeeds = new()
+    {
+        ["ASPECT_OF_THE_DRAGON"] = "Combat XVIII",
+        ["ATOMSPLIT_KATANA"] = "Enderman Slayer VI",
+        ["AXE_OF_THE_SHREDDED"] = "Zombie Slayer VIII",
+        ["BURNING_CRIMSON_"] = "Combat XXXII and a clear of Burning Kuudra",
+        ["BURSTFIRE_DAGGER"] = "Blaze Slayer IV",
+        ["BURSTMAW_DAGGER"] = "Blaze Slayer IV",
+        ["FINAL_DESTINATION_"] = "Enderman Slayer III",
+        ["FIREDUST_DAGGER"] = "Blaze Slayer II",
+        ["HEARTFIRE_DAGGER"] = "Blaze Slayer VI",
+        ["HEARTMAW_DAGGER"] = "Blaze Slayer VI",
+        ["INFERNAL_CRIMSON_"] = "Combat XLII and a clear of Infernal Kuudra",
+        ["JUJU_SHORTBOW"] = "Enderman Slayer V",
+        ["MASTIFF_"] = "Wolf Slayer V",
+        ["MAWDUST_DAGGER"] = "Blaze Slayer II",
+        ["MOSQUITO_BOW"] = "Spider Slayer VII",
+        ["POOCH_SWORD"] = "Wolf Slayer VI",
+        ["POWER_WITHER_"] = "F7 clear",
+        ["PRIMORDIAL_"] = "Spider Slayer VII",
+        ["REAPER_SWORD"] = "Zombie Slayer VI",
+        ["RECLUSE_FANG"] = "Spider Slayer II",
+        ["REVENANT_SWORD"] = "Zombie Slayer III",
+        ["SCORPION_BOW"] = "Spider Slayer III",
+        ["SCORPION_FOIL"] = "Spider Slayer VI",
+        ["SHADOW_ASSASSIN_"] = "F5 clear",
+        ["SHAMAN_SWORD"] = "Wolf Slayer IV",
+        ["STING"] = "Spider Slayer VIII",
+        ["STRONG_DRAGON_"] = "Combat XVI",
+        ["TERMINATOR"] = "Enderman Slayer VII",
+        ["UNSTABLE_DRAGON_"] = "Combat XVI",
+        ["VORPAL_KATANA"] = "Enderman Slayer V",
+        ["WOLFHOUND_"] = "Wolf Slayer VII"
+    };
+
+    /// <summary>Gear below its requirement is useless, so every reason names it. An item without an entry fails on purpose.</summary>
+    [Test]
+    public void CombatItems_NameWhatTheyNeed()
+    {
+        var items = GearProfileCatalog.Embedded.Profiles.Where(p => p.Id.StartsWith("combat-")).SelectMany(AllItems)
+            .Where(i => !i.ItemTag.StartsWith("PET_")).ToList();
+
+        items.Should().NotBeEmpty();
+        foreach (var item in items)
+        {
+            var need = CombatItemNeeds.Single(n => n.Key.EndsWith('_') ? item.ItemTag.StartsWith(n.Key) : item.ItemTag == n.Key).Value;
+            Regex.IsMatch(item.Reason, $@"{need}\b").Should().BeTrue($"{item.ItemTag} needs {need}: '{item.Reason}'");
+        }
+    }
+
     [Test]
     public void DungeonEndgame_PairsArcherArmorWithABowAndSupportHyperion()
     {
@@ -255,10 +345,14 @@ public class GearProfileCatalogTests
         }
 
         var missing = GearProfileCatalog.Embedded.Profiles.SelectMany(AllTags).Distinct()
-            .Where(tag => !NeuItemExists(itemsDir, tag)).ToList();
+            .Where(tag => !NeuItemExists(itemsDir, tag) && !NewerThanNeu.Contains(tag)).ToList();
 
         missing.Should().BeEmpty("every gear profile item and rare drop tag must be a real NEU item id");
     }
+
+    /// <summary>Added 2026-11-18, in the items API but not in NEU yet.</summary>
+    private static readonly HashSet<string> NewerThanNeu =
+        ["WOLFHOUND_HELMET", "WOLFHOUND_CHESTPLATE", "WOLFHOUND_LEGGINGS", "WOLFHOUND_BOOTS"];
 
     /// <summary>
     /// Regression: about 40 items carried made-up display names (e.g. MANGROVE_VINE as "Mangrove Vine", it is the
