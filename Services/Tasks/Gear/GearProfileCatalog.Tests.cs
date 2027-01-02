@@ -108,6 +108,7 @@ public class GearProfileCatalogTests
     [TestCase("T4 Voidglooms", "VORPAL_KATANA", "ATOMSPLIT_KATANA", "ATOMSPLIT_KATANA")]
     [TestCase("T4 Voidglooms (FD)", "VORPAL_KATANA", "ATOMSPLIT_KATANA", "ATOMSPLIT_KATANA")]
     [TestCase("Blaze Slayer", "FIREDUST_DAGGER", "BURSTFIRE_DAGGER", "HEARTFIRE_DAGGER")]
+    [TestCase("Inferno Demonlord", "FIREDUST_DAGGER", "BURSTFIRE_DAGGER", "HEARTFIRE_DAGGER")]
     [TestCase("Zealots (FD)", "ASPECT_OF_THE_DRAGON", "JUJU_SHORTBOW", "TERMINATOR")]
     [TestCase("Ender Dragon", "JUJU_SHORTBOW", "TERMINATOR", "TERMINATOR")]
     public void CombatTasks_SuggestTheNextWeapons(string task, string budget, string mid, string endgame)
@@ -118,6 +119,17 @@ public class GearProfileCatalogTests
             .Should().Equal(budget, mid, endgame);
         resolved.Baseline.Items.Should().BeEmpty("the community rate is earned with any gear");
         GearCategories.ForTask(task).Should().Be(GearModifierTable.Other);
+    }
+
+    /// <summary>Regression: Inferno Demonlord, the Blaze boss under another task name, had no profile.</summary>
+    [Test]
+    public void EverySlayerTask_TakesItsWeaponsFromAProfile()
+    {
+        var slayers = new TaskRegistry().PublicMethodTasks.Select(t => t.GetDetectionSignature())
+            .Where(s => s.Category == "Slayer").Select(s => s.MethodName).ToList();
+
+        slayers.Should().Contain(["Blaze Slayer", "Inferno Demonlord", "Revenant Slayer"]);
+        slayers.Should().OnlyContain(name => GearCategories.WeaponsFromProfile(name));
     }
 
     /// <summary>The boss takes almost no damage while its shield has an attunement the player cannot match.</summary>

@@ -219,6 +219,7 @@ public class TaskGearControllerTests
     /// Slayer, which cannot match the boss's attunement). Other fights keep their measured endgame.
     /// </summary>
     [TestCase("Blaze Slayer", false)]
+    [TestCase("Inferno Demonlord", false)]
     [TestCase("T4 Voidglooms", false)]
     [TestCase("Ender Dragon", false)]
     [TestCase("Glacite Walker", true)]
@@ -238,7 +239,7 @@ public class TaskGearControllerTests
             reader.Rows.Add((task, observed.Observation));
             reader.GearRows[observed.Observation.GearFingerprint] = gear;
         }
-        var setups = MakeService(GearFixtures.All());
+        var setups = MakeService(GearProfileCatalog.Embedded);
         var models = Models(setups, reader, FivePlayerModel);
         await models.Refresh(task, GearModelTestData.Now);
 
@@ -246,6 +247,7 @@ public class TaskGearControllerTests
 
         result.LateGame.Should().NotBeNull("the measured rates stay");
         (result.RecommendedEndgame != null).Should().Be(measuredEndgame);
+        (result.Estimates?.Setups.Any(s => s.Tier == GearTiers.Endgame) ?? false).Should().Be(!measuredEndgame, "the curated endgame takes its place");
     }
 
     [Test]

@@ -76,6 +76,7 @@
     }
   ],
   "bindings": [
-    { "task": "Blaze Slayer" }
+    { "task": "Blaze Slayer" },
+    { "task": "Inferno Demonlord" }
   ]
 }
