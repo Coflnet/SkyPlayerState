@@ -52,9 +52,8 @@ public class DerpySchedule : IDerpySchedule
     public static readonly TimeSpan ElectionLag = TimeSpan.FromMinutes(10);
     private readonly CurrentMayorService mayors;
     private readonly TimeProvider time;
-    private readonly TimeSpan firstLoadCap;
     private DateTime lastRefreshRequest = DateTime.MinValue;
-    private readonly StaleWhileRevalidate<MayorSnapshot?> currentMayor;
+    private readonly StaleWhileRevalidate<MayorSnapshot?> firstMayor;
     private readonly StaleWhileRevalidate<int?> phase;
     private readonly StaleWhileRevalidate<string?> ballotLeader;
 
@@ -63,9 +62,9 @@ public class DerpySchedule : IDerpySchedule
     {
         this.mayors = mayors;
         this.time = time ?? TimeProvider.System;
-        var cap = this.firstLoadCap = firstLoadCap ?? FirstLoadCap;
+        var cap = firstLoadCap ?? FirstLoadCap;
         void Log(Exception e) => logger.LogWarning(e, "could not load the Derpy schedule data");
-        currentMayor = new(() => mayors.GetCurrentMayorSnapshot()!, TimeSpan.FromMinutes(1), cap, this.time, onError: Log);
+        firstMayor = new(() => mayors.GetCurrentMayorSnapshot()!, TimeSpan.FromMinutes(1), cap, this.time, onError: Log);
         phase = new(() => LoadPhase(electionApi), TimeSpan.FromHours(6), cap, this.time, onError: Log);
         ballotLeader = new(() => LoadBallotLeader(mayorApi), TimeSpan.FromMinutes(20), cap, this.time, onError: Log);
     }
@@ -74,11 +73,13 @@ public class DerpySchedule : IDerpySchedule
     {
         var now = time.GetUtcNow().UtcDateTime;
         var phaseTask = phase.Get();
-        var cachedMayorTask = currentMayor.Get();
+        var mayorTask = KnownMayor();
         var knownPhase = await phaseTask;
         var cyclePhase = knownPhase ?? DerpyCalendar.DefaultPhase;
         var justStarted = ExpectedYearStartedJustNow(now, cyclePhase);
-        var mayor = justStarted == null ? await cachedMayorTask : await FreshMayor(now);
+        var mayor = await mayorTask;
+        if (justStarted != null)
+            mayor = RefreshedMayor(now, DerpyCalendar.TermStart(justStarted.Value));
         if (mayor == null && knownPhase == null)
             return DerpyOutlook.Unknown;
         if (IsDerpy(mayor?.Name) && IsDerpyYear(now, knownPhase))
@@ -98,22 +99,26 @@ public class DerpySchedule : IDerpySchedule
         return started ? year : null;
     }
 
-    /// <summary>The mayor read straight from the service (not the one minute cache), reloaded at most every <see cref="RefreshRequestInterval"/>.</summary>
-    private async Task<MayorSnapshot?> FreshMayor(DateTime now)
+    /// <summary>
+    /// The mayor the service already knows (it refreshes itself), else its capped first load. No load may run next to
+    /// <see cref="RefreshedMayor"/> once a mayor is known: the service skips a requested refresh while another one runs.
+    /// </summary>
+    private Task<MayorSnapshot?> KnownMayor()
+        => mayors.PeekCurrentMayor() is { } known ? Task.FromResult<MayorSnapshot?>(known) : firstMayor.Get();
+
+    /// <summary>
+    /// The known mayor after requesting a refresh: at most every <see cref="RefreshRequestInterval"/>, none for a mayor that
+    /// was just loaded in this term. Never waits for the service.
+    /// </summary>
+    private MayorSnapshot? RefreshedMayor(DateTime now, DateTime termStart)
     {
-        if (now - lastRefreshRequest >= RefreshRequestInterval)
-        {
-            lastRefreshRequest = now;
-            mayors.RequestRefresh();
-        }
-        try
-        {
-            return await mayors.GetCurrentMayorSnapshot().WaitAsync(firstLoadCap);
-        }
-        catch (TimeoutException)
-        {
-            return null;
-        }
+        var known = mayors.PeekCurrentMayor();
+        var justLoaded = known?.LoadedAt >= termStart && now - known.LoadedAt < RefreshRequestInterval;
+        if (justLoaded || now - lastRefreshRequest < RefreshRequestInterval)
+            return known;
+        lastRefreshRequest = now;
+        mayors.RequestRefresh();
+        return mayors.PeekCurrentMayor();
     }
 
     /// <summary>

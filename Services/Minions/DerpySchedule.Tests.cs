@@ -86,11 +86,12 @@ public class DerpyScheduleTests
 
     private static CoflnetSkyMayorModelsModelCandidate Candidate(string name) => new() { Key = name.ToLowerInvariant(), Name = name, Perks = [] };
 
-    private DerpySchedule Schedule(TimeSpan? cap = null)
-        => new(mayorApi.Object, electionApi.Object,
-            new CurrentMayorService(mayorApi.Object, NullLogger<CurrentMayorService>.Instance,
-                Mock.Of<Mayor.Client.Api.IElectionPeriodsApi>(), clock),
-            NullLogger<DerpySchedule>.Instance, clock, cap ?? TimeSpan.FromSeconds(5));
+    private CurrentMayorService Mayors()
+        => new(mayorApi.Object, NullLogger<CurrentMayorService>.Instance, Mock.Of<Mayor.Client.Api.IElectionPeriodsApi>(), clock);
+
+    private DerpySchedule Schedule(TimeSpan? cap = null, CurrentMayorService? mayors = null)
+        => new(mayorApi.Object, electionApi.Object, mayors ?? Mayors(),
+            NullLogger<DerpySchedule>.Instance, clock, cap ?? TimeSpan.FromMinutes(1));
 
     private static DateTimeOffset At(int year, int month, int day, int hour = 12, int minute = 0)
         => new(year, month, day, hour, minute, 0, TimeSpan.Zero);
@@ -218,6 +219,45 @@ public class DerpyScheduleTests
         settled.Year.Should().Be(536);
     }
 
+    private class CountingContext : SynchronizationContext
+    {
+        public int Posted;
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            Interlocked.Increment(ref Posted);
+            base.Post(d, state);
+        }
+    }
+
+    /// <summary>
+    /// Regression: a background load of the known mayor ran next to the requested refresh. The service skips a refresh while
+    /// another one runs, so depending on the timing the old mayor was reported.
+    /// </summary>
+    [Test]
+    public async Task ElectionLag_NoBackgroundLoadRunsNextToTheRequestedRefresh()
+    {
+        clock.Now = At(2027, 1, 11, 7, 0);
+        var schedule = Schedule();
+        await schedule.GetOutlook();
+        currentMayor = "Derpy";
+        clock.Now = At(2027, 1, 11, 7, 16);
+        var context = new CountingContext();
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(context);
+        Task<DerpyOutlook> outlook;
+        try
+        {
+            outlook = schedule.GetOutlook();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        (await outlook).Status.Should().Be(DerpyStatus.InOffice);
+        context.Posted.Should().Be(0, "every background load starts with a post to the caller's context");
+    }
+
     [Test]
     public async Task AfterTheElectionLag_ADerpyTermThatNeverStartedIsLost()
     {
@@ -254,6 +294,66 @@ public class DerpyScheduleTests
 
         outlook.Status.Should().Be(DerpyStatus.Unknown);
         (DateTime.UtcNow - started).Should().BeLessThan(TimeSpan.FromSeconds(1.5));
+    }
+
+    /// <summary>A second load right after the first could fail and block every retry until the election lag is over.</summary>
+    [Test]
+    public async Task FirstCallDuringTheElectionLag_LoadsTheMayorOnce()
+    {
+        clock.Now = At(2027, 1, 11, 7, 21);
+
+        await Schedule().GetOutlook();
+
+        mayorApi.Verify(a => a.MayorCurrentGetAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Test]
+    public async Task MayorLoadedJustBeforeTheTermStart_IsReadAgain()
+    {
+        clock.Now = new DateTimeOffset(DerpyCalendar.TermStart(536) - TimeSpan.FromSeconds(5), TimeSpan.Zero);
+        var schedule = Schedule();
+        await schedule.GetOutlook();
+        currentMayor = "Derpy";
+        clock.Now += TimeSpan.FromSeconds(10);
+
+        (await schedule.GetOutlook()).Status.Should().Be(DerpyStatus.InOffice);
+    }
+
+    /// <summary>The hourly refresh finishes while the election history still loads: its result must not be loaded a second time.</summary>
+    [Test]
+    public async Task MayorRefreshedWhileTheHistoryLoads_IsNotLoadedAgain()
+    {
+        clock.Now = At(2027, 1, 11, 6, 0);
+        var mayors = Mayors();
+        await mayors.GetCurrentMayorSnapshot();
+        var mayor = new TaskCompletionSource<CoflnetSkyMayorModelsModelCandidate>();
+        var periods = new TaskCompletionSource<List<CoflnetSkyMayorModelsModelElectionPeriod>>();
+        mayorApi.Setup(a => a.MayorCurrentGetAsync(It.IsAny<int>(), It.IsAny<CancellationToken>())).Returns(mayor.Task);
+        electionApi.Setup(a => a.ElectionPeriodRangeGetAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).Returns(periods.Task);
+        clock.Now = At(2027, 1, 11, 7, 16);
+
+        var outlook = Schedule(mayors: mayors).GetOutlook();
+        mayor.SetResult(Candidate("Derpy"));
+        periods.SetResult([]);
+
+        (await outlook).Status.Should().Be(DerpyStatus.InOffice);
+        mayorApi.Verify(a => a.MayorCurrentGetAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Exactly(2), "the first load and the hourly refresh");
+    }
+
+    /// <summary>Regression: right after an expected term start every caller waited its own cap for a mayor service that never answered.</summary>
+    [Test]
+    public async Task HangingMayorService_DuringTheElectionLag_IsWaitedForOnlyOnce()
+    {
+        mayorApi.Setup(a => a.MayorCurrentGetAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Returns(new TaskCompletionSource<CoflnetSkyMayorModelsModelCandidate>().Task);
+        electionApi.Setup(a => a.ElectionPeriodRangeGetAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Returns(new TaskCompletionSource<List<CoflnetSkyMayorModelsModelElectionPeriod>>().Task);
+        clock.Now = At(2027, 1, 11, 7, 16);
+        var schedule = Schedule(TimeSpan.FromMilliseconds(100));
+        await schedule.GetOutlook();
+        clock.Now += TimeSpan.FromSeconds(1);
+
+        schedule.GetOutlook().IsCompleted.Should().BeTrue("the cap of the first load is over");
     }
 
     [Test]
