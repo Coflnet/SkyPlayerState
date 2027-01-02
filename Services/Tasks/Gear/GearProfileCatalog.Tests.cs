@@ -30,11 +30,12 @@ public class GearProfileCatalogTests
         starter.Items.Single(i => i.Slot == "weapon").ItemTag.Should().Be("SUPER_CLEAVER");
     }
 
-    /// <summary>Regression: F1-F4 suggested Shadow Assassin armor and Livid Dagger first, both need a Floor V clear.</summary>
+    /// <summary>Regression: F1-F5 suggested Shadow Assassin armor and Livid Dagger first, both need a Floor V clear.</summary>
     [TestCase("F1", "SUPER_CLEAVER")]
     [TestCase("F2", "SUPER_CLEAVER")]
     [TestCase("F3", "SUPER_CLEAVER")]
     [TestCase("F4", "HYPER_CLEAVER")]
+    [TestCase("F5", "HYPER_CLEAVER")]
     public void EarlyDungeonBudget_IsUsableBeforeTheFirstF5Clear(string floor, string weapon)
     {
         GearProfileCatalog.Embedded.TryGet(floor, out var bound).Should().BeTrue();
@@ -48,6 +49,7 @@ public class GearProfileCatalogTests
 
     [TestCase("F1")]
     [TestCase("F4")]
+    [TestCase("F5")]
     public void EarlyDungeonSetups_SayHowFarTheyReachAndEndLikeTheLaterFloors(string floor)
     {
         foreach (var setup in Shipped(floor).Setups.Where(s => s.Tier != "endgame"))
@@ -55,6 +57,40 @@ public class GearProfileCatalogTests
 
         Shipped(floor).Setups.Single(s => s.Tier == "endgame")
             .Should().BeEquivalentTo(Shipped("F7").Setups.Single(s => s.Tier == "endgame"));
+    }
+
+    /// <summary>The normal floor whose clear unlocks each dungeon item, from the items API.</summary>
+    private static readonly Dictionary<string, int> RequiredFloorClear = new()
+    {
+        ["UNSTABLE_DRAGON_"] = 0, ["SUPER_CLEAVER"] = 0, ["HYPER_CLEAVER"] = 3, ["SHADOW_ASSASSIN_"] = 5, ["LIVID_DAGGER"] = 5, ["GIANT_CLEAVER"] = 6, ["GIANTS_SWORD"] = 6,
+        ["POWER_WITHER_"] = 7, ["DIAMOND_NECRON_HEAD"] = 7, ["HYPERION"] = 7
+    };
+
+    private static int FloorClearFor(GearSetup setup) => setup.Items
+        .Select(i => RequiredFloorClear.Single(r => i.ItemTag.StartsWith(r.Key)).Value).Max(); // a new item must be added above
+
+    /// <summary>The first step of a floor must be wearable by a player who has not cleared that floor yet.</summary>
+    [Test]
+    public void DungeonBudget_NeverNeedsTheFloorItIsSuggestedFor([Range(1, 7)] int floor)
+    {
+        GearProfileCatalog.Embedded.TryGet($"F{floor}", out var bound).Should().BeTrue();
+        var budget = GearBindingResolver.Resolve(bound!.Profile, bound.Binding).Setups.Single(s => s.Tier == "budget");
+
+        FloorClearFor(budget).Should().BeLessThan(floor);
+    }
+
+    /// <summary>Regression: the guide advises against buying Giant's Sword; the cleaver of the cleared floor is cheaper and sold by Ophelia.</summary>
+    [TestCase("F6", "HYPER_CLEAVER")]
+    [TestCase("F7", "GIANT_CLEAVER")]
+    [TestCase("M1", "GIANT_CLEAVER")]
+    [TestCase("M3", "GIANT_CLEAVER")]
+    public void LaterDungeonFloors_SuggestTheCleaverOfTheLastClear(string floor, string budgetWeapon)
+    {
+        GearProfileCatalog.Embedded.TryGet(floor, out var bound).Should().BeTrue();
+        var setups = GearBindingResolver.Resolve(bound!.Profile, bound.Binding).Setups;
+
+        setups.Single(s => s.Tier == "budget").Items.Single(i => i.Slot == "weapon").ItemTag.Should().Be(budgetWeapon);
+        setups.Single(s => s.Tier == "mid").Items.Single(i => i.Slot == "weapon").ItemTag.Should().Be("GIANT_CLEAVER");
     }
 
     /// <summary>A second dungeon profile must not move its floors out of the category their gear models are stored under.</summary>

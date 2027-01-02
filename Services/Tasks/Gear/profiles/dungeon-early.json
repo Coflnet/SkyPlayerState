@@ -91,7 +91,7 @@
           "tag": "DIAMOND_NECRON_HEAD",
           "tradeable": false,
           "name": "Diamond Necron Head",
-          "reason": "Archer helmet with doubled stats on Floor VII and M7"
+          "reason": "Archer helmet with doubled stats on Floor VII and M7; needs 1,000 in the Floor VII boss collection"
         },
         {
           "slot": "chestplate",
@@ -164,6 +164,12 @@
     { "task": "F3" },
     {
       "task": "F4",
+      "itemOverrides": {
+        "budget:weapon": { "tag": "HYPER_CLEAVER", "name": "Hyper Cleaver", "reason": "Berserk sword that Ophelia sells after an F3 clear" }
+      }
+    },
+    {
+      "task": "F5",
       "itemOverrides": {
         "budget:weapon": { "tag": "HYPER_CLEAVER", "name": "Hyper Cleaver", "reason": "Berserk sword that Ophelia sells after an F3 clear" }
       }
