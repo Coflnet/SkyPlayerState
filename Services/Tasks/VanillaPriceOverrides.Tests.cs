@@ -24,6 +24,12 @@ public class VanillaPriceOverridesTests
     }
 
     [Test]
+    public void CactusDecoration_IsNotValuedAtItsSingleAuction()
+    {
+        PriceMerge.Merge(null, new Dictionary<string, double> { ["BUILDER_CACTUS"] = 110_000 }, 1)["BUILDER_CACTUS"].Should().Be(10);
+    }
+
+    [Test]
     public void BlacklistedItem_WithoutNpcData_UsesTheListsFallback()
     {
         PriceMerge.Merge(null, new Dictionary<string, double> { ["DIAMOND_ORE"] = 20_000 }, 1)["DIAMOND_ORE"]

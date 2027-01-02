@@ -140,7 +140,8 @@ public class BladesoulTask : BaseGalateaMobTask
         new("HALLOWED_SKULL", 12), new("COAL", 300), new("ENCHANTED_COAL", 12),
         new("MAGMA_URCHIN", 0.24), new("RAGNAROCK_AXE", 0.06)
     ];
-    protected override string HowTo => "Go to the Stronghold on the Crimson Isle and kill the Bladesoul boss (respawns ~5 min; needs 1M+ damage to qualify for loot).";
+    // https://hypixelskyblock.minecraft.wiki/w/Bladesoul
+    protected override string HowTo => "Go to the Stronghold on the Crimson Isle and kill the Bladesoul boss (respawns ~5 min; needs 250,000 damage to qualify for loot).";
 }
 public class JoydiveTask : BaseGalateaMobTask
 {
@@ -506,7 +507,7 @@ public class BlazeSlayerTask : MethodTask
         + "Sell Derelict Ashe and Blaze Rods on the Bazaar.";
     protected override List<TaskStep> Steps =>
     [
-        new() { Number = 1, Text = "Start the quest at Maddox in the Hub Tavern, or use a Maddox Batphone after unlocking it at Wolf Slayer III.", OnClick = "https://hypixelskyblock.minecraft.wiki/w/Maddox_Batphone" },
+        new() { Number = 1, Text = "Start the quest at Maddox in the Hub Tavern, or use a Maddox Batphone after unlocking it at Zombie Slayer III.", OnClick = "https://hypixelskyblock.minecraft.wiki/w/Maddox_Batphone" },
         new() { Number = 2, Text = "Type /warp isle to get close.", OnClick = "/warp isle" },
         new() { Number = 3, Text = "Talk to Maddox (or use your Batphone) and start a Blaze Slayer quest.", OnClick = "https://hypixelskyblock.minecraft.wiki/w/Maddox_the_Slayer" },
         new() { Number = 4, Text = "Go to the Smoldering Tomb (or The Wasteland) and kill regular Blazes there - that's where most players get their Blaze Slayer Combat XP.", OnClick = "https://hypixelskyblock.minecraft.wiki/w/Smoldering_Tomb" },

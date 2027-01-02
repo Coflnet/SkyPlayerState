@@ -172,6 +172,29 @@ public class TaskRequirementTests
         (await service.Get("Ekwav")).Should().BeNull();
     }
 
+    [TestCase("Lotus Atoll")]
+    [TestCase("Lotus Lily Pad Critters")]
+    [TestCase("Tewtil (Hunting)")]
+    [TestCase("Lotum (Hunting)")]
+    public void LotusTasks_NeedFishing10(string name)
+        => new TaskRegistry().GetByName(name).AllRequirements
+            .Should().Contain(r => r.Key == "fishing" && r.Target == 10 && r.Hard);
+
+    /// <summary>
+    /// The Hunting level is not read from the profile. As a requirement it would stay unverified and push the Safari below
+    /// every verified recommendation, so the step names it.
+    /// </summary>
+    [Test]
+    public void CritterSafari_NamesHunting15InTheSteps()
+    {
+        var safari = new TaskRegistry().Tasks.OfType<MethodTask>()
+            .Where(t => t is CritterSafariTask or CritterSafariBiomeTask).ToList();
+
+        safari.Should().HaveCount(5);
+        safari.Should().OnlyContain(t => t.StepsForTest.Any(s => s.Text.Contains("needs Hunting 15")));
+        safari.Should().OnlyContain(t => t.AllRequirements.All(r => r.Key != "hunting"));
+    }
+
     // ── Dungeons ──
 
     [Test]

@@ -394,6 +394,8 @@ public class TaskEstimator
         var steps = task.StepsForTest;
         if (bestZones.Count > 0)
             steps = WithBestSpotStep(steps, bestZones);
+        steps = TaskStepTexts.WithTopDrops(steps,
+            trackedDrops.Select(d => (d.ItemTag, d.RatePerHour, d.ContributionPerHour)), task.DeclaresDrop);
 
         var estimateResult = new TaskEstimate
         {
@@ -549,7 +551,7 @@ public class TaskEstimator
         var text = zones.Count == 1
             ? $"Best spot seen: {Spot(zones[0])}."
             : $"Best spots seen: {string.Join(", ", zones.Select(Spot))}.";
-        var result = (steps ?? new()).Select(s => new TaskStep { Number = s.Number, Text = s.Text, OnClick = s.OnClick }).ToList();
+        var result = TaskStepTexts.Copy(steps);
         var closing = result.FindLastIndex(s => s.Text != null && s.Text.StartsWith("Check /cofl task again", StringComparison.Ordinal));
         result.Insert(closing >= 0 ? closing : result.Count, new TaskStep { Text = text });
         for (var i = 0; i < result.Count; i++)

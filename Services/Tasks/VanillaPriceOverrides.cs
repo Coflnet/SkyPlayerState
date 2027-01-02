@@ -29,6 +29,10 @@ public static class VanillaPriceOverrides
         ["GOLD_ORE"] = 3,
         ["COAL_ORE"] = 2,
         ["STICK"] = 0.25,
+        // decorations with the name of a crop: counts stored before CollectionListener.TagsByName told them apart are crops
+        // (BUILDER_CACTUS had a single auction at 110,000). NPC prices: Hypixel items resource, 2027-01-01
+        ["BUILDER_CACTUS"] = 10,
+        ["BUILDER_BROWN_MUSHROOM"] = 10,
     };
 
     public static bool IsBlacklisted(string? tag) => tag != null && FallbackNpcPrices.ContainsKey(tag);

@@ -2256,6 +2256,86 @@ public class CollectionListenerInventoryTests
             ?.TaskName.Should().NotBe("Zealots (FD)");
     }
 
+    // ── Corpse keys used in a Glacite Mineshaft ──
+
+    private static ChestView Inventory(string name, string tag, int count) => View(name, new(), count == 0
+        ? [StackableItem("ENDER_PEARL", 16)]
+        : [StackableItem("ENDER_PEARL", 16), StackableItem(tag, count)]);
+
+    [TestCase("SKELETON_KEY", 1, 0, -1, Description = "the last key: its tag is gone from the current view")]
+    [TestCase("UMBER_KEY", 2, 0, -2)]
+    [TestCase("TUNGSTEN_KEY", 3, 1, -2, Description = "booked once, not by both paths")]
+    public async Task CorpseKeyUsedInAMineshaft_IsBookedAsCost(string key, int before, int after, int expected)
+    {
+        var state = StateAt("Glacite Mineshafts");
+        await ProcessView(state, Inventory("", key, before));
+        await ProcessView(state, Inventory("", key, after));
+
+        state.ItemsCollectedRecently.Should().BeEquivalentTo(new Dictionary<string, int> { { key, expected } });
+    }
+
+    [TestCase("Dwarven Base Camp", "", "")]
+    [TestCase("Glacite Mineshafts", "Ender Chest (1/9)", "")]
+    [TestCase("Glacite Mineshafts", "", "Ender Chest (1/9)")]
+    [TestCase("Glacite Mineshafts", "", "Bazaar Orders")]
+    [TestCase("Glacite Mineshafts", "Bazaar Orders", "", Description = "it may have been sold there")]
+    public async Task CorpseKeyStashedOrSold_IsNoCost(string location, string firstView, string secondView)
+    {
+        var state = StateAt(location);
+        await ProcessView(state, Inventory(firstView, "SKELETON_KEY", 1));
+        await ProcessView(state, Inventory(secondView, "SKELETON_KEY", 0));
+
+        state.ItemsCollectedRecently.Should().NotContainKey("SKELETON_KEY");
+    }
+
+    /// <summary>A key dropped after the last one was used is loot, though an older view still shows the used key.</summary>
+    [Test]
+    public async Task CorpseKeyUsedAndAnotherDropped_BalanceOut()
+    {
+        var state = StateAt("Glacite Mineshafts");
+        foreach (var count in new[] { 1, 0, 1 })
+            await ProcessView(state, Inventory("", "SKELETON_KEY", count));
+
+        state.ItemsCollectedRecently.GetValueOrDefault("SKELETON_KEY").Should().Be(0);
+    }
+
+    /// <summary>After a storage view the used key was not booked, so the next one must not count as a gain either.</summary>
+    [Test]
+    public async Task CorpseKeyGoneAfterAStorageView_IsNeitherCostNorGain()
+    {
+        var state = StateAt("Glacite Mineshafts");
+        await ProcessView(state, Inventory("Ender Chest (1/9)", "SKELETON_KEY", 1));
+        await ProcessView(state, Inventory("", "SKELETON_KEY", 0));
+        await ProcessView(state, Inventory("", "SKELETON_KEY", 1));
+
+        state.ItemsCollectedRecently.Should().NotContainKey("SKELETON_KEY");
+    }
+
+    /// <summary>
+    /// A key above the large change limit must not end the period: with only the cost in it the session would discard it,
+    /// and the corpse's loot would count without the key.
+    /// </summary>
+    [Test]
+    public void UsedCorpseKey_DoesNotEndThePeriod_ADroppedOneDoes()
+    {
+        var prices = new Dictionary<string, double> { ["SKELETON_KEY"] = 41_800_000, ["LOOT"] = 5 };
+
+        CollectionListener.InventoryChangeValue(new(), new() { ["SKELETON_KEY"] = -1, ["LOOT"] = 2 }, prices).Should().Be(10);
+        CollectionListener.InventoryChangeValue(new(), new() { ["SKELETON_KEY"] = 1 }, prices).Should().Be(41_800_000);
+    }
+
+    /// <summary>"Cactus" is also the name of the decoration BUILDER_CACTUS: the sack message means the crop.</summary>
+    [TestCase("BUILDER_CACTUS", "CACTUS", "Cactus")]
+    [TestCase("BUILDER_BROWN_MUSHROOM", "BROWN_MUSHROOM", "Brown Mushroom")]
+    public void ItemsSharingAName_ResolveToTheOneASackHolds(string decoration, string crop, string name)
+    {
+        var first = new Coflnet.Sky.Items.Client.Model.ItemPreview { Name = name, Tag = decoration };
+        var second = new Coflnet.Sky.Items.Client.Model.ItemPreview { Name = name, Tag = crop };
+
+        CollectionListener.TagsByName([first, second]).Should().Contain(name, crop);
+        CollectionListener.TagsByName([second, first]).Should().Contain(name, crop);
+    }
+
     // ── Critter Safari: the game swaps the inventory, the real one returns on exit ──
 
     [Test]

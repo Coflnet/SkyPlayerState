@@ -135,6 +135,8 @@ public class HelixHoneyLatheringTask : HoneyLatheringTask
 
 public class LotusLilyPadCrittersTask : CritterHuntingTask
 {
+    // https://hypixelskyblock.minecraft.wiki/w/Lotus_Atoll
+    protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("fishing", 10)];
     protected override string MethodName => "Lotus Lily Pad Critters";
     protected override List<RequiredItem> CatchGear => [HuntingGear.MediumNet("Catch the Flipflopper and Seashine")];
     // Island key, same as LotusAtollTask. The explosion's Lotus stays with Lotus Atoll when no critter shard dropped.
@@ -157,6 +159,8 @@ public class LotusLilyPadCrittersTask : CritterHuntingTask
 
 public class TewtilHuntingTask : CritterHuntingTask
 {
+    // https://hypixelskyblock.minecraft.wiki/w/Lotus_Atoll
+    protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("fishing", 10)];
     protected override string MethodName => "Tewtil (Hunting)";
     protected override HashSet<string> Locations => ["Lotus Atoll"];
     protected override string Where => "Tewtil Tunnel";
@@ -178,6 +182,8 @@ public class TewtilHuntingTask : CritterHuntingTask
 
 public class LotumHuntingTask : CritterHuntingTask
 {
+    // https://hypixelskyblock.minecraft.wiki/w/Lotus_Atoll
+    protected override List<TaskRequirement> Requirements => [TaskRequirement.Skill("fishing", 10)];
     protected override string MethodName => "Lotum (Hunting)";
     protected override HashSet<string> Locations => ["Lotus Atoll"];
     protected override HashSet<string> DetectionItems => ["SHARD_LOTUM"];
@@ -361,7 +367,7 @@ public abstract class CritterSafariBiomeTask : MethodTask
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Critter_Safari";
     protected override string HowTo => HuntingText.Steps(
         "Win a Safari Ticket in Miria's contest; better brackets give tickets with 40, 48 or 56 capsules instead of 32.",
-        "Talk to the Safari Manager in Torrhus Canyon to enter, then walk to the biome.",
+        "Talk to the Safari Manager in Torrhus Canyon to enter (needs Hunting 15), then walk to the biome.",
         "Throw Critter Capsules at the most valuable critters: commons are always caught, uncommons 75%, rares 50%, epics 25% and legendaries 5% of the time, and the 20th throw at a legendary is guaranteed.",
         "Pick up floor drops (marked by string) for Safari Essence, Hunting XP, shards or quest items.",
         "Sell the shards on the bazaar; every critter anyone catches also gives you its shard.",
