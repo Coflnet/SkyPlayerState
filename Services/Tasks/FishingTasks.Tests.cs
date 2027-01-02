@@ -128,14 +128,14 @@ public class FishingTasksTests
             .TaskName.Should().Be("Spooky Fishing");
 
     [Test]
-    public void HubPeriodWithShardsAndOnlyCandy_IsWaterFishingHunting()
+    public void HubPeriodWithShardsAndOnlyCandy_IsWaterFishing()
         => Classifier.Classify("Hub", new() { { "RAW_FISH", 100 }, { "SHARD_STRIDER_SURFER", 2 }, { "GREEN_CANDY", 4 } }, 10)!
-            .TaskName.Should().Be("Water Fishing (Hunting)");
+            .TaskName.Should().Be("Water Fishing");
 
     [Test]
-    public void HubPeriodWithShardsAndNoSpookyDrop_IsWaterFishingHunting()
+    public void HubPeriodWithShardsAndNoSpookyDrop_IsWaterFishing()
         => Classifier.Classify("Hub", new() { { "RAW_FISH", 100 }, { "SHARD_STRIDER_SURFER", 2 } }, 10)!
-            .TaskName.Should().Be("Water Fishing (Hunting)");
+            .TaskName.Should().Be("Water Fishing");
 
     [Test]
     public void CrimsonFishing_LavaEvidenceCoversGeneratedTrophyFishTags()

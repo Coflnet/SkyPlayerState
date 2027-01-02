@@ -30,6 +30,10 @@ public class VanillaPriceOverridesTests
     }
 
     [Test]
+    public void Bread_IsValuedAtItsNpcPrice()
+        => PriceMerge.Merge(null, new Dictionary<string, double> { ["BREAD"] = 50_000 }, 1)["BREAD"].Should().Be(3);
+
+    [Test]
     public void BlacklistedItem_WithoutNpcData_UsesTheListsFallback()
     {
         PriceMerge.Merge(null, new Dictionary<string, double> { ["DIAMOND_ORE"] = 20_000 }, 1)["DIAMOND_ORE"]

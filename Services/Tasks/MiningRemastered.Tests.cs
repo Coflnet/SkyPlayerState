@@ -228,7 +228,7 @@ public class MiningRemasteredTests
     }
 
     [Test]
-    public void FishingOutpost_WithHuntingShards_IsWaterFishingHunting()
+    public void FishingOutpost_WithHuntingShards_IsWaterFishing()
     {
         var items = new Dictionary<string, int>
         {
@@ -236,7 +236,7 @@ public class MiningRemasteredTests
             ["ENDSTONE_ROSE"] = 2, ["RAW_FISH"] = 288
         };
 
-        NameAt("Fishing Outpost", items, Prices).Should().Be("Water Fishing (Hunting)");
+        NameAt("Fishing Outpost", items, Prices).Should().Be("Water Fishing");
     }
 
     [Test]

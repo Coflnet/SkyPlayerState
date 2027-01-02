@@ -113,7 +113,7 @@ internal static class SpookyFishingEvidence
         "PET_ITEM_VAMPIRE_FANG"
     ];
     /// <summary>
-    /// Spooky-only drops that keep a period out of the shard-based Water Fishing (Hunting). Exactly the drops Spooky Fishing
+    /// Spooky-only drops that keep a period out of Crystal Hollows Fishing (Hunting). Exactly the drops Spooky Fishing
     /// itself requires: candy alone is no proof (mobs drop it too), so a veto on it would leave a candy and shard period
     /// without any task.
     /// </summary>
@@ -250,8 +250,7 @@ public class SpookyFishingTask : BaseFishingTask
     // items only add matched value so a spooky period outranks plain Water Fishing.
     protected override HashSet<string> DetectionItems => SpookyFishingEvidence.Exclusive;
     protected override HashSet<string> EvidenceItems => SpookyFishingEvidence.Evidence;
-    // Shards may be in the period: Water Fishing (Hunting) vetoes the exclusive drops, so a festival period with shards
-    // and a spooky drop has to land here (the exclusive drops are mandatory, plain shard fishing never reaches this task)
+    // Shards may be in the period: the exclusive drops are mandatory, so plain shard fishing stays with Water Fishing
     // default priority: the mandatory exclusive drops already make this strictly more specific than Water Fishing
     protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200), new("PUMPKIN", 50)];
 }
@@ -697,10 +696,12 @@ public class WaterFishingTask : BaseFishingTask
     protected override string HowTo =>
         "Use /warp hub and fish at the Fishing Outpost or any other pond of the Hub, or in the Spider's Den. "
         + "Any water rod works; bait speeds it up. Sea creatures bite from Fishing I: kill them for Walker Scutes, Soggy Skulls, "
-        + "Leech Suckers, Wilted Roses, Glistening Scales and Hydra Hearts. Sell the Raw Fish and the drops on the Bazaar.";
+        + "Leech Suckers, Wilted Roses, Glistening Scales and Hydra Hearts. "
+        + "Use a Salt from the Bazaar before you kill a sea creature: your Charm Chance decides whether you also get its shard. "
+        + "Sell the Raw Fish, the drops and the shards on the Bazaar.";
+    // Shards count here: they drop from the same sea creatures, a period with one is no other activity (see RetiredTasks)
     protected override HashSet<string> DetectionItems => FishingEvidence.HubWater;
     protected override HashSet<string> RareDrops => new(DeclaredLoot.SeaCreatures.Concat(FishingEvidence.HubSeaCreatures));
-    protected override bool ExcludeShardItems => true;
     protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200)];
 }
 public class MagmaCoreFishingTask : BaseFishingTask
@@ -938,7 +939,7 @@ public class CrystalHollowsFishingHuntingTask : BaseFishingTask
     protected override HashSet<string> ExcludedZones => ["Goblin Holdout", "Magma Fields"];
     protected override bool DeclaresDropFamily(string tag) => tag.StartsWith("SHARD_", StringComparison.Ordinal);
     protected override string Where => "Jungle";
-    // Shards are not required: both Water Fishing tasks dropped the Crystal Hollows, so shard-less water periods there
+    // Shards are not required: Water Fishing dropped the Crystal Hollows, so shard-less water periods there
     // (rare, the shards are the income) must not end up without a task.
     protected override HashSet<string> DetectionItems => FishingEvidence.Water;
     // Spooky Festival fishing yields shards too: its exclusive drops send the period to Spooky Fishing
@@ -949,22 +950,4 @@ public class CrystalHollowsFishingHuntingTask : BaseFishingTask
         + "Bait that targets sea creatures, like Wooden Bait, raises the shard rate. Kill the sea creatures you hook and use a Salt for their shards. Sell the shards on the Bazaar.";
     // Live 2026-12: Abyssal Miner shard ~29/h (shards only appear in this water), plus the ordinary water catches.
     protected override List<MethodDrop> FormulaDrops => [new("SHARD_ABYSSAL_MINER", 29), new("RAW_FISH", 200)];
-}
-public class WaterFishingHuntingTask : BaseFishingTask
-{
-    protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Fishing";
-    protected override string MethodName => "Water Fishing (Hunting)";
-    protected override HashSet<string> Locations => ["Hub", "Village", "Forest", "Birch Park", "The Park", "Spider's Den"];
-    // Crystal Hollows has its own task (CrystalHollowsFishingHuntingTask). Water evidence (2026-09 finding: this task absorbed Bazaar Alley shard purchases).
-    // The Hub sea creatures (SkyBlock 0.28) drop shards too (Water Hydra shards in a live Fishing Outpost period, 2026-12-08).
-    protected override HashSet<string> DetectionItems => FishingEvidence.HubWater;
-    protected override HashSet<string> RareDrops => new(DeclaredLoot.SeaCreatures.Concat(FishingEvidence.HubSeaCreatures));
-    // Spooky Festival fishing runs in the same zones and also yields shards: its drops send the period to Spooky Fishing
-    protected override Dictionary<string, HashSet<string>> ZoneExcludedItems =>
-        Locations.ToDictionary(zone => zone, _ => SpookyFishingEvidence.HuntingVeto.Union(EventOnlyLoot.FishingFestival).ToHashSet());
-    protected override bool RequireShardItems => true;
-    protected override string HowTo =>
-        "Use /warp hub and fish at the Fishing Outpost or any other pond of the Hub, or in the Spider's Den. "
-        + "Use a Salt from the Bazaar before you kill a sea creature: your Charm Chance decides whether you get its shard. Sell the shards on the Bazaar.";
-    protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200)];
 }

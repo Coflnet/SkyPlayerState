@@ -44,7 +44,7 @@ public static class TaskDataResets
     internal static readonly string[] MiningRemasteredTasks =
     [
         "Iron Mining", "Gold Mining", "Lapis Mining", "Emerald Mining", "Redstone Mining", "Diamond Mining", "Cobblestone Mining",
-        "Lapis Zombie (Hunting)", "Water Fishing", "Water Fishing (Hunting)"
+        "Lapis Zombie (Hunting)", "Water Fishing"
     ];
 
     /// <summary>Shown in the details of a reset task while its rows from before the cutoff can still exist (row TTL).</summary>
@@ -58,6 +58,9 @@ public static class TaskDataResets
         { "Fossil Excavation", new DateTime(2026, 10, 26, 0, 0, 0, DateTimeKind.Utc) },
         // the old AFK check (rare pool in the bucket rate) dropped normal sessions and kept the lucky ones: 96% rare value
         { "Diana", new DateTime(2026, 10, 26, 0, 0, 0, DateTimeKind.Utc) },
+        // a login into the same zone counted the offline time as played (up to 45 days in one session), see
+        // CollectionListener.HandleScoreboard; the first full day after the deploy on 2027-01-03
+        { "Bayou Hotspot Fishing", new DateTime(2027, 1, 4, 0, 0, 0, DateTimeKind.Utc) },
         // every Crystal Hollows session with a Divan Fragment was labelled Crystal Nucleus (selection on outcome, 46M/h)
         { "Crystal Nucleus", CrystalNucleusCutoff },
         // a 1.7B Divan's Alloy claim (nucleus bundle loot, 2026-11-10) folded into its rare pool: 55.8M/h from 2.3 hours

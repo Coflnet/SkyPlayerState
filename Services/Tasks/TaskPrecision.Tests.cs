@@ -73,18 +73,17 @@ public class TaskPrecisionTests
         => NameAt("Jungle", new() { ["RAW_FISH"] = 120, ["SHARD_ABYSSAL_MINER"] = 3 }).Should().Be("Crystal Hollows Fishing (Hunting)");
 
     [Test]
-    public void HubWaterFishingWithShards_StaysWaterFishingHunting()
-        => NameAt("Village", new() { ["RAW_FISH"] = 120, ["SHARD_SEA_WITCH"] = 3 }).Should().Be("Water Fishing (Hunting)");
+    public void HubWaterFishingWithShards_IsWaterFishing()
+        => NameAt("Village", new() { ["RAW_FISH"] = 120, ["SHARD_SEA_WITCH"] = 3 }).Should().Be("Water Fishing");
 
     [Test]
     public void HubWaterFishingWithoutShards_StaysWaterFishing()
         => NameAt("Village", new() { ["RAW_FISH"] = 120 }).Should().Be("Water Fishing");
 
-    [TestCase("Water Fishing")]
-    [TestCase("Water Fishing (Hunting)")]
-    public void WaterTasks_NoLongerListCrystalHollows(string name)
+    [Test]
+    public void WaterFishing_NoLongerListsCrystalHollows()
     {
-        var task = Task(name);
+        var task = Task("Water Fishing");
 
         task.GetDetectionSignature().Locations.Should().NotContain("Crystal Hollows");
         SkyblockZones.Matches(task.GetDetectionSignature().Locations, "Jungle", task.GetDetectionSignature().ExcludedZones).Should().BeFalse();

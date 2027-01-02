@@ -53,6 +53,16 @@ public class TaskDataResetsTests
         TaskDataResets.IsBeforeReset("Kuudra T4", new DateTime(2026, 11, 28, 0, 0, 0, DateTimeKind.Utc)).Should().BeFalse("only T5 held the stockpiles");
     }
 
+    /// <summary>Regression: offline time counted as played made sessions of up to 45 days.</summary>
+    [Test]
+    public void BayouHotspotFishing_DataFromBeforeTheOfflineTimeFix_IsReset()
+    {
+        var deployDay = new DateTime(2027, 1, 3, 0, 0, 0, DateTimeKind.Utc);
+        TaskDataResets.IsBeforeReset("Bayou Hotspot Fishing", deployDay).Should().BeTrue("old pods still write on the deploy day");
+        TaskDataResets.IsBeforeReset("Bayou Hotspot Fishing", deployDay.AddDays(1)).Should().BeFalse();
+        TaskDataResets.IsBeforeReset("Bayou Fishing", deployDay).Should().BeFalse();
+    }
+
     [Test]
     public void Diana_IsReset_AndItsFormulaMatchesTheObservedEventRate()
     {

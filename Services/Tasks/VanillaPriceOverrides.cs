@@ -33,6 +33,8 @@ public static class VanillaPriceOverrides
         // (BUILDER_CACTUS had a single auction at 110,000). NPC prices: Hypixel items resource, 2027-01-01
         ["BUILDER_CACTUS"] = 10,
         ["BUILDER_BROWN_MUSHROOM"] = 10,
+        // vanilla food: worth its NPC price (Hypixel items resource, 2027-01-02), not a single auction
+        ["BREAD"] = 3,
     };
 
     public static bool IsBlacklisted(string? tag) => tag != null && FallbackNpcPrices.ContainsKey(tag);

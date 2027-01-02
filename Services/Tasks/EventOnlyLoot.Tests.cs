@@ -85,7 +85,7 @@ public class EventOnlyLootTests
     }
 
     [Test]
-    public void FestivalPeriodWithShards_DoesNotBecomeWaterFishingHunting()
+    public void FestivalPeriodWithShards_DoesNotBecomeWaterFishing()
         => NameAt("Hub", new() { ["RAW_FISH"] = 100, ["SHARD_FISHY"] = 2, ["NURSE_SHARK_TOOTH"] = 4 }).Should().Be("Festival Fishing");
 
     [Test]
