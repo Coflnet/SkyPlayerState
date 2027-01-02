@@ -66,8 +66,9 @@
         {
           "slot": "tool",
           "tag": "FIGSTONE_AXE",
+          "requiredSkillLevels": { "foraging": 15 },
           "name": "Figstone Splitter",
-          "reason": "+35 Foraging Fortune"
+          "reason": "+35 Foraging Fortune; needs Foraging XV"
         },
         {
           "slot": "helmet",
@@ -97,13 +98,13 @@
           "slot": "necklace",
           "tag": "MANGROVE_LOCKET",
           "name": "Mangrove Locket",
-          "reason": "+5 Foraging Fortune"
+          "reason": "+5 Foraging Fortune; needs Foraging XII"
         },
         {
           "slot": "belt",
           "tag": "MANGROVE_VINE",
           "name": "Moonglade Belt",
-          "reason": "+5 Foraging Fortune"
+          "reason": "+5 Foraging Fortune; needs Foraging XII"
         },
         {
           "slot": "pet",
@@ -137,13 +138,15 @@
     {
       "id": "mid",
       "tier": "mid",
-      "name": "Fig armor and Honeycomb Necklace",
+      "name": "Fig armor and Honeycomb Necklace (Foraging XV, necklace XXX)",
+      "requiredSkillLevels": { "foraging": 15 },
       "items": [
         {
           "slot": "tool",
           "tag": "FIGSTONE_AXE",
+          "requiredSkillLevels": { "foraging": 15 },
           "name": "Figstone Splitter",
-          "reason": "+35 Foraging Fortune"
+          "reason": "+35 Foraging Fortune; needs Foraging XV"
         },
         {
           "slot": "helmet",
@@ -173,19 +176,19 @@
           "slot": "necklace",
           "tag": "HONEYCOMB_NECKLACE",
           "name": "Honeycomb Necklace",
-          "reason": "+25 Foraging Fortune"
+          "reason": "+25 Foraging Fortune; needs Foraging XXX"
         },
         {
           "slot": "belt",
           "tag": "MANGROVE_VINE",
           "name": "Moonglade Belt",
-          "reason": "+5 Foraging Fortune"
+          "reason": "+5 Foraging Fortune; needs Foraging XII"
         },
         {
           "slot": "gloves",
           "tag": "MANGROVE_GRIPPERS",
           "name": "Mangrove Grippers",
-          "reason": "+5 Foraging Fortune"
+          "reason": "+5 Foraging Fortune; needs Foraging XII"
         },
         {
           "slot": "pet",
@@ -219,7 +222,8 @@
     {
       "id": "endgame",
       "tier": "endgame",
-      "name": "Helix armor and Monkey",
+      "name": "Helix armor and Monkey (Foraging XXV, necklace and bracelet XXX)",
+      "requiredSkillLevels": { "foraging": 25 },
       "items": [
         {
           "slot": "tool",
@@ -255,13 +259,13 @@
           "slot": "necklace",
           "tag": "HONEYCOMB_NECKLACE",
           "name": "Honeycomb Necklace",
-          "reason": "+25 Foraging Fortune"
+          "reason": "+25 Foraging Fortune; needs Foraging XXX"
         },
         {
           "slot": "gloves",
           "tag": "VEILSHROOM_BRACELET",
           "name": "Veilshroom Bracelet",
-          "reason": "+25 Foraging Fortune"
+          "reason": "+25 Foraging Fortune; needs Foraging XXX"
         },
         {
           "slot": "belt",

@@ -431,7 +431,7 @@ public class GhostMistTask : MethodTask
     public override List<StatFactor> StatFactors => [new("skill:Combat", 0.6, 60), new("skill:Mining", 0.4, 60)];
     protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Ghost";
     protected override List<RequiredItem> RequiredItems => [
-        new() { ItemTag = "GIANTS_SWORD", Reason = "High-damage melee weapon - Ghosts are immune to bows, magic and abilities" }
+        new() { ItemTag = "GIANTS_SWORD", Reason = "High-damage melee weapon - Ghosts are immune to bows, magic and abilities; needs an F6 clear" }
     ];
     protected override List<DropEffect> Effects =>
     [
@@ -445,7 +445,7 @@ public class GhostMistTask : MethodTask
     protected override List<TaskStep> Steps =>
     [
         new() { Number = 1, Text = "Level Mining to XII - needed to reach The Mist." },
-        new() { Number = 2, Text = "Get a high-damage melee weapon: Giant's Sword, Emerald Blade or Dark Claymore." },
+        new() { Number = 2, Text = "Get a high-damage melee weapon: Emerald Blade, Giant's Sword (needs an F6 clear) or Dark Claymore (needs an M7 clear)." },
         new() { Number = 3, Text = "Type /warp mines to get close.", OnClick = "/warp mines" },
         new() { Number = 4, Text = "Go down into The Mist, in the Dwarven Mines.", OnClick = WhereWikiUrl },
         new() { Number = 5, Text = "Ghosts have 1M HP and are immune to bows, magic and abilities - only melee weapon hits work.", OnClick = WikiUrl },
