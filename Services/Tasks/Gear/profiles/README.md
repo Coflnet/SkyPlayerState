@@ -35,9 +35,11 @@ When researching builds, search community guides for the activity, progression l
       "id": "budget", "tier": "budget", "name": "...",
       "items": [ { "slot": "helmet", "tag": "ITEM_TAG", "name": "...", "reason": "+X Farming Fortune",
                    "priceFilters": { "PetLevel": "100" },       // optional (variant priced items)
+                   "requiredSkillLevels": { "foraging": 15 },   // optional, for a tool that differs per task
+                   "requiredHeartOfTheMountain": 6,             // optional, for the tool: hides the setup like requiredSkillLevels
                    "tradeable": true } ],                       // optional, false = soulbound: listed, not costed
       "stats": { "Farming Fortune": 150, "Magic Find": 0 },     // stat totals of the whole setup
-      "requiredSkillLevels": { "fishing": 24 }, // optional equip gates for personal upgrade recommendations
+      "requiredSkillLevels": { "fishing": 24 }, // optional, for tool and armor: hides the setup from players known to be below it
       "runSeconds": null,             // runTime only (required there)
       "unlocksTask": null,            // tierUnlock only (required on budget/mid/endgame): the tier this gear is for
       "sources": [], "assumptions": []
@@ -90,7 +92,8 @@ typically used there, no Δ), a higher one is an `upgrade` earning the unlocked 
 
 unrated: for gear whose order is sourced but whose gain is not known. The baseline earns the community rate and lists
 no items, the setups are shown as upgrades without a rate. Profiles named `combat-*` keep the
-gear category of tasks without a profile, so their stored gear data stays usable.
+gear category of tasks without a profile, so their stored gear data stays usable. Their curated endgame is shown instead
+of the measured one: recorded sessions hold the strongest weapon carried, not the one the boss needs.
 
 `formulaSource` is an https link to where the formula is documented; with it fortune/mining/fishing estimates
 count as high model confidence, without it medium. `modelConfidence` can only lower that.

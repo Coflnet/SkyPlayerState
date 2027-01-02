@@ -48,7 +48,7 @@ public class TaskGearModel
     public GearRateCurve? Curve { get; set; }
     /// <summary>The pieces measured builds are composed from, by slot, best contribution first.</summary>
     public List<GearCatalogPiece> Pieces { get; set; } = new();
-    /// <summary>The best catalog piece per slot (set bonuses respected) and its rate; null without a curve or a late game cohort.</summary>
+    /// <summary>The best catalog piece per slot (set bonuses respected) and its rate; null without a curve or a late game cohort, and for slayer, Zealot and dragon tasks (their used weapon is not recorded).</summary>
     public GearRecommendedBuild? RecommendedEndgame { get; set; }
     /// <summary>Measured effects of modifier changes (same player, same task, before and after).</summary>
     public List<GearModifierEffect> ModifierEffects { get; set; } = new();

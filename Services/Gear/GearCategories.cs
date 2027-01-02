@@ -40,12 +40,19 @@ public static class GearCategories
     {
         if (string.IsNullOrEmpty(task))
             return null;
-        if (!GearProfileCatalog.Embedded.TryGet(task, out var bound))
-            return GearModifierTable.Other;
-        if (bound.Profile.Id.StartsWith(CombatProfilePrefix, StringComparison.Ordinal))
+        if (!GearProfileCatalog.Embedded.TryGet(task, out var bound) || IsCombatProfile(bound.Profile))
             return GearModifierTable.Other;
         return SharedCategories.GetValueOrDefault(bound.Profile.Id, bound.Profile.Id);
     }
+
+    /// <summary>
+    /// Whether the task's weapons come from its profile (slayers, Zealots, Ender Dragon) instead of from recorded sessions.
+    /// Those only know the strongest weapon a player carried, and only one even where two are needed.
+    /// </summary>
+    public static bool WeaponsFromProfile(string task)
+        => GearProfileCatalog.Embedded.TryGet(task, out var bound) && IsCombatProfile(bound.Profile);
+
+    private static bool IsCombatProfile(GearProfile profile) => profile.Id.StartsWith(CombatProfilePrefix, StringComparison.Ordinal);
 
     /// <summary>
     /// Whether the task is fought with a weapon: a registered task of a combat category (Combat, Slayer, Mob Farming,
