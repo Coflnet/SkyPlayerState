@@ -21,7 +21,9 @@ public static class RetiredTasks
         // 2027-01-01: one activity split by loot luck. Ghosts gave 157 and 152 shards/h in the two tasks, the dearer drop of
         // a period decided; in the Bayou a period without a shard was the other task at the same catch rate
         { "Ghost (Hunting)", "Ghost (The Mist)" },
-        { "Bayou Fishing (Hunting)", "Bayou Fishing" }
+        { "Bayou Fishing (Hunting)", "Bayou Fishing" },
+        // 2027-01-02: the same split in the Hub and the Spider's Den, same catches and the same fishing stats
+        { "Water Fishing (Hunting)", "Water Fishing" }
     };
 
     /// <summary>

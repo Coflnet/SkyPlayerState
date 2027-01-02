@@ -310,7 +310,7 @@ public class TaskClassifierGroupingFixesTests
             .Should().NotBe("Spooky Festival Candy Farming");
     }
 
-    // ── Fishing: Spooky Festival against Water Fishing (Hunting) ──
+    // ── Fishing: Spooky Festival against Water Fishing ──
 
     [TestCase("WEREWOLF_SKIN")]
     [TestCase("SOUL_FRAGMENT")]
@@ -320,12 +320,12 @@ public class TaskClassifierGroupingFixesTests
 
     [TestCase("GREEN_CANDY")]
     [TestCase("PURPLE_CANDY")]
-    public void CandyAloneIsNoProofOfTheFestival_ShardFishingStaysWaterHunting(string candy)
-        => NameAt("Hub", new() { ["RAW_FISH"] = 100, ["SHARD_FISHY"] = 2, [candy] = 3 }).Should().Be("Water Fishing (Hunting)");
+    public void CandyAloneIsNoProofOfTheFestival_ShardFishingStaysWaterFishing(string candy)
+        => NameAt("Hub", new() { ["RAW_FISH"] = 100, ["SHARD_FISHY"] = 2, [candy] = 3 }).Should().Be("Water Fishing");
 
     [Test]
-    public void ShardFishingWithoutSpookyDrops_StaysWaterHunting()
-        => NameAt("Hub", new() { ["RAW_FISH"] = 100, ["SHARD_FISHY"] = 2 }).Should().Be("Water Fishing (Hunting)");
+    public void ShardFishingWithoutSpookyDrops_StaysWaterFishing()
+        => NameAt("Hub", new() { ["RAW_FISH"] = 100, ["SHARD_FISHY"] = 2 }).Should().Be("Water Fishing");
 
     // ── The End: Zealot (Hunting) against Zealots (FD) ──
 

@@ -1565,30 +1565,27 @@ public class CollectionListener : UpdateListener
         // instanced zone a new server id (a tick without one never counts) with the same location is the end
         // of one run and the start of the next.
         var newInstance = IsNewInstanceInSameZone(previousLocation, currentLocation, previousServer, server);
-        if (!zoneChanged && !newInstance)
-        {
-            // Reconfirm we're still in the same zone as of this scoreboard update - bumped on
-            // every tick (not just a flush) so a live classification in between flushes always
-            // sees a fresh CurrentLocationSeenAt (see TaskClassifier.Classify's tab-fallback gate).
+        // Reconfirm we're still in the same zone as of this scoreboard update before the flush, so its
+        // classification sees a fresh CurrentLocationSeenAt (see TaskClassifier.Classify's tab-fallback gate).
+        // After a longer gap the player was offline: the flush needs the old value to end the period there
+        // (see PeriodEnd), or a login into the same zone counts the whole gap as played.
+        if (!zoneChanged && !newInstance && now - args.currentState.ExtractedInfo.CurrentLocationSeenAt <= StaleLocationAfter)
             args.currentState.ExtractedInfo.CurrentLocationSeenAt = now;
-        }
         if (zoneChanged || newInstance
             // if the same location is used, attempt to store it for people staying in same location
             || args.currentState.ExtractedInfo.LastLocationChange < now.AddMinutes(-5))
         {
             // Flush/classify the OLD fragment using the OLD zone's CurrentLocationSince/SeenAt
-            // (for the same-zone path these were just bumped above; for a real zone change they
-            // still describe the zone that just ended - only updated below, AFTER this flush).
+            // (for the same-zone path SeenAt was just bumped above unless the player was offline; for a real
+            // zone change they still describe the zone that just ended - only updated below, AFTER this flush).
             await StoreLocationProfit(args, previousLocation);
         }
         if (zoneChanged || newInstance)
             await RecordFinishedRun(args, previousLocation);
         args.currentState.ExtractedInfo.CurrentLocation = currentLocation;
+        args.currentState.ExtractedInfo.CurrentLocationSeenAt = now;
         if (zoneChanged || newInstance)
-        {
             args.currentState.ExtractedInfo.CurrentLocationSince = now;
-            args.currentState.ExtractedInfo.CurrentLocationSeenAt = now;
-        }
         // Track the last confirmed Catacombs floor zone (Entrance excluded - no reward chests there)
         // so a later "Dungeon Hub" reward-claim period can be folded back into the run it belongs to
         // - see Tasks.DungeonRewardAttribution/StoreLocationProfit. Bumped on every tick (not just a
@@ -1919,14 +1916,15 @@ public class CollectionListener : UpdateListener
     /// update that confirmed the zone is more than <see cref="StaleLocationAfter"/> ago the player was
     /// offline in between (the flush only happens at the next login), and the period ends at that last
     /// confirmation instead of spanning the offline gap (production 2026-10: "Unknown" chest-claim periods
-    /// of 16 hours that made "Kuudra Chest Claims" show 1708 tracked hours).
+    /// of 16 hours that made "Kuudra Chest Claims" show 1708 tracked hours). Always after the start, which is the end of
+    /// the period before: history rows are keyed by their end, the same end would replace that row.
     /// </summary>
     internal static DateTime PeriodEnd(Models.ExtractedInfo info, DateTime now)
     {
         if (now - info.CurrentLocationSeenAt <= StaleLocationAfter)
             return now;
         var end = info.CurrentLocationSeenAt;
-        return end < info.LastLocationChange ? info.LastLocationChange : end;
+        return end <= info.LastLocationChange ? info.LastLocationChange.AddMilliseconds(1) : end;
     }
 
     /// <summary>

@@ -179,13 +179,16 @@ public sealed class PeriodQueue(IConnectionMultiplexer redis, MethodAggregateSer
         Events.WithLabels(outcome).Inc();
     }
 
-    private async Task<bool> Apply(PeriodWork work)
+    internal async Task<bool> Apply(PeriodWork work)
     {
         if (work.Inputs == null)
         {
             await methods.RecordPeriod(work.Period);
             return true;
         }
+        // can wait in this queue or in the saved state of an offline player until after the reset, its seconds would count as new data
+        if (TaskDataResets.IsBeforeReset(RetiredTasks.Current(work.Period.DetectedTask), work.Period.EndTime))
+            return true;
         var set = await prices.GetPriceSet();
         if (!set.IsComplete || !set.HasMarketPrices)
             return false;

@@ -8,7 +8,7 @@ using NUnit.Framework;
 
 namespace Coflnet.Sky.PlayerState.Tasks;
 
-/// <summary>Ghosts and Bayou fishing were two tasks each, split by whether a shard dropped (<see cref="RetiredTasks"/>).</summary>
+/// <summary>Ghosts, Bayou and water fishing were two tasks each, split by whether a shard dropped (<see cref="RetiredTasks"/>).</summary>
 public class ShardSplitMergeTests
 {
     private static readonly TaskRegistry Registry = new();
@@ -16,6 +16,7 @@ public class ShardSplitMergeTests
 
     [TestCase("Ghost (Hunting)", "Ghost (The Mist)")]
     [TestCase("Bayou Fishing (Hunting)", "Bayou Fishing")]
+    [TestCase("Water Fishing (Hunting)", "Water Fishing")]
     public void RetiredSplit_IsReadUnderItsSuccessor(string retired, string successor)
     {
         RetiredTasks.Current(retired).Should().Be(successor);
@@ -25,6 +26,8 @@ public class ShardSplitMergeTests
 
     [TestCase("The Mist", "SHARD_GHOST", "SORROW", "Ghost (The Mist)")]
     [TestCase("Backwater Bayou", "SHARD_TITANOBOA", "RAW_FISH", "Bayou Fishing")]
+    [TestCase("Fishing Outpost", "SHARD_WATER_HYDRA", "RAW_FISH", "Water Fishing")]
+    [TestCase("Spider's Den", "SHARD_SEA_WITCH", "RAW_FISH", "Water Fishing")]
     public void WhichDropIsWorthMore_DoesNotPickTheTask(string zone, string shard, string loot, string task)
     {
         var items = new Dictionary<string, int> { [shard] = 5, [loot] = 5 };
@@ -49,6 +52,7 @@ public class ShardSplitMergeTests
 
     [TestCase("Ghost (The Mist)")]
     [TestCase("Bayou Fishing")]
+    [TestCase("Water Fishing")]
     public void MergedTask_ExplainsHowToGetTheShard(string task)
         => string.Join(" ", Registry.GetByName(task).StepsForTest.Select(s => s.Text)).Should().Contain("Charm Chance");
 
@@ -58,22 +62,25 @@ public class ShardSplitMergeTests
         List<TaskPlayerStatRow> rows =
         [
             Row("Ghost (The Mist)", 5, 0), Row("Ghost (Hunting)", 60, 1),
-            Row("Bayou Fishing", 90, 0), Row("Bayou Fishing (Hunting)", 100, 13)
+            Row("Bayou Fishing", 90, 0), Row("Bayou Fishing (Hunting)", 100, 13),
+            Row("Water Fishing", 5, 0), Row("Water Fishing (Hunting)", 80, 0)
         ];
 
         var stats = await TaskEstimator.LoadPlayerStats(Guid.NewGuid(), _ => Task.FromResult(rows), TimeSpan.FromSeconds(5), NullLogger.Instance);
 
-        stats.Keys.Should().BeEquivalentTo("Ghost (The Mist)", "Bayou Fishing");
+        stats.Keys.Should().BeEquivalentTo("Ghost (The Mist)", "Bayou Fishing", "Water Fishing");
         stats["Ghost (The Mist)"].CumulativeMinutes.Should().Be(60);
         stats["Bayou Fishing"].CumulativeMinutes.Should().Be(90, "100 minutes from 13 days ago count as 28");
+        stats["Water Fishing"].CumulativeMinutes.Should().Be(80);
     }
 
     /// <summary>
     /// Hunting stats made the old Ghost task's stat buckets, combat stats make the successor's, so its rows only count for
-    /// the overall rate. Both Bayou tasks use the fishing stats, so those rows keep their bucket.
+    /// the overall rate. The Bayou and water tasks all use the fishing stats, so those rows keep their bucket.
     /// </summary>
     [TestCase("Ghost (Hunting)", "Ghost (The Mist)", StatScoreService.UnknownBucket)]
     [TestCase("Bayou Fishing (Hunting)", "Bayou Fishing", (byte)0)]
+    [TestCase("Water Fishing (Hunting)", "Water Fishing", (byte)0)]
     public void StoredRows_KeepTheirBucketOnlyWhenItMeansTheSame(string retired, string successor, byte expected)
     {
         var merged = new Dictionary<(string, byte), BucketAggregate>();
@@ -86,6 +93,13 @@ public class ShardSplitMergeTests
 
     private static TaskPlayerStatRow Row(string task, double minutes, int daysAgo)
         => new() { TaskName = task, CumulativeMinutes = minutes, LastFold = DateTime.UtcNow.AddDays(-daysAgo) };
+
+    /// <summary>Water with its own shard task is no Water Fishing, and its shards stay there.</summary>
+    [TestCase("Jungle", "SHARD_ABYSSAL_MINER", "Crystal Hollows Fishing (Hunting)")]
+    [TestCase("Mystic Marsh", "SHARD_LORD_JAWBUS", "Crimson Fishing")]
+    [TestCase("Murkwater Loch", "SHARD_SALMON", "Galatea Fishing (Hunting)")]
+    public void OtherWaters_KeepTheirShardPeriods(string zone, string shard, string task)
+        => Classifier.Classify(zone, new() { ["RAW_FISH"] = 100, [shard] = 3 }, 15)!.TaskName.Should().Be(task);
 
     /// <summary>A hotspot catch still is its own task, with a shard too.</summary>
     [Test]

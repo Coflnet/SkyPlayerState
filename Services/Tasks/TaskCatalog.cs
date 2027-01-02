@@ -136,7 +136,6 @@ internal static class TaskCatalog
         tasks.Add<MoongladeSeaCreaturesHuntingTask>();
         tasks.Add<TorrhusFishingTask>();
         // tasks.Add<OasisFishingHuntingTask>();    // deactivated: real spot is Tomb Floodway, mislabeled as Oasis
-        tasks.Add<WaterFishingHuntingTask>();
         tasks.Add<CrystalHollowsFishingHuntingTask>();
 
         // Kuudra tasks

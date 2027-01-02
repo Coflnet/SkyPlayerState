@@ -50,7 +50,8 @@ public class MethodAggregateService
             await Setup();
 
         var duration = (period.EndTime - period.StartTime).TotalHours;
-        if (duration <= 0 || period.ItemsCollected == null || period.ItemsCollected.Count == 0)
+        // under a second (loot of a login without play time, see CollectionListener.PeriodEnd) there is no rate
+        if (duration < 1 / 3600d || period.ItemsCollected == null || period.ItemsCollected.Count == 0)
             return;
 
         var dayBucket = period.EndTime.Date;

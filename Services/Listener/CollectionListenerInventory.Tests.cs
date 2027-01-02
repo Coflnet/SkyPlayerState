@@ -434,13 +434,6 @@ public class CollectionListenerInventoryTests
     private static (StateObject State, List<TrackedProfitService.Period> Stored, Func<ChestView, Task> Process) PeriodHarness(Dictionary<string, long> prices)
     {
         var stored = new List<TrackedProfitService.Period>();
-        var profitService = new Mock<TrackedProfitService>((global::Cassandra.ISession)null);
-        profitService.Setup(p => p.AddPeriod(It.IsAny<TrackedProfitService.Period>()))
-            .Callback<TrackedProfitService.Period>(stored.Add).Returns(Task.CompletedTask);
-        var sniperApi = new Mock<ISniperApi>();
-        sniperApi.Setup(a => a.ApiSniperPricesCleanGetAsync(0, It.IsAny<CancellationToken>())).ReturnsAsync(prices);
-        var bazaarApi = new Mock<IBazaarApi>();
-        bazaarApi.Setup(b => b.GetAllPricesAsync(0, It.IsAny<CancellationToken>())).ReturnsAsync(new List<ItemPrice>());
         var listener = new CollectionListener();
         var state = new StateObject();
         state.ExtractedInfo.CurrentLocation = "Your Island";
@@ -453,14 +446,108 @@ public class CollectionListenerInventoryTests
                 currentState = state,
                 msg = new UpdateMessage { Kind = UpdateMessage.UpdateKind.INVENTORY, PlayerId = "p1", Chest = chest, ReceivedAt = DateTime.UtcNow }
             };
-            args.AddService<ILogger<CollectionListener>>(Microsoft.Extensions.Logging.Abstractions.NullLogger<CollectionListener>.Instance);
-            args.AddService(profitService.Object);
-            args.AddService(new Coflnet.Sky.PlayerState.Tasks.TaskPriceService(sniperApi.Object, bazaarApi.Object,
-                Microsoft.Extensions.Logging.Abstractions.NullLogger<Coflnet.Sky.PlayerState.Tasks.TaskPriceService>.Instance) { MinSourceEntries = 0 });
+            AddPeriodServices(args, stored, prices);
             await new RecentViewsUpdate().Process(args);
             await listener.Process(args);
         }
         return (state, stored, Process);
+    }
+
+    private static void AddPeriodServices(MockedUpdateArgs args, List<TrackedProfitService.Period> stored, Dictionary<string, long> prices)
+    {
+        var profitService = new Mock<TrackedProfitService>((global::Cassandra.ISession)null);
+        profitService.Setup(p => p.AddPeriod(It.IsAny<TrackedProfitService.Period>()))
+            .Callback<TrackedProfitService.Period>(stored.Add).Returns(Task.CompletedTask);
+        var sniperApi = new Mock<ISniperApi>();
+        sniperApi.Setup(a => a.ApiSniperPricesCleanGetAsync(0, It.IsAny<CancellationToken>())).ReturnsAsync(prices);
+        var bazaarApi = new Mock<IBazaarApi>();
+        bazaarApi.Setup(b => b.GetAllPricesAsync(0, It.IsAny<CancellationToken>())).ReturnsAsync(new List<ItemPrice>());
+        args.AddService<ILogger<CollectionListener>>(Microsoft.Extensions.Logging.Abstractions.NullLogger<CollectionListener>.Instance);
+        args.AddService(profitService.Object);
+        args.AddService(new Coflnet.Sky.PlayerState.Tasks.TaskPriceService(sniperApi.Object, bazaarApi.Object,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Coflnet.Sky.PlayerState.Tasks.TaskPriceService>.Instance) { MinSourceEntries = 0 });
+    }
+
+    /// <summary>A scoreboard upload of a player with a known uuid, so the flush also feeds the task session.</summary>
+    private static async Task ProcessBayouScoreboard(StateObject state, List<TrackedProfitService.Period> stored)
+    {
+        var args = new MockedUpdateArgs
+        {
+            currentState = state,
+            msg = new UpdateMessage
+            {
+                Kind = UpdateMessage.UpdateKind.Scoreboard, PlayerId = "p1", ReceivedAt = DateTime.UtcNow,
+                Scoreboard = ["[SKYBLOCK]", $" {ScoreboardParser.AreaGlyphPrivateUse} Backwater Bayou", "www.hypixel.net"]
+            }
+        };
+        AddPeriodServices(args, stored, new() { { "BLUE_RING", 300_000 } });
+        args.AddService<Microsoft.Extensions.Configuration.IConfiguration>(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
+        args.AddService(new Coflnet.Sky.PlayerState.Tasks.TaskSessionService(
+            new Coflnet.Sky.PlayerState.Tasks.TaskClassifier(new Coflnet.Sky.PlayerState.Tasks.TaskRegistry())));
+        await new CollectionListener().Process(args);
+    }
+
+    private static StateObject BayouFisher(DateTime periodStart, DateTime lastSeen)
+    {
+        var state = new StateObject();
+        state.McInfo.Uuid = Guid.NewGuid();
+        state.ExtractedInfo.CurrentLocation = "Backwater Bayou";
+        state.ExtractedInfo.CurrentLocationSince = periodStart;
+        state.ExtractedInfo.LastLocationChange = periodStart;
+        state.ExtractedInfo.CurrentLocationSeenAt = lastSeen;
+        return state;
+    }
+
+    /// <summary>
+    /// "Bayou Hotspot Fishing" showed sessions of up to 45 days (2027-01-02): the first scoreboard after a login into the
+    /// zone of the logout confirmed the zone before the flush, so the whole offline time counted as played.
+    /// </summary>
+    [Test]
+    public async Task LoginIntoTheSameZoneAfterWeeks_DoesNotCountTheOfflineTime()
+    {
+        var lastSeen = DateTime.UtcNow.AddDays(-45);
+        var state = BayouFisher(lastSeen.AddMinutes(-4), lastSeen);
+        state.ItemsCollectedRecently["BLUE_RING"] = 2;
+        var stored = new List<TrackedProfitService.Period>();
+
+        await ProcessBayouScoreboard(state, stored);
+
+        stored.Should().ContainSingle();
+        (stored[0].EndTime - stored[0].StartTime).Should().BeCloseTo(TimeSpan.FromMinutes(4), TimeSpan.FromSeconds(1));
+        var session = state.ExtractedInfo.CurrentSession;
+        session.Should().NotBeNull();
+        (session.LastItemTime - session.StartTime).Should().BeLessThan(TimeSpan.FromMinutes(5));
+        session.ZoneSeconds.Values.Sum().Should().BeLessThan(300);
+        state.ExtractedInfo.LastLocationChange.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1), "the next period starts at the login");
+        state.ExtractedInfo.CurrentLocationSeenAt.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1));
+    }
+
+    [Test]
+    public async Task LoginIntoTheSameZoneWithoutLoot_StoresNothingAndStartsAtTheLogin()
+    {
+        var lastSeen = DateTime.UtcNow.AddDays(-45);
+        var state = BayouFisher(lastSeen.AddMinutes(-4), lastSeen);
+        var stored = new List<TrackedProfitService.Period>();
+
+        await ProcessBayouScoreboard(state, stored);
+
+        stored.Should().BeEmpty();
+        state.ExtractedInfo.CurrentSession.Should().BeNull();
+        state.ExtractedInfo.LastLocationChange.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1));
+        state.ExtractedInfo.CurrentLocationSeenAt.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1));
+    }
+
+    [Test]
+    public async Task ScoreboardInTheSameZoneWhileOnline_KeepsTheWholePeriodThere()
+    {
+        var state = BayouFisher(DateTime.UtcNow.AddMinutes(-10), DateTime.UtcNow.AddMinutes(-2));
+        state.ItemsCollectedRecently["BLUE_RING"] = 2;
+        var stored = new List<TrackedProfitService.Period>();
+
+        await ProcessBayouScoreboard(state, stored);
+
+        stored.Should().ContainSingle().Which.Location.Should().Be("Backwater Bayou");
+        (stored[0].EndTime - stored[0].StartTime).Should().BeCloseTo(TimeSpan.FromMinutes(10), TimeSpan.FromSeconds(5));
     }
 
     /// <summary>
@@ -578,9 +665,11 @@ public class CollectionListenerInventoryTests
         // chest claim at the end of a session, flushed 16.6 h later at the next login
         var offline = new ExtractedInfo { LastLocationChange = now.AddHours(-17), CurrentLocationSeenAt = now.AddHours(-16.5) };
         CollectionListener.PeriodEnd(offline, now).Should().Be(now.AddHours(-16.5));
-        // never before the period start
+        // never at or before the period start, the end of the period stored before it
         var neverConfirmed = new ExtractedInfo { LastLocationChange = now.AddHours(-3), CurrentLocationSeenAt = now.AddHours(-5) };
-        CollectionListener.PeriodEnd(neverConfirmed, now).Should().Be(now.AddHours(-3));
+        CollectionListener.PeriodEnd(neverConfirmed, now).Should().Be(now.AddHours(-3).AddMilliseconds(1));
+        var loggedOutAtTheFlush = new ExtractedInfo { LastLocationChange = now.AddHours(-3), CurrentLocationSeenAt = now.AddHours(-3) };
+        CollectionListener.PeriodEnd(loggedOutAtTheFlush, now).Should().BeAfter(now.AddHours(-3));
     }
 
     [TestCase(4, 1, false, TestName = "Usual period")]

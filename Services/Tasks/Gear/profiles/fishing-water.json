@@ -427,13 +427,6 @@
       }
     },
     {
-      "task": "Water Fishing (Hunting)",
-      "modelOverrides": {
-        "bulkFrom": "creatures",
-        "fishingSpeedCap": 100
-      }
-    },
-    {
       "task": "Galatea Fishing (Hunting)",
       "modelOverrides": {
         "bulkFrom": "creatures"

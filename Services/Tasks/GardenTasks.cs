@@ -153,6 +153,12 @@ public abstract class BaseGardenCropTask : MethodTask
 
     /// <summary>Crop display name, e.g. "Wheat" or "Sugar Cane" - MethodName becomes "{CropName} Farming".</summary>
     protected abstract string CropName { get; }
+    /// <summary>
+    /// Garden level that unlocks the crop on the Garden, the only place these tasks run. Values: crop table of
+    /// https://hypixelskyblock.minecraft.wiki/w/The_Garden (2027-01-02).
+    /// </summary>
+    protected abstract int GardenLevel { get; }
+    protected override List<TaskRequirement> Requirements => [TaskRequirement.GardenLevel(GardenLevel)];
     protected virtual string FarmingInstruction => $"Plant/farm {CropName} on one of your plots.";
     /// <summary>Community wiki page slug under https://hypixelskyblock.minecraft.wiki/w/.</summary>
     protected abstract string WikiPage { get; }
@@ -197,6 +203,7 @@ public abstract class BaseGardenCropTask : MethodTask
 public class WheatFarmingTask : BaseGardenCropTask
 {
     protected override string CropName => "Wheat";
+    protected override int GardenLevel => 1;
     protected override string WikiPage => "Wheat";
     protected override string ToolTag => "THEORETICAL_HOE_WHEAT_1";
     protected override string ToolName => "Euclid's Wheat Hoe";
@@ -209,6 +216,7 @@ public class WheatFarmingTask : BaseGardenCropTask
 public class CarrotFarmingTask : BaseGardenCropTask
 {
     protected override string CropName => "Carrot";
+    protected override int GardenLevel => 2;
     protected override string WikiPage => "Carrot";
     protected override string ToolTag => "THEORETICAL_HOE_CARROT_1";
     protected override string ToolName => "Gauss Carrot Hoe";
@@ -219,6 +227,7 @@ public class CarrotFarmingTask : BaseGardenCropTask
 public class PotatoFarmingTask : BaseGardenCropTask
 {
     protected override string CropName => "Potato";
+    protected override int GardenLevel => 3;
     protected override string WikiPage => "Potato";
     protected override string ToolTag => "THEORETICAL_HOE_POTATO_1";
     protected override string ToolName => "Pythagorean Potato Hoe";
@@ -229,6 +238,7 @@ public class PotatoFarmingTask : BaseGardenCropTask
 public class PumpkinFarmingTask : BaseGardenCropTask
 {
     protected override string CropName => "Pumpkin";
+    protected override int GardenLevel => 4;
     protected override string WikiPage => "Pumpkin";
     protected override string ToolTag => "PUMPKIN_DICER";
     protected override string ToolName => "Pumpkin Dicer";
@@ -239,6 +249,7 @@ public class PumpkinFarmingTask : BaseGardenCropTask
 public class MelonFarmingTask : BaseGardenCropTask
 {
     protected override string CropName => "Melon";
+    protected override int GardenLevel => 6;
     protected override string WikiPage => "Melon";
     protected override string ToolTag => "MELON_DICER";
     protected override string ToolName => "Melon Dicer";
@@ -249,6 +260,7 @@ public class MelonFarmingTask : BaseGardenCropTask
 public class SugarCaneFarmingTask : BaseGardenCropTask
 {
     protected override string CropName => "Sugar Cane";
+    protected override int GardenLevel => 5;
     protected override string WikiPage => "Sugar_Cane";
     protected override string ToolTag => "THEORETICAL_HOE_CANE_1";
     protected override string ToolName => "Turing Sugar Cane Hoe";
@@ -259,6 +271,7 @@ public class SugarCaneFarmingTask : BaseGardenCropTask
 public class NetherWartFarmingTask : BaseGardenCropTask
 {
     protected override string CropName => "Nether Wart";
+    protected override int GardenLevel => 10;
     protected override string WikiPage => "Nether_Wart";
     protected override string ToolTag => "THEORETICAL_HOE_WARTS_1";
     protected override string ToolName => "Newton Nether Warts Hoe";
@@ -269,6 +282,7 @@ public class NetherWartFarmingTask : BaseGardenCropTask
 public class CactusFarmingTask : BaseGardenCropTask
 {
     protected override string CropName => "Cactus";
+    protected override int GardenLevel => 7;
     protected override string WikiPage => "Cactus";
     protected override string ToolTag => "CACTUS_KNIFE";
     protected override string ToolName => "Cactus Knife";
@@ -280,6 +294,7 @@ public class CactusFarmingTask : BaseGardenCropTask
 public class MushroomFarmingTask : BaseGardenCropTask
 {
     protected override string CropName => "Mushroom";
+    protected override int GardenLevel => 9;
     protected override string WikiPage => "Mushroom";
     protected override string ToolTag => "FUNGI_CUTTER";
     protected override string ToolName => "Fungi Cutter";
@@ -291,6 +306,7 @@ public class MushroomFarmingTask : BaseGardenCropTask
 public class CocoaBeansFarmingTask : BaseGardenCropTask
 {
     protected override string CropName => "Cocoa Beans";
+    protected override int GardenLevel => 8;
     protected override string WikiPage => "Cocoa_Beans";
     protected override string ToolTag => "COCO_CHOPPER";
     protected override string ToolName => "Cocoa Chopper";
@@ -301,6 +317,7 @@ public class CocoaBeansFarmingTask : BaseGardenCropTask
 public class SunflowerFarmingTask : BaseGardenCropTask
 {
     protected override string CropName => "Sunflower";
+    protected override int GardenLevel => 11;
     protected override string FarmingInstruction => "Farm Sunflower on a Garden plot during the day; at night it drops Moonflower instead.";
     protected override string WikiPage => "Sunflower";
     // No dedicated farming tool for Sunflower.
@@ -317,6 +334,7 @@ public class SunflowerFarmingTask : BaseGardenCropTask
 public class MoonflowerFarmingTask : BaseGardenCropTask
 {
     protected override string CropName => "Moonflower";
+    protected override int GardenLevel => 11;
     protected override string FarmingInstruction => "Farm Sunflower on a Garden plot at night to collect Moonflower; during the day it drops Sunflower instead.";
     protected override string WikiPage => "Moonflower";
     // No dedicated farming tool for Moonflower.
@@ -331,6 +349,7 @@ public class MoonflowerFarmingTask : BaseGardenCropTask
 public class WildRoseFarmingTask : BaseGardenCropTask
 {
     protected override string CropName => "Wild Rose";
+    protected override int GardenLevel => 12;
     protected override string WikiPage => "Wild_Rose";
     // No dedicated farming tool for Wild Rose.
     protected override string ToolTag => null;

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using Coflnet.Sky.PlayerState.Models;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Newtonsoft.Json;
 using NUnit.Framework;
 using StackExchange.Redis;
@@ -40,6 +41,26 @@ public class PeriodQueueTests
         Assert.That(work.Period.Gear!.Bait[0], Is.EqualTo("BAIT"));
         Assert.That(work.Period.StatSamples["Luck"], Is.EqualTo(4));
         Assert.That(work.LateReward, Is.True);
+    }
+
+    /// <summary>A session from before a task's data reset can wait in the queue, or in the state of an offline player, until after it.</summary>
+    [TestCase("Crystal Nucleus", "2026-11-10", false)]
+    [TestCase("Crystal Nucleus", "2026-11-12", true)]
+    [TestCase("Water Fishing (Hunting)", "2026-12-07", false)] // retired name, reset with its successor
+    public async Task SessionFromBeforeTheTasksReset_IsDroppedWithoutFolding(string task, string day, bool folded)
+    {
+        using var queue = new PeriodQueue(Mock.Of<IConnectionMultiplexer>(), null!, null!, null!, NullLogger<PeriodQueue>.Instance);
+        var period = new Period
+        {
+            DetectedTask = task, PlayerUuid = Guid.NewGuid().ToString("N"), EndTime = DateTime.Parse(day + "T00:00:00Z").ToUniversalTime()
+        };
+        var work = new PeriodWork(period, FoldInputs.Capture(new StateObject()), true);
+
+        // there is no price service: a session on its way to the fold throws
+        if (folded)
+            Assert.ThrowsAsync<NullReferenceException>(() => queue.Apply(work));
+        else
+            Assert.That(await queue.Apply(work), Is.True);
     }
 
     [Test]

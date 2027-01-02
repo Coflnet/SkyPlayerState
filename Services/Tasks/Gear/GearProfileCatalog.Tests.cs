@@ -960,7 +960,6 @@ public class GearProfileCatalogTests
     [TestCase("Torrhus Fishing")]
     [TestCase("Bayou Hotspot Fishing")]
     [TestCase("Galatea Fishing (Hunting)")]
-    [TestCase("Water Fishing (Hunting)")]
     [TestCase("Glacite Mineshafts")]
     [TestCase("Scatha Mining")]
     [TestCase("Sludge Mining")]
