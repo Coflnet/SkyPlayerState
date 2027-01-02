@@ -57,13 +57,10 @@
     "stats": {},
     "assumptions": [
       "Mercenary armor has an early Combat requirement. Ophelia sells Super Cleaver for coins and a Cleaver.",
-      "Aspect of the End remains an optional mobility tool. The rates come from community runs.",
-      "For a first F5 clear, Hyper Cleaver is available after F3 and dungeonized Unstable Dragon armor has Combat and Catacombs level requirements."
+      "Aspect of the End remains an optional mobility tool. The rates come from community runs."
     ],
     "sources": [
       "https://hypixelskyblock.minecraft.wiki/w/Super_Cleaver",
-      "https://hypixelskyblock.minecraft.wiki/w/Hyper_Cleaver",
-      "https://hypixelskyblock.minecraft.wiki/w/Unstable_Dragon_Armor",
       "https://hypixelskyblock.minecraft.wiki/w/Tutorial:Catacombs_Guide"
     ]
   },
@@ -71,7 +68,7 @@
     {
       "id": "budget",
       "tier": "budget",
-      "name": "Shadow Assassin armor with Livid Dagger",
+      "name": "Shadow Assassin armor (after an F5 clear, before Necron's armor)",
       "items": [
         {
           "slot": "helmet",
@@ -99,9 +96,9 @@
         },
         {
           "slot": "weapon",
-          "tag": "LIVID_DAGGER",
-          "name": "Livid Dagger",
-          "reason": "Berserker dagger for the mid floors"
+          "tag": "HYPER_CLEAVER",
+          "name": "Hyper Cleaver",
+          "reason": "Berserk sword that Ophelia sells after an F3 clear"
         }
       ],
       "stats": {},
@@ -113,14 +110,14 @@
       ],
       "assumptions": [
         "Which floors a setup realistically supports is a progression guide opinion, not a measurement.",
-        "Shadow Assassin armor and Livid Dagger require a Floor V clear. Hyper Cleaver is available after F3 and can carry over into this setup.",
+        "Shadow Assassin armor requires an F5 clear. Hyper Cleaver is available after an F3 clear and upgrades into Giant Cleaver after an F6 clear.",
         "Each floor needs a Catacombs level; the higher floors need a high level."
       ]
     },
     {
       "id": "mid",
       "tier": "mid",
-      "name": "Necron's armor with Giant's Sword",
+      "name": "Necron's armor with Giant Cleaver (after an F7 clear, for floors up to M3)",
       "items": [
         {
           "slot": "helmet",
@@ -148,9 +145,9 @@
         },
         {
           "slot": "weapon",
-          "tag": "GIANTS_SWORD",
-          "name": "Giant's Sword",
-          "reason": "High base damage melee weapon that requires a Floor VI clear"
+          "tag": "GIANT_CLEAVER",
+          "name": "Giant Cleaver",
+          "reason": "Berserk sword that Ophelia sells after an F6 clear"
         }
       ],
       "stats": {},
@@ -165,7 +162,7 @@
         "Which floors a setup realistically supports is a progression guide opinion, not a measurement.",
         "Master Mode unlocks after the final normal floor and each master floor needs a high Catacombs level.",
         "Class changes the weapon needed; this setup follows the berserker path.",
-        "Necron’s armor requires a Floor VII clear. For a first F7, keep Shadow Assassin armor and consider Giant Cleaver, available from Ophelia after an F6 clear."
+        "Necron’s armor requires a Floor VII clear. For a first F7, keep Shadow Assassin armor. Giant's Sword is only worth using as an own drop."
       ]
     },
     {
@@ -178,7 +175,7 @@
           "tag": "DIAMOND_NECRON_HEAD",
           "tradeable": false,
           "name": "Diamond Necron Head",
-          "reason": "Archer helmet with doubled stats on Floor VII and M7"
+          "reason": "Archer helmet with doubled stats on Floor VII and M7; needs 1,000 in the Floor VII boss collection"
         },
         {
           "slot": "chestplate",
@@ -247,22 +244,31 @@
   ],
   "bindings": [
     {
-      "task": "F5"
-    },
-    {
       "task": "F6"
     },
     {
-      "task": "F7"
+      "task": "F7",
+      "itemOverrides": {
+        "budget:weapon": { "tag": "GIANT_CLEAVER", "name": "Giant Cleaver", "reason": "Berserk sword that Ophelia sells after an F6 clear" }
+      }
     },
     {
-      "task": "M1"
+      "task": "M1",
+      "itemOverrides": {
+        "budget:weapon": { "tag": "GIANT_CLEAVER", "name": "Giant Cleaver", "reason": "Berserk sword that Ophelia sells after an F6 clear" }
+      }
     },
     {
-      "task": "M2"
+      "task": "M2",
+      "itemOverrides": {
+        "budget:weapon": { "tag": "GIANT_CLEAVER", "name": "Giant Cleaver", "reason": "Berserk sword that Ophelia sells after an F6 clear" }
+      }
     },
     {
-      "task": "M3"
+      "task": "M3",
+      "itemOverrides": {
+        "budget:weapon": { "tag": "GIANT_CLEAVER", "name": "Giant Cleaver", "reason": "Berserk sword that Ophelia sells after an F6 clear" }
+      }
     },
     {
       "task": "M4"
