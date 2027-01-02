@@ -84,13 +84,13 @@ public class TaskClassifierTests
     }
 
     [Test]
-    public void ShardCatch_GoesToHuntingVariant()
+    public void BayouShardCatch_StaysBayouFishing()
     {
         var items = new Dictionary<string, int> { { "SHARD_STRIDER_SURFER", 12 }, { "RAW_FISH", 50 } };
         var result = Classifier.Classify("Backwater Bayou", items, 15);
         result.Should().NotBeNull();
-        // ExcludeShardItems disqualifies the regular variants, the hunting variant requires shards
-        result.TaskName.Should().Be("Bayou Fishing (Hunting)");
+        // one activity: whether a creature gave its shard no longer picks the task (RetiredTasks)
+        result.TaskName.Should().Be("Bayou Fishing");
     }
 
     [Test]
@@ -606,12 +606,12 @@ public class TaskClassifierTests
     }
 
     [Test]
-    public void TheMistWithShardGhost_ClassifiesToGhostHunting()
+    public void TheMistWithShardGhost_ClassifiesToGhostTheMist()
     {
         var items = new Dictionary<string, int> { { "SHARD_GHOST", 20 } };
         var result = Classifier.Classify("The Mist", items, 10);
         result.Should().NotBeNull();
-        result!.TaskName.Should().Be("Ghost (Hunting)");
+        result!.TaskName.Should().Be("Ghost (The Mist)");
     }
 
     [Test]

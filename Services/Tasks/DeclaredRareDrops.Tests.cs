@@ -92,7 +92,7 @@ public class DeclaredRareDropsTests
     [TestCase("Blaze Slayer", "SUBZERO_INVERTER")]
     [TestCase("Crimson Fishing", "SINGED_POWDER")]
     [TestCase("Crimson Fishing", "ENCHANTMENT_MAGMARIZER_6")]
-    [TestCase("Bayou Fishing (Hunting)", "TITANOBOA_SHED")]
+    [TestCase("Bayou Fishing", "TITANOBOA_SHED")]
     [TestCase("Bayou Fishing", "MOBY_DUCK")]
     [TestCase("Spooky Fishing", "SHREDDED_LINE")]
     [TestCase("Moonglade Sea Creatures (Hunting)", "DIVER_FRAGMENT")]

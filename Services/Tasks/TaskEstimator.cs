@@ -264,8 +264,8 @@ public class TaskEstimator
         try
         {
             var rows = await load(playerUuid.ToString("N")).WaitAsync(timeout, cancellationToken);
-            return rows.GroupBy(s => s.TaskName, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            return rows.GroupBy(s => RetiredTasks.Current(s.TaskName), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.MaxBy(s => s.CumulativeMinutes * Decay(s)), StringComparer.OrdinalIgnoreCase);
         }
         catch (TimeoutException e)
         {
@@ -277,6 +277,9 @@ public class TaskEstimator
         }
         return new Dictionary<string, TaskPlayerStatRow>(StringComparer.OrdinalIgnoreCase);
     }
+
+    /// <summary>How much of a player's row still counts: half of it every 7 days since its last fold.</summary>
+    private static double Decay(TaskPlayerStatRow row) => Math.Pow(0.5, (DateTime.UtcNow - row.LastFold).TotalDays / 7);
 
     private async Task<TaskEstimate> EstimateOne(MethodTask task, string name, StateObject state,
         Dictionary<string, double> prices, Dictionary<(string, byte), BucketAggregate> snapshot,
@@ -333,8 +336,7 @@ public class TaskEstimator
             personal = null; // folded before the task's data reset
         if (personal != null)
         {
-            var ageDays = (DateTime.UtcNow - personal.LastFold).TotalDays;
-            var decay = Math.Pow(0.5, ageDays / 7);
+            var decay = Decay(personal);
             personalMinutes = personal.CumulativeMinutes * decay;
             rPersonal = RateFromPlayerStat(task, personal, prices, decay);
         }

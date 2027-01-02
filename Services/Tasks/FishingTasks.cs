@@ -175,12 +175,15 @@ public class BayouFishingTask : BaseFishingTask
     protected override string MethodName => "Bayou Fishing";
     protected override HashSet<string> RareDrops => DeclaredLoot.BayouSeaCreatures;
     protected override HashSet<string> Locations => ["Backwater Bayou"];
-    protected override string HowTo =>
+    internal const string BayouHowTo =
         "Use /warp bayou (Fishing 5) and fish in the swamp water with a water rod. Fish Bait from the Bazaar speeds it up. "
-        + "Kill the sea creatures you hook for their loot. Sell the Raw Fish, Lily Pads and drops on the Bazaar.";
+        + "Kill the sea creatures you hook for their loot. Titanoboa and Alligator always give their shard. For a Bayou Sludge or "
+        + "Dumpster Diver Shard use a Salt from the Bazaar before the kill, then your Charm Chance decides. "
+        + "Sell the shards, Raw Fish, Lily Pads and drops on the Bazaar.";
+    protected override string HowTo => BayouHowTo;
     protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items) => BayouHotspotFishingTask.HasHotspotCatch(items);
-    protected override bool ExcludeShardItems => true;
-    protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200), new("WATER_LILY", 80)];
+    // with and without shards since 2027-01-01 (RetiredTasks); the shard rate is the live one over both tasks' 163 h
+    protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 200), new("WATER_LILY", 80), new("SHARD_ALLIGATOR", 3)];
 }
 public class BayouHotspotFishingTask : BaseFishingTask
 {
@@ -765,21 +768,6 @@ public class PiscaryFishingHuntingTask : BaseFishingTask
     protected override bool RequireShardItems => true;
     protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 250), new("ENCHANTED_RAW_FISH", 25)];
 }
-public class BayouFishingHuntingTask : BaseFishingTask
-{
-    protected override string WikiUrl => "https://hypixelskyblock.minecraft.wiki/w/Backwater_Bayou";
-    internal const string BayouShardHowTo =
-        "Use /warp bayou (Fishing 5) and fish in the swamp water with a water rod. Use a Salt from the Bazaar before you kill a sea creature: your Charm Chance decides whether you get its shard. "
-        + "Bayou Sludge, Titanoboa, Dumpster Diver and Alligator all drop shards here. Sell the shards on the Bazaar.";
-    protected override string MethodName => "Bayou Fishing (Hunting)";
-    protected override HashSet<string> RareDrops => DeclaredLoot.BayouSeaCreatures;
-    protected override HashSet<string> Locations => ["Backwater Bayou"];
-    protected override bool IsForeignPeriod(IReadOnlyDictionary<string, int> items) => BayouHotspotFishingTask.HasHotspotCatch(items);
-    protected override bool RequireShardItems => true;
-    // Alligator/Titanoboa sea creatures drop attribute shards; that is the value, not raw fish.
-    protected override List<MethodDrop> FormulaDrops => [new("WATER_LILY", 80), new("SHARD_ALLIGATOR", 6), new("SHARD_TITANOBOA", 0.5)];
-    protected override string HowTo => BayouShardHowTo;
-}
 public class BayouHotspotFishingHuntingTask : BaseFishingTask
 {
     protected override string MethodName => "Bayou Hotspot Fishing (Hunting)";
@@ -787,7 +775,7 @@ public class BayouHotspotFishingHuntingTask : BaseFishingTask
     protected override HashSet<string> Locations => ["Backwater Bayou"];
     protected override bool RequireShardItems => true;
     protected override List<MethodDrop> FormulaDrops => [new("RAW_FISH", 300), new("WATER_LILY", 120)];
-    protected override string HowTo => BayouFishingHuntingTask.BayouShardHowTo;
+    protected override string HowTo => BayouFishingTask.BayouHowTo;
 }
 public class SpookyFishingHuntingTask : BaseFishingTask
 {

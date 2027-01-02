@@ -185,6 +185,20 @@ public class GearOwnershipTests
         GearOwnership.IsOwned(Req("ASPECT_OF_THE_DRAGON"), ["TERMINATOR"]).Should().BeNull();
     }
 
+    /// <summary>Links in old chat messages still name tasks that were merged since.</summary>
+    [Test]
+    public async Task ExecuteOne_FindsTheSuccessorOfARetiredTask()
+    {
+        var service = new TaskExecutionService(null, null, null, null, null, new TaskRegistry(), null, null, null);
+        var parameters = new TaskParams
+        {
+            TestTime = new DateTime(2025, 7, 24, 17, 0, 0), ExtractedInfo = new ExtractedInfo(), Formatter = new SimpleTaskFormatProvider(),
+            Cache = new(), LocationProfit = [], CleanPrices = [], BazaarPrices = [], Names = []
+        };
+
+        (await service.ExecuteOne(parameters, "Ghost (Hunting)")).Name.Should().Be("Ghost (The Mist)");
+    }
+
     [Test]
     public async Task ExecuteOne_FillsOwnershipOnRealTask_PricesTheMissingItem_AndKeepsProfitUnchanged()
     {

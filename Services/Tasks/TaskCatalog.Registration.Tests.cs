@@ -39,7 +39,7 @@ public class TaskCatalogRegistrationTests
     [
         "RiftExportableCarrotsTask", "WiltedBerberisFarmingTask",
         "AmberMiningTask", "AuctionPurchaseTask", "AutomatonTask", "BackwaterBayouTask", "BambuleafTask",
-        "BarbarianDukeXTask", "BayouFishingHuntingTask", "BayouFishingTask", "BayouHotspotFishingTask",
+        "BarbarianDukeXTask", "BayouFishingTask", "BayouHotspotFishingTask",
         "BazaarPurchaseTask", "BezalHuntingTask", "BirriesHuntingTask", "BladesoulTask", "BlazeSlayerTask", "BrownMushroomTask", "BruiserHuntingTask",
         "BurningsoulTask", "CactusFarmingTask", "CarrotFarmingTask", "CoalMiningTask", "CobblestoneMiningTask", "CopperMiningTask",
         "CocoaBeansFarmingTask", "ComposterTask", "CoralotTask",
@@ -50,7 +50,7 @@ public class TaskCatalogRegistrationTests
         "F1Task", "F2Task", "F3Task", "F4Task", "F5Task", "F6Task", "F7Task",
         "FigForagingTask", "FlamingSpiderHuntingTask", "FlamingWormFishingTask", "FlareHuntingTask", "FlintMiningTask", "ForgeClaimsTask", "ForgeTask",
         "GalateaDivingTask", "GalateaFishingHuntingTask", "MoongladeSeaCreaturesHuntingTask", "GalateaFishingMethodTask", "GalateaFishingTask",
-        "GalateaTask", "GardenTask", "GhostHuntingTask", "GhostMistTask",
+        "GalateaTask", "GardenTask", "GhostMistTask",
         "GlaciteMiningTask", "GlaciteWalkerHuntingTask", "GoblinFarmingTask", "GoblinHoldoutPowderMiningTask",
         "GoldenGhoulTask", "GolemforgeTask", "GolemheartMiningTask", "HelixForagingTask", "HellwispHuntingTask", "HideonleafTask",
         "HoneycombGatheringTask", "HubTradingTask", "HuntingTrapTask",

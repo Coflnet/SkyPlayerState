@@ -99,7 +99,7 @@ public class CrimsonFishingMergeTests
     {
         RetiredTasks.Current("Crimson Fishing (Hunting)").Should().Be("Crimson Fishing");
         RetiredTasks.Current("crimson fishing (hunting)").Should().Be("Crimson Fishing");
-        RetiredTasks.Current("Bayou Fishing (Hunting)").Should().Be("Bayou Fishing (Hunting)");
+        RetiredTasks.Current("Water Fishing (Hunting)").Should().Be("Water Fishing (Hunting)");
         RetiredTasks.Current(null).Should().BeNull();
     }
 

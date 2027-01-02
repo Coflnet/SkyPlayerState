@@ -512,16 +512,16 @@ public class MethodDetectionTests
     }
 
     [Test]
-    public async Task GhostHunting_DetectedByGhostShard()
+    public async Task GhostMist_DetectedByGhostShard()
     {
         var period = MakePeriod("The Mist", 1_200_000, new()
         {
             { "SHARD_GHOST", 450 }
         });
-        var task = new GhostHuntingTask();
+        var task = new GhostMistTask();
         var result = await task.Execute(MakeParams(period));
         result.ProfitPerHour.Should().BeGreaterThan(0);
-        result.Name.Should().Be("Ghost (Hunting)");
+        result.Name.Should().Be("Ghost (The Mist)");
     }
 
     // ── Diana tasks ──

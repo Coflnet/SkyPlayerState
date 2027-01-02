@@ -412,18 +412,18 @@ public class GoblinFarmingTask : MethodTask
 
 public class GhostMistTask : MethodTask
 {
-    // Distinct from GhostHuntingTask (SHARD_GHOST, "Ghost (Hunting)") - both share The Mist, the
-    // classifier's matched-value tie-break decides when a window has evidence for both.
+    // Also covers the former "Ghost (Hunting)" (see RetiredTasks): the same kills give the drops and the shard.
     protected override string MethodName => "Ghost (The Mist)";
     protected override string Category => "Mob Farming";
     protected override string ActionUnit => "kills";
     protected override HashSet<string> Locations => ["The Mist"];
-    protected override HashSet<string> DetectionItems => ["SORROW", "VOLTA", "PLASMA"];
+    protected override HashSet<string> DetectionItems => ["SORROW", "VOLTA", "PLASMA", "SHARD_GHOST"];
     // Reseeded 2026-12-08 (batch-4 audit): 0.27.3 raised Volta 0.2% -> 1%, Sorrow 0.12% -> 0.4%, Plasma 0.1% -> 0.4%
     // (https://hypixelskyblock.minecraft.wiki/w/Ghost). Live pooled rates over 78.8 h: Sorrow 31.7/h, Plasma 28.1/h;
     // Volta is not in the published drop rows, so it follows the 24h Mist summaries' Volta:Sorrow ratio (1,010:394).
+    // Ghost shards: 157/h over 56 h and 152/h over 9 h in the two tasks merged here (2027-01-01).
     // About 5,000 kills/h (Ghost Guide, 0.27.3) gives 20 Sorrow/h at 0.4%; the live 30/h implies about +50% Magic Find.
-    protected override List<MethodDrop> FormulaDrops => [new("VOLTA", 80), new("SORROW", 30), new("PLASMA", 28)];
+    protected override List<MethodDrop> FormulaDrops => [new("SHARD_GHOST", 150), new("VOLTA", 80), new("SORROW", 30), new("PLASMA", 28)];
     protected override double ActionsPerHour => 5000;
     // Verified on the community wiki 2026-09: Ghosts have 1,000,000 HP and are immune to bows/arrows,
     // magic and ability damage - only melee weapon hits work (Fire Aspect/Venomous enchant procs
@@ -442,7 +442,9 @@ public class GhostMistTask : MethodTask
     protected override string HowTo =>
         "Type /warp mines and go down into The Mist (needs Mining XII). Ghosts have 1M HP and can only be "
         + "damaged by melee weapon hits - bows, magic and abilities do nothing. Target the ones standing on "
-        + "stone walls, and sell the Sorrow, Volta and Plasma they drop on the Bazaar.";
+        + "stone walls. " + ShardHint + " Sell the shards, Sorrow, Volta and Plasma on the Bazaar.";
+    private const string ShardHint =
+        "Each kill can also give a Ghost Shard, depending on your Charm Chance; a Black Hole catches a Ghost for its shard.";
     protected override List<TaskStep> Steps =>
     [
         new() { Number = 1, Text = "Level Mining to XII - needed to reach The Mist." },
@@ -451,9 +453,10 @@ public class GhostMistTask : MethodTask
         new() { Number = 4, Text = "Go down into The Mist, in the Dwarven Mines.", OnClick = WhereWikiUrl },
         new() { Number = 5, Text = "Ghosts have 1M HP and are immune to bows, magic and abilities - only melee weapon hits work.", OnClick = WikiUrl },
         new() { Number = 6, Text = "Target the Ghosts standing on stone walls - they're the easiest to hit." },
-        new() { Number = 7, Text = $"You're doing it right when you start collecting: {TaskItemNames.ReadableList(["SORROW", "VOLTA", "PLASMA"])}. That's what we track for your coins/hour." },
-        new() { Number = 8, Text = "Sell Sorrow, Volta and Plasma on the Bazaar." },
-        new() { Number = 9, Text = "Check /cofl task again to see your real coins/hour." },
+        new() { Number = 7, Text = ShardHint },
+        new() { Number = 8, Text = $"You're doing it right when you start collecting: {TaskItemNames.ReadableList(["SORROW", "VOLTA", "PLASMA", "SHARD_GHOST"])}. That's what we track for your coins/hour." },
+        new() { Number = 9, Text = "Sell Sorrow, Volta, Plasma and the Ghost shards on the Bazaar." },
+        new() { Number = 10, Text = "Check /cofl task again to see your real coins/hour." },
     ];
 }
 
