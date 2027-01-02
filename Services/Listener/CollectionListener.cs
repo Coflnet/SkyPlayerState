@@ -1930,8 +1930,9 @@ public class CollectionListener : UpdateListener
     /// <summary>
     /// True when a stored period is a dungeon/Kuudra chest claim made after (or beside) the run that unlocked
     /// it: raw location is the claim spot (Dungeon Hub / Forgotten Skull), it resolved to a Catacombs floor or
-    /// Kuudra tier zone, it was classified, carries no pending Kuudra run time (<paramref name="claimShift"/>),
-    /// and no session of the same task is running to take it (then it is merged and counts with the run's time).
+    /// Kuudra tier zone, it was classified, and no session of the same floor is running to take it (then it is merged
+    /// and counts with the run's time). Kuudra has no such session: the time of its runs is folded apart
+    /// (<see cref="KuudraRun"/>), so all it collects is late, also inside the tier zone.
     /// Only floor/tier tasks qualify (<see cref="IsFloorOrTierTask"/>): a purchase made at the hub is not loot.
     /// Such a claim is folded as a late reward: value for the floor/tier task, none of its own seconds.
     /// </summary>
@@ -1939,15 +1940,42 @@ public class CollectionListener : UpdateListener
         => task is Tasks.BaseDungeonTask or Tasks.BaseKuudraTask && task is not Tasks.KuudraChestClaimsTask;
 
     internal static bool IsLateClaim(string rawLocation, string resolvedLocation, string detectedTask,
-        TimeSpan claimShift, Models.TaskSession currentSession, bool isTierTask)
+        Models.TaskSession currentSession, bool isTierTask)
     {
-        if (!isTierTask || detectedTask == null || claimShift != TimeSpan.Zero || string.IsNullOrEmpty(rawLocation) || string.IsNullOrEmpty(resolvedLocation))
+        if (!isTierTask || detectedTask == null || string.IsNullOrEmpty(rawLocation) || string.IsNullOrEmpty(resolvedLocation))
             return false;
-        if (!Tasks.KuudraRewardAttribution.IsClaimLocation(rawLocation))
-            return false;
-        if (!Tasks.DungeonRewardAttribution.IsFloorZone(resolvedLocation) && !Tasks.KuudraRewardAttribution.IsTierZone(resolvedLocation))
+        var atClaimSpot = Tasks.KuudraRewardAttribution.IsClaimLocation(rawLocation);
+        if (Tasks.KuudraRewardAttribution.IsTierZone(resolvedLocation))
+            return atClaimSpot || Tasks.KuudraRewardAttribution.IsTierZone(rawLocation);
+        if (!atClaimSpot || !Tasks.DungeonRewardAttribution.IsFloorZone(resolvedLocation))
             return false;
         return currentSession == null || currentSession.DetectedTask != detectedTask;
+    }
+
+    /// <summary>
+    /// The time spent in a Kuudra tier zone as a period without items, null for any other zone. It counts right away:
+    /// players collect up to 50 chests and open them at the Forgotten Skull, often hours later or never, so run time
+    /// that waited for its loot was lost and the tier showed the loot over a fraction of its hours.
+    /// </summary>
+    private static TrackedProfitService.Period KuudraRun(Models.StateObject state, string zone, DateTime start, DateTime end)
+    {
+        var task = Tasks.KuudraRewardAttribution.TaskOfTierZone(zone);
+        if (task == null || end <= start)
+            return null;
+        // see IsLocationStale, but up to the logout: hours with inventories and no scoreboard are no run
+        if (end - start > StaleLocationAfter || end - state.ExtractedInfo.CurrentLocationSeenAt > StaleLocationAfter)
+            return null;
+        return new()
+        {
+            StartTime = start,
+            EndTime = end,
+            Location = zone,
+            PlayerUuid = state.McInfo.Uuid.ToString("N"),
+            Server = state.ExtractedInfo.CurrentServer,
+            DetectedTask = task,
+            ItemsCollected = [],
+            ZoneSeconds = new() { [Tasks.TaskSessionService.ZoneKey(zone)] = (end - start).TotalSeconds }
+        };
     }
 
     private async Task StoreLocationProfit(UpdateArgs args, string previousLocation)
@@ -1982,6 +2010,8 @@ public class CollectionListener : UpdateListener
         Tasks.KillCoins.DropLoneEvidence(collected);
         var info = args.currentState.ExtractedInfo;
         var periodStart = info.LastLocationChange;
+        // before the zone is dropped as stale: a run that ended with a logout is known up to there
+        var kuudraRun = KuudraRun(args.currentState, previousLocation, periodStart, args.currentState.OnlineUntil(periodStart, now));
         if (IsLocationStale(info, now) && previousLocation != UnknownLocation)
         {
             if (collected.Count > 0)
@@ -2035,7 +2065,7 @@ public class CollectionListener : UpdateListener
             ClassifyPeriod(args, period, cleanPrices);
             lateRewardTask = AttributeLateReward(args, period);
             lateRewardPeriod = lateRewardTask == null ? null : period;
-            if (IsLateClaim(previousLocation, resolvedLocation, period.DetectedTask, claimShift, info.CurrentSession,
+            if (IsLateClaim(previousLocation, resolvedLocation, period.DetectedTask, info.CurrentSession,
                     IsFloorOrTierTask(period.DetectedTask == null ? null : args.GetService<Tasks.TaskRegistry>().GetByName(period.DetectedTask))))
                 lateClaimPeriod = period;
             await args.GetService<TrackedProfitService>().AddPeriod(period);
@@ -2052,7 +2082,7 @@ public class CollectionListener : UpdateListener
             Logger.LogInformation("Profit summary for {playerId} at {location}: {profit} coins from {items}", args.currentState.PlayerId, resolvedLocation, profit, string.Join(", ", collected.Select(c => $"{c.Value}x {c.Key}")));
         }
         // fold task attribution per session (spanning locations), not per location fragment
-        await AccumulateSession(args, resolvedLocation, collected, cleanPrices, now, periodEnd, lateRewardPeriod, lateClaimPeriod);
+        await AccumulateSession(args, resolvedLocation, collected, cleanPrices, now, periodEnd, lateRewardPeriod, lateClaimPeriod, kuudraRun);
         args.currentState.ItemsCollectedRecently.Clear();
         args.currentState.ExtractedInfo.LastLocationChange = now;
         args.currentState.ExtractedInfo.PeriodSplitPending = false;
@@ -2067,7 +2097,8 @@ public class CollectionListener : UpdateListener
     /// </summary>
     private async Task AccumulateSession(UpdateArgs args, string previousLocation,
         Dictionary<string, int> collected, Dictionary<string, double> cleanPrices, DateTime now, DateTime periodEnd,
-        TrackedProfitService.Period lateRewardPeriod = null, TrackedProfitService.Period lateClaimPeriod = null)
+        TrackedProfitService.Period lateRewardPeriod = null, TrackedProfitService.Period lateClaimPeriod = null,
+        TrackedProfitService.Period kuudraRun = null)
     {
         try
         {
@@ -2078,9 +2109,16 @@ public class CollectionListener : UpdateListener
             if (state.McInfo.Uuid == default)
                 return;
             var playerUuid = state.McInfo.Uuid.ToString("N");
+            var router = new Tasks.NucleusRunRouter(args.GetService<Tasks.TaskSessionService>(), Logger);
+            if (kuudraRun != null)
+            {
+                // the session before the run ends first: left open it would span the run and count its time again
+                var ended = router.End(state.ExtractedInfo, playerUuid, now);
+                await FoldEach(ended.Append(kuudraRun), async flush => cleanPrices = await FoldFlush(args, flush, cleanPrices), Logger);
+            }
             if (lateClaimPeriod != null)
             {
-                // a dungeon/Kuudra chest claimed after the run's own session ended (or while another task runs):
+                // a dungeon chest claimed after the run's own session ended (or while another task runs), or Kuudra loot:
                 // its value belongs to the floor/tier task, the claim's few seconds must not count and the
                 // running session of another task stays untouched
                 Logger.LogInformation("Credited late dungeon claim of {playerId} to {task} without claim time", state.PlayerId, lateClaimPeriod.DetectedTask);
@@ -2107,8 +2145,7 @@ public class CollectionListener : UpdateListener
             };
             var claim = GetActiveClaim(state, now);
             // a Crystal Nucleus run holds its Crystal Hollows sessions and folds them as one period, see NucleusRunRouter
-            var flushes = new Tasks.NucleusRunRouter(args.GetService<Tasks.TaskSessionService>(), Logger)
-                .Accumulate(state.ExtractedInfo, playerUuid, fragment, claim, cleanPrices ?? cachedCleanPrices, now);
+            var flushes = router.Accumulate(state.ExtractedInfo, playerUuid, fragment, claim, cleanPrices ?? cachedCleanPrices, now);
             Dictionary<string, double>? prices = cleanPrices;
             await FoldEach(flushes, async flush => prices = await FoldFlush(args, flush, prices), Logger);
         }

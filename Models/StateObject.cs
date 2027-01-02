@@ -148,7 +148,30 @@ public class StateObject
     // native handle ("IntPtr ... not supported"), so GetFullState needs [JsonIgnore] too.
     /// <summary>Moves <see cref="AppliedAt"/> to now, at least one tick past its last value.</summary>
     public void MarkApplied(DateTime now)
-        => AppliedAt = now > AppliedAt ? now : AppliedAt.AddTicks(1);
+    {
+        if (IsBreak(now))
+            LastBreakStart = AppliedAt;
+        AppliedAt = now > AppliedAt ? now : AppliedAt.AddTicks(1);
+    }
+
+    /// <summary>The last update before the latest break, see <see cref="OnlineUntil"/>.</summary>
+    [Key(26)]
+    [System.Text.Json.Serialization.JsonIgnore] // internal bookkeeping, redis and cassandra use MessagePack, so REST must not expose it
+    public DateTime LastBreakStart;
+
+    /// <summary>
+    /// The end of the time the player was online since <paramref name="start"/>: the start of a break in it, else
+    /// <paramref name="now"/>. Only a silence longer than any Kuudra run is a break: the mod sends a scoreboard only when the
+    /// purse or the area changes and an inventory only with a menu, so a whole run can pass without an update.
+    /// </summary>
+    internal DateTime OnlineUntil(DateTime start, DateTime now)
+    {
+        if (IsBreak(now))
+            return AppliedAt;
+        return LastBreakStart >= start ? LastBreakStart : now;
+    }
+
+    private bool IsBreak(DateTime now) => AppliedAt != default && now - AppliedAt > Services.RunLengthBounds.Kuudra.Max;
 
     [IgnoreMember]
     [System.Text.Json.Serialization.JsonIgnore]
@@ -217,6 +240,7 @@ public class StateObject
         if (other.DataReceivedAt != null)
             DataReceivedAt = new Dictionary<string, DateTime>(other.DataReceivedAt);
         AppliedAt = other.AppliedAt;
+        LastBreakStart = other.LastBreakStart;
         if (other.VerifiedUserIds != null)
             VerifiedUserIds = new Dictionary<string, DateTime>(other.VerifiedUserIds);
     }

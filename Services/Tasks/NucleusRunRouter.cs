@@ -73,6 +73,26 @@ public class NucleusRunRouter
         return result;
     }
 
+    /// <summary>
+    /// Ends the running session of a player who went on to a Kuudra run. Returns the periods to fold now, like
+    /// <see cref="Accumulate"/>. A claimed run closes without waiting for its bundle: the player has left the nucleus.
+    /// </summary>
+    public List<Period> End(ExtractedInfo info, string playerUuid, DateTime now)
+    {
+        var run = info.NucleusRun;
+        List<Period> result = run switch
+        {
+            { ClaimPending: true } => Close(info, run, playerUuid),
+            not null when IsAbandoned(info, run, now) => ToPeriods(TakeHeld(run), playerUuid),
+            _ => []
+        };
+        if (info.CurrentSession == null)
+            return result;
+        var flush = TaskSessionService.BuildPeriod(info.CurrentSession, playerUuid);
+        info.CurrentSession = null;
+        return [.. result, .. run != null && ShouldHold(info, run, flush, now) ? Hold(run, flush) : [flush]];
+    }
+
     /// <summary>A failing session merge loses only this fragment, never the periods a run close or release already took out of the state.</summary>
     private Period? TryAccumulate(ExtractedInfo info, string playerUuid, Period fragment,
         string claimedTask, Dictionary<string, double> prices, DateTime now)

@@ -66,6 +66,13 @@ public class TaskPeriodFolder
     }
 
     /// <summary>
+    /// The <see cref="Ramp"/> of the player's time on the task. Kuudra counts in full: its runs are folded before their loot,
+    /// a growing weight would count the loot more than the time it took.
+    /// </summary>
+    private async Task<double> Weight(Period period, string task, double minutes)
+        => KuudraRewardAttribution.IsTierZone(period.Location) ? 1 : Ramp(await GetCumulativeMinutes(period.PlayerUuid, task) + minutes);
+
+    /// <summary>
     /// Fold a flushed, already classified period. No-op when unclassified or filtered out.
     /// </summary>
     public async Task Fold(Period period, StateObject state, Dictionary<string, double> prices)
@@ -154,7 +161,9 @@ public class TaskPeriodFolder
             metricMinutes = minutes;
             span?.SetTag("minutes", minutes);
             span?.SetTag("late_reward", lateReward);
-            if (!lateReward && minutes < 2)
+            // the time of a Kuudra run is queued without items, its loot and costs follow as late rewards
+            var isKuudraRun = !lateReward && period.ItemsCollected is { Count: 0 } && KuudraRewardAttribution.IsTierZone(period.Location);
+            if (!lateReward && minutes < 2 && !isKuudraRun)
             {
                 span?.SetTag("dropped", "too_short");
                 await RecordWithoutOwned(task, FoldMetrics.TooShort, minutes * 60, period, methodTask, prices);
@@ -167,7 +176,7 @@ public class TaskPeriodFolder
             // subtract items received from other players / market during the window
             var received = await ReceivedItems(period);
             var owned = SubtractReceived(FilterOwnedItems(period.ItemsCollected, methodTask), received, idOfTag, span);
-            if (owned.Count == 0)
+            if (owned.Count == 0 && !isKuudraRun)
             {
                 span?.SetTag("dropped", "no_owned_items");
                 await RecordWithoutOwned(task, FoldMetrics.NoOwnedItems, minutes * 60, period, methodTask, prices);
@@ -225,7 +234,7 @@ public class TaskPeriodFolder
             }
 
             var seconds = minutes * 60;
-            var weight = Ramp(await GetCumulativeMinutes(period.PlayerUuid, task) + minutes);
+            var weight = await Weight(period, task, minutes);
             span?.SetTag("ramp_weight", weight);
 
             if (isAfk)
@@ -374,7 +383,9 @@ public class TaskPeriodFolder
     /// </summary>
     private void AddLateRewardZoneShare(string task, Period period, double weight, double itemValue)
     {
-        if (weight <= 0 || itemValue <= 0 || !IsFloorOrTierZone(period.Location))
+        // what a Kuudra run used up comes as its own late reward of negative value
+        var isCost = itemValue <= 0 && !KuudraRewardAttribution.IsTierZone(period.Location);
+        if (weight <= 0 || isCost || !IsFloorOrTierZone(period.Location))
             return;
         var zone = TaskSessionService.ZoneKey(period.Location);
         aggregates.AddZoneContribution(task, zone, null, 0, itemValue * weight);
@@ -575,7 +586,7 @@ public class TaskPeriodFolder
         span?.SetTag("dropped", FoldMetrics.UndeclaredLeftover);
         logger.LogInformation("Did not fold a {task} period of {player}: its undeclared expensive gains went to the undeclared pool, leaving {leftover}",
             gated.Task, gated.Period.PlayerUuid, string.Join(", ", gated.Owned.Select(e => $"{e.Value}x {e.Key}")));
-        var weight = Ramp(await GetCumulativeMinutes(gated.Period.PlayerUuid, gated.Task) + gated.Minutes);
+        var weight = await Weight(gated.Period, gated.Task, gated.Minutes);
         var remainder = gated.Owned.Sum(e => coinValues.Value(e.Key, gated.Prices) * e.Value);
         aggregates.AddUndeclared(gated.Task, gated.Bucket, gated.Period.PlayerUuid,
             NetOfRemainder(gated.Undeclared, remainder, weight));

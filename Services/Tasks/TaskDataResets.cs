@@ -47,6 +47,13 @@ public static class TaskDataResets
         "Lapis Zombie (Hunting)", "Water Fishing"
     ];
 
+    /// <summary>
+    /// First full day after the deploy that counts all run time of a tier (CollectionListener.KuudraRun, assumed 2027-01-03;
+    /// aggregate rows are per day and pods of the old version still write on the deploy day). A later deploy moves this to
+    /// the day after it.
+    /// </summary>
+    public static readonly DateTime KuudraRunTimeCutoff = new(2027, 1, 4, 0, 0, 0, DateTimeKind.Utc);
+
     /// <summary>Shown in the details of a reset task while its rows from before the cutoff can still exist (row TTL).</summary>
     private const string MiningRemasteredNote =
         "Community data restarted with the SkyBlock 0.28 update (2026-12-08), which changed this activity; older data is not used.";
@@ -69,9 +76,13 @@ public static class TaskDataResets
         // from 3.9 hours, 2.84B of it an untraced rare pool (see TaskPeriodFolder.UndeclaredExpensive)
         // 11-29, not 11-28: pods of the old version may still write rows on the deploy day
         { "Helix Honey Lathering", new DateTime(2026, 11, 29, 0, 0, 0, DateTimeKind.Utc) },
-        // stockpile moves credited as claims before KuudraRewardAttribution.HasClaimEvidence (2026-11-28): 2000 teeth and a
-        // 382M untraced rare pool in 4.5 hours, mostly 5 players moving storage (77M/h shown); 11-29 for the deploy day
-        { "Kuudra T5", new DateTime(2026, 11, 29, 0, 0, 0, DateTimeKind.Utc) }
+        // most run time was lost, it only counted next to the loot (50.3M/h shown for T5); covers the stockpile moves
+        // credited as claims before 2026-11-28 too
+        { "Kuudra T1", KuudraRunTimeCutoff },
+        { "Kuudra T2", KuudraRunTimeCutoff },
+        { "Kuudra T3", KuudraRunTimeCutoff },
+        { "Kuudra T4", KuudraRunTimeCutoff },
+        { "Kuudra T5", KuudraRunTimeCutoff }
     });
 
     private static Dictionary<string, DateTime> WithMiningRemastered(Dictionary<string, DateTime> cutoffs)
